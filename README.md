@@ -21,6 +21,14 @@ fixes exactly that spot and ticks the note off. You can also paint parts of a mo
 
 ![The viewer: the model with two notes, the version list below, generators on the right](docs/readme/viewer.png)
 
+**Work on one spot without losing your place.**
+In Full mode, right-click the model and set an origin: Chisel makes a folder for that spot ("face", "nose")
+and the view turns around it, so you can look at a nose or a hand from every side. Inside a folder you draw
+masks: simple quad shapes laid onto the surface. They are your plan for the agent; it can read them
+(`masks_list`) but never change them.
+
+![Set an origin on the nose, name the folder, the view now turns around that point](docs/readme/origins.gif)
+
 **Picture to 3D on your own computer.**
 Type what you want, get a picture, get a 3D model with colors. It runs on your graphics card (8 GB is enough):
 no account, no credits, no upload. Chisel can set up the tested models for you.
