@@ -25,7 +25,7 @@ from .project import (NOTE_ID, VERSION_ID, EventHub, Project, last_current, list
                       safe_project_name)
 
 SERVER_NAME = "chisel-blender"
-SERVER_VERSION = "0.39.0"
+SERVER_VERSION = "0.39.1"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"}
 VIEWER_DIR = Path(__file__).parent / "viewer"

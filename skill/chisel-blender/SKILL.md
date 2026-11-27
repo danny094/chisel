@@ -12,10 +12,33 @@ checkpoint live in a browser viewer, pins annotations on the model and adds refe
 
 Run `scripts/check_server.py` (or call `scene_inspect`). It tells you: online?, mode, **locked** (user is
 editing; do not write), versions, open annotations and references. If offline, ask the user to start the
-server in Blender (`N` panel → Chisel → Server starten). Do not try to start Blender yourself unless asked.
+server in Blender (`N` panel → Chisel → Start server). Do not try to start Blender yourself unless asked.
 
 Python for the scripts: any Python 3.8+. On Windows without Python on PATH use Blender's own:
 `"C:/Program Files/Blender Foundation/Blender <ver>/<ver>/python/bin/python.exe"`.
+
+### Cannot reach Chisel? Check where you run
+
+Chisel listens only on `127.0.0.1:8765` (port can differ, see the add-on preferences) of the Windows PC that runs
+Blender, and it rejects other addresses on purpose. Scanning IPs or ports will not help.
+
+- **You run in WSL** (`uname -r` contains `microsoft`, or `/proc/version` mentions WSL) and
+  `curl -s -m 3 http://127.0.0.1:8765/llms.txt` fails: you are in WSL's NAT network, where 127.0.0.1 is Linux.
+  Fix it yourself with the bridge, which runs on the Windows side through WSL interop:
+  1. Blender's Python: `ls -d /mnt/c/Program\ Files/Blender\ Foundation/Blender\ */*/python/bin/python.exe`
+     (take the newest).
+  2. The bridge in the installed add-on:
+     `ls -d /mnt/c/Users/*/AppData/Roaming/Blender\ Foundation/Blender/*/extensions/*/chisel_mcp/bridge/chisel_stdio.py`
+  3. Test: `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' | "<python.exe>" "$(wslpath -w "<bridge>")"`
+     must print a result with `serverInfo`.
+  4. Register it as a stdio MCP server, the script path in Windows form (`wslpath -w`). Claude Code:
+     `claude mcp add chisel -- "<python.exe>" "<bridge, Windows path>"`; then the session must be restarted
+     to load the new server. Codex: `command = "<python.exe>"`, `args = ["<bridge, Windows path>"]`.
+  The other fix, `networkingMode=mirrored` in `%USERPROFILE%\.wslconfig` plus `wsl --shutdown`, changes the
+  person's system and stops all WSL sessions: only suggest it, never do it yourself.
+- **You run in a container or on another machine:** Chisel is not meant to be reachable there. Tell the person;
+  for a headless server they can start `run_headless.py --host <address> --token <secret>` themselves.
+- **Same PC, still nothing:** the server is probably not started, see above.
 
 ## 1. The working loop
 

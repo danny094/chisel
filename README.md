@@ -90,7 +90,27 @@ url = "http://127.0.0.1:8765/mcp"
 ```
 
 **Other clients:** use the Streamable HTTP address `http://127.0.0.1:8765/mcp`. If your client only supports
-stdio, run the bridge `chisel_stdio.py` with Blender's own Python.
+stdio, run the bridge `bridge/chisel_stdio.py` (inside the installed add-on folder) with Blender's own Python.
+
+`127.0.0.1` is not tied to anyone's PC: on every computer it means "this computer". Chisel only answers there, so
+nobody on your network can control your Blender. Your agent has to run on the same computer.
+
+**Agent runs in WSL** (for example Claude Code in an Ubuntu terminal): in WSL's default network mode `127.0.0.1`
+is the Linux side, not Windows, so the agent cannot reach Chisel directly. Two ways out:
+
+1. **Bridge (no changes to your system):** WSL can start Windows programs, so let the agent start the bridge with
+   Blender's Python on the Windows side. For Claude Code inside WSL:
+
+   ```
+   claude mcp add chisel -- "/mnt/c/Program Files/Blender Foundation/Blender 5.2/5.2/python/bin/python.exe" "C:\Users\<you>\AppData\Roaming\Blender Foundation\Blender\5.2\extensions\user_default\chisel_mcp\bridge\chisel_stdio.py"
+   ```
+
+   The first path is a Linux path (how WSL starts the program), the second a Windows path (how that program reads
+   the file). Adjust the Blender version and user name.
+2. **Mirrored network:** add `networkingMode=mirrored` under `[wsl2]` in `%USERPROFILE%\.wslconfig` and run
+   `wsl --shutdown`. Then `127.0.0.1` is the same on both sides (Windows 11 22H2 or newer).
+
+An agent can sort this out on its own: the skill below tells it how.
 
 The folder `skill/chisel-blender/` holds a skill for agents: how to work with Chisel, conventions, a quality
 checklist and helper scripts.
