@@ -1,0 +1,400 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (C) 2026 danny and Chisel contributors -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chisel Viewer</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"
+}}
+</script>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EDE9E1" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 20l6-6M14 4l6 6-8 8-6-6z"/></svg>
+      <b>CHISEL</b>
+    </div>
+    <div class="wtabs" role="tablist" aria-label="Arbeitsbereich" id="wtabs">
+      <button type="button" role="tab" data-ws="3d" aria-selected="true">3D</button>
+      <button type="button" role="tab" data-ws="image" aria-selected="false">Bild</button>
+    </div>
+    <div class="projbar">
+      <label for="projectSelect" class="muted" style="font-size:12px">Projekt</label>
+      <select id="projectSelect" aria-label="Projekt wählen"></select>
+      <button type="button" class="btn btn-small" id="newProject">+ Neues Projekt</button>
+    </div>
+    <div class="seg" role="group" aria-label="Modus" id="modes">
+      <button type="button" data-mode="watch" aria-pressed="true">Zuschauen</button>
+      <button type="button" data-mode="light" aria-pressed="false">Light</button>
+      <button type="button" data-mode="full" aria-pressed="false">Full</button>
+    </div>
+    <div class="pill" id="jobs" hidden><span class="dot"></span><span id="jobsText"></span></div>
+    <div class="pill off" id="conn"><span class="dot"></span><span id="connText">Verbinde …</span></div>
+  </header>
+
+  <div class="banner watch" id="bannerWatch" role="status"><span class="dot" style="background:var(--mint)"></span>Zuschauen: neue Versionen des Agenten werden automatisch geladen.</div>
+  <div class="banner full" id="bannerFull" role="status" hidden><strong>Full Mode:</strong> Agent ist pausiert. Bearbeite in Blender und klicke danach „Fertig“. Deine Änderungen werden als Version gespeichert. <button type="button" class="btn btn-small" id="fullDone" style="margin-left:auto;border-color:rgba(232,164,124,.5);color:#f2cfb8">Fertig</button></div>
+  <div class="banner err" id="bannerErr" role="alert" hidden></div>
+  <div class="banner info" id="bannerInfo" role="status" hidden></div>
+
+  <div class="layout">
+    <main class="main">
+      <section class="vp" id="vp" aria-label="3D-Ansicht">
+        <div class="overlay empty" id="empty">Noch keine Version.<br>Sobald der Agent etwas anlegt, erscheint es hier.</div>
+        <div class="overlay shading" role="group" aria-label="Darstellung" id="shading">
+          <button type="button" data-shade="matcap" aria-pressed="true">MatCap</button>
+          <button type="button" data-shade="wire" aria-pressed="false">Wireframe</button>
+          <button type="button" data-shade="original" aria-pressed="false">Material</button>
+          <button type="button" data-shade="lit" aria-pressed="false">Licht</button>
+        </div>
+        <div class="overlay vp-actions">
+          <button type="button" class="icon-btn" id="resetView" aria-label="Ansicht zurücksetzen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg></button>
+          <button type="button" class="note-btn" id="placeNote" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Anmerkung</button>
+          <button type="button" class="note-btn paint-btn" id="paintBtn" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M8 14c-2 0-3.5 1.5-3.5 3.5 0 1.4-.8 2.5-2.5 3 4.5.6 9-1 9-4.3z"/></svg>Markieren</button>
+        </div>
+        <div class="overlay paintpanel" id="paintPanel" hidden>
+          <div class="seg-mini" role="group" aria-label="Werkzeug" id="paintTools">
+            <button type="button" data-tool="brush" aria-pressed="true">Pinsel</button>
+            <button type="button" data-tool="fill" aria-pressed="false">Füllen</button>
+            <button type="button" data-tool="erase" aria-pressed="false">Radierer</button>
+          </div>
+          <div class="row between">
+            <span class="eyebrow" style="font-size:11px">Ebenen</span>
+            <button type="button" class="btn btn-small" id="paintNewLayer">+ Ebene</button>
+          </div>
+          <div class="layers" id="paintLayers" role="list" aria-label="Ebenen"></div>
+          <div id="paintObjectsWrap" hidden>
+            <div class="eyebrow" style="font-size:11px;margin-bottom:5px">Objekte</div>
+            <div class="layers" id="paintObjects" role="list" aria-label="Objekte"></div>
+          </div>
+          <label class="slider" id="sizeRow">Pinsel <input type="range" id="paintSize" min="0.5" max="20" step="0.5" value="3"> <span id="paintSizeVal">3 cm</span></label>
+          <div id="tolRow" hidden>
+            <label class="slider">Kante ab <input type="range" id="paintCrease" min="8" max="60" step="1" value="25"> <span id="paintCreaseVal">25°</span></label>
+            <label class="check"><input type="checkbox" id="paintShapeOnly"> Farbe ignorieren (gleiches Muster)</label>
+          </div>
+          <label class="check"><input type="checkbox" id="paintMirror"> Links und rechts gleich</label>
+          <p class="tip status" id="paintStatus" role="status" hidden></p>
+          <p class="muted tip" id="paintTip">Linke Maus malt.</p>
+          <p class="muted tip">Mausrad gedrückt: drehen · rechte Maus: verschieben · Rad: zoomen</p>
+          <div class="row end">
+            <button type="button" class="btn btn-small" id="paintUndo">Rückgängig</button>
+            <button type="button" class="btn btn-small btn-primary" id="paintDone">Fertig</button>
+          </div>
+        </div>
+        <div class="overlay gizmo" id="gizmo" role="group" aria-label="Ansicht entlang einer Achse">
+          <svg class="gizmo-lines" viewBox="0 0 96 96" aria-hidden="true">
+            <line id="gl-x" x1="48" y1="48" x2="48" y2="48" stroke="#e5534b" stroke-width="2.5" stroke-linecap="round"/>
+            <line id="gl-y" x1="48" y1="48" x2="48" y2="48" stroke="#6cc644" stroke-width="2.5" stroke-linecap="round"/>
+            <line id="gl-z" x1="48" y1="48" x2="48" y2="48" stroke="#4b8bf5" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="overlay hint" id="placeHint" hidden>Klicke auf das Modell, um eine Anmerkung zu setzen</div>
+        <div class="overlay maskhead" id="maskBar" role="region" aria-label="Werkzeug-Optionen" hidden>
+          <span class="mdot" id="maskDot"></span>
+          <span class="mtitle" id="maskTitle"></span>
+          <div class="mopts" id="maskOpts">
+            <div class="mopt" data-opts="edit"><b>Punkte</b><span class="mtip">Rastet an andere Masken und eigene Punkte</span></div>
+            <div class="mopt" data-opts="rings" hidden><b>Ringe</b><label class="mini-slider" title="Punkte pro Ring (gerade Zahl)">Punkte pro Ring <input type="number" id="ringCount" min="4" max="64" step="2" value="8" style="width:52px"></label></div>
+            <div class="mopt" data-opts="knife" hidden><b>Messer</b><span class="mtip">Ein Klick auf eine Kante schneidet den ganzen Ring</span></div>
+            <div class="mopt" data-opts="relax" hidden><b>Glätten</b>
+              <label class="mini-slider">Radius <input type="range" id="relaxRadius" min="15" max="150" step="5" value="45"></label>
+              <label class="mini-slider">Stärke <input type="range" id="relaxStrength" min="5" max="100" step="5" value="45"></label>
+              <label class="check"><input type="checkbox" id="relaxBorder" checked> Rand fest</label></div>
+            <div class="mopt" data-opts="fill" hidden><b>Loch füllen</b><span class="mtip">Auf den Rand eines Lochs klicken</span></div>
+            <div class="mopt" data-opts="create" hidden><b>Neue Maske</b><span class="mtip" id="createTip"></span></div>
+          </div>
+          <label class="check"><input type="checkbox" id="maskMirror" checked> Spiegeln</label>
+          <button type="button" class="btn btn-small" id="maskUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <button type="button" class="btn btn-small btn-primary" id="maskDone" title="Esc">Fertig</button>
+        </div>
+        <div class="overlay masktools" id="maskTools" role="toolbar" aria-orientation="vertical" aria-label="Masken-Werkzeuge" hidden>
+          <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Punkte (1)" aria-label="Punkte"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
+          <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe (2)" aria-label="Ringe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="6" ry="2.5"/><ellipse cx="12" cy="18" rx="6" ry="2.5"/><path d="M6 6v12M18 6v12"/></svg></button>
+          <button type="button" class="mtool" data-tool="knife" aria-pressed="false" title="Messer (3)" aria-label="Messer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l11-11"/><path d="M14 10l5-5 2 2-5 5z"/></svg></button>
+          <button type="button" class="mtool" data-tool="relax" aria-pressed="false" title="Glätten (4)" aria-label="Glätten"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12c1.5-2 3-2 4 0s2.5 2 4 0"/></svg></button>
+          <button type="button" class="mtool" data-tool="fill" aria-pressed="false" title="Loch füllen (5)" aria-label="Loch füllen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg></button>
+        </div>
+        <div class="overlay maskfoot" id="maskFoot" hidden>
+          <span class="mkeys" id="maskHint"></span>
+          <span class="mstatus" id="maskStatus" role="status" hidden></span>
+        </div>
+        <div class="overlay relaxcursor" id="relaxCursor" aria-hidden="true" hidden></div>
+        <div class="overlay ctxmenu" id="ctxMenu" role="menu" aria-label="Origin" hidden>
+          <div class="ctxtitle">Origin</div>
+          <button type="button" role="menuitem" id="ctxSet">Origin setzen → neuer Ordner</button>
+          <button type="button" role="menuitem" id="ctxSetChild" hidden>Origin setzen → Unterordner</button>
+          <button type="button" role="menuitem" id="ctxToggle">Origin ausblenden</button>
+          <button type="button" role="menuitem" id="ctxDelete">Origin löschen</button>
+        </div>
+        <form class="overlay noteform folderform" id="folderForm" hidden>
+          <label for="folderName" class="eyebrow" style="font-size:11px">Name des Ordners</label>
+          <input id="folderName" autocomplete="off" maxlength="40" spellcheck="false">
+          <p class="muted tip" id="folderParent"></p>
+          <p class="tip err" id="folderErr" hidden></p>
+          <div class="row">
+            <button type="button" class="btn btn-small" id="folderCancel">Abbrechen</button>
+            <button type="submit" class="btn btn-small btn-primary">Anlegen</button>
+          </div>
+        </form>
+        <div class="overlay pins" id="pins"></div>
+        <form class="overlay noteform" id="noteForm" hidden>
+          <label for="noteText" class="eyebrow" style="font-size:11px">Anmerkung für den Agenten</label>
+          <textarea id="noteText" required placeholder="z. B. Hier tiefer ausarbeiten"></textarea>
+          <div class="row">
+            <button type="button" class="btn btn-small" id="noteCancel">Abbrechen</button>
+            <button type="submit" class="btn btn-small btn-primary">Speichern</button>
+          </div>
+        </form>
+        <div class="overlay player" id="player">
+          <button type="button" class="play" id="play" aria-label="Abspielen" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="playIcon" d="M7 4l13 8-13 8z"/></svg>
+          </button>
+          <label>Animation
+            <select id="clip" disabled><option>Keine Animation</option></select>
+          </label>
+          <div class="scrub">
+            <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Zeitleiste" disabled>
+            <div class="times"><span id="tNow">0,0 s</span><span id="tEnd">0,0 s</span></div>
+          </div>
+          <div class="speed" role="group" aria-label="Geschwindigkeit" id="speed">
+            <button type="button" data-speed="0.5" aria-pressed="false">0,5×</button>
+            <button type="button" data-speed="1" aria-pressed="true">1×</button>
+            <button type="button" data-speed="2" aria-pressed="false">2×</button>
+          </div>
+          <label class="turn"><input type="checkbox" id="turntable"> Drehen</label>
+        </div>
+      </section>
+
+      <section class="card" id="versionsCard" aria-label="Versionen" style="padding:12px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
+          <h2 class="eyebrow">Versionen</h2>
+          <span class="muted" style="font-size:12px" id="verCount"></span>
+          <label class="muted" style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px">
+            <input type="checkbox" id="showSteps" style="width:18px;height:18px;accent-color:var(--mint)"> Alle Zwischenschritte
+          </label>
+        </div>
+        <div class="versions" id="versions"></div>
+      </section>
+    </main>
+
+    <aside class="side">
+      <section class="card" id="maskProps" aria-label="Maske" hidden>
+        <details class="psec" open><summary>Maske</summary>
+          <dl class="pinfo" id="maskInfo"></dl>
+        </details>
+        <details class="psec" open><summary>Ordnen</summary>
+          <div class="pbody">
+            <button type="button" class="btn btn-small" id="cleanRun" title="Halbe Schnitte zu Ende führen, Dreiecke zu Vierecken, winzige Kanten verschmelzen, leicht glätten – ein Rückgängig-Schritt">Netz aufräumen</button>
+            <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
+            <button type="button" class="btn btn-small" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst">Gegenseite angleichen</button>
+            <label class="check"><input type="checkbox" id="cleanPoles"> Pole zeigen</label>
+          </div>
+        </details>
+        <details class="psec"><summary>Für Blender</summary>
+          <div class="pbody">
+            <p class="muted tip">Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.</p>
+            <label class="mini-slider">Kante <input type="number" id="meshEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
+            <button type="button" class="btn btn-small" id="meshRun">Netz erzeugen</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="layersCard" aria-label="Ebenen" hidden>
+        <h2 class="eyebrow">Ebenen</h2>
+        <div class="layertree">
+          <div class="folders" id="folders" role="tree" aria-label="Ordner"></div>
+          <div class="lrow mainrow" id="mainRow">
+            <button type="button" class="eye" id="mainEye" aria-pressed="true" aria-label="Hauptnetz ein- oder ausblenden"></button>
+            <span class="ficon" id="mainIcon"></span>
+            <span class="name">Hauptnetz</span>
+            <span class="lock" title="Das Originalmodell – fest, wird nicht verändert">fest</span>
+          </div>
+        </div>
+        <label class="slider fold-slider">Hauptnetz-Deckkraft <input type="range" id="mainOpacity" min="0" max="100" step="5" value="100"> <span id="mainOpacityVal">100 %</span></label>
+        <div class="looks" role="group" aria-label="Farbe des Hauptnetzes beim Bearbeiten" id="mainLook">
+          <span class="looks-label">Hauptnetz-Farbe</span>
+          <button type="button" data-look="grau" aria-pressed="true" title="Neutrales Grau: Form und Maskenfarben gut lesbar"><i style="background:#9a9ea6"></i>Grau</button>
+          <button type="button" data-look="dunkel" aria-pressed="false" title="Dunkel: Netzlinien und helle Masken stechen heraus"><i style="background:#5b5f66"></i>Dunkel</button>
+          <button type="button" data-look="ton" aria-pressed="false" title="Ton: wie beim Zuschauen"><i style="background:#c9bba8"></i>Ton</button>
+        </div>
+        <p class="muted tip" id="foldersTip" style="margin:8px 0 0;font-size:12px;line-height:1.45">Rechtsklick auf das Modell → <b>Origin setzen</b> legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt. <b>+</b> am Ordner legt eine Maske an (4 Punkte klicken), ein Klick auf die Maske bearbeitet sie. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick benennt um.</p>
+      </section>
+
+      <section class="card">
+        <h2 class="eyebrow">Angezeigte Version</h2>
+        <div id="vTitle" style="margin-top:6px;font-family:var(--display);font-size:22px;font-weight:600">–</div>
+        <div id="vMeta" class="muted" style="margin-top:4px"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+          <button type="button" class="btn btn-small" id="restore" hidden>Diese Version in Blender laden</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <h2 class="eyebrow">Mesh</h2>
+          <button type="button" class="btn btn-small" id="analyze">Analysieren</button>
+        </div>
+        <dl class="stats" id="stats"></dl>
+      </section>
+
+      <section class="card" id="modelCard">
+        <h2 class="eyebrow">Generatoren (lokale KI)</h2>
+        <div class="models" id="models"></div>
+        <form class="scanform" id="scanForm">
+          <label for="scanRoots" class="muted" style="font-size:12px">Durchsuchen (mehrere mit ; trennen)</label>
+          <div class="row">
+            <input id="scanRoots" value="D:\" spellcheck="false">
+            <button type="submit" class="btn btn-small" id="scanBtn">Scannen</button>
+          </div>
+          <p class="muted" style="margin:0;font-size:11.5px">Gesucht wird nur nach bekannten Modellen, es wird keine Dateiliste weitergegeben.</p>
+        </form>
+      </section>
+
+      <section class="card" id="refCard">
+        <h2 class="eyebrow">Referenzen</h2>
+        <div class="refs" id="refs"></div>
+        <form class="refform" id="refForm">
+          <label class="drop" id="refDrop" for="refFile">
+            <span id="refDropText">Bild hierher ziehen, einfügen (Strg+V) oder klicken</span>
+            <img id="refPreview" alt="" hidden>
+            <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp" hidden>
+          </label>
+          <label for="refComment" class="eyebrow" style="font-size:11px">Was soll der Agent übernehmen?</label>
+          <textarea id="refComment" required placeholder="z. B. Dachform so, Farben wärmer"></textarea>
+          <div class="row">
+            <label for="refView" class="muted">Ansicht</label>
+            <select id="refView">
+              <option value="">keine</option>
+              <option value="front">Vorne (−Y)</option>
+              <option value="back">Hinten (Y)</option>
+              <option value="side">Rechts (X)</option>
+              <option value="left">Links (−X)</option>
+              <option value="top">Oben (Z)</option>
+            </select>
+            <button type="submit" class="btn btn-small btn-primary" id="refSubmit" disabled>Hinzufügen</button>
+          </div>
+        </form>
+        <label class="muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
+          <input type="checkbox" id="refOverlay" checked style="width:18px;height:18px;accent-color:var(--mint)"> In Achsenansicht hinter dem Modell zeigen
+        </label>
+      </section>
+
+      <section class="card">
+        <h2 class="eyebrow">Anmerkungen für den Agenten</h2>
+        <div class="notes" id="notes"></div>
+        <label class="muted" style="display:flex;align-items:center;gap:8px;margin-top:12px">
+          <input type="checkbox" id="showResolved" style="width:18px;height:18px;accent-color:var(--mint)"> Erledigte zeigen
+        </label>
+      </section>
+
+      <p class="muted" style="margin:0 4px;font-size:12px;line-height:1.5">MCP-Endpunkt: <span class="mono" id="mcpUrl"></span></p>
+    </aside>
+  </div>
+
+  <div class="iws" id="imageWs" role="tabpanel" aria-label="Bild erzeugen" hidden>
+    <section class="card iform">
+      <div class="row between">
+        <h2 class="eyebrow">Bild erzeugen</h2>
+        <span class="itag" id="imgEngine"></span>
+      </div>
+      <div id="imgUnbound" class="iunbound" hidden>
+        <p class="muted tip">Chisel erzeugt Bilder über dein ComfyUI, in WSL oder direkt unter Windows. Beim Anbinden sucht Chisel ComfyUI und liest seine Bildmodelle und LoRAs ein. Es wird nichts heruntergeladen.</p>
+        <span class="row" style="gap:6px">
+          <button type="button" class="btn btn-small btn-primary" id="imgBind">ComfyUI anbinden</button>
+          <button type="button" class="btn btn-small" id="imgSetup" title="Öffnet das Einrichtungsskript in einem eigenen Fenster. Es zeigt vorher, was es lädt, und fragt nach.">Noch kein ComfyUI? Einrichten …</button>
+        </span>
+      </div>
+      <details class="idl" id="dlWrap">
+        <summary>Modelle laden <span class="imeta-line" id="dlSummary"></span></summary>
+        <p class="muted tip">Getestete, frei lizenzierte Modelle, direkt von der Originalquelle (Hugging Face), feste Version, nach dem Laden per Prüfsumme geprüft. Sie kommen in die Modellordner deines ComfyUI.</p>
+        <div id="dlList" role="list" aria-label="Ladbare Modelle"></div>
+      </details>
+      <form id="imgForm" class="ifields" hidden>
+        <label class="ilabel" for="imgModel">Modell</label>
+        <select id="imgModel"></select>
+        <p class="imeta-line" id="imgModelMeta"></p>
+        <label class="ilabel" for="imgPrompt">Prompt</label>
+        <textarea id="imgPrompt" rows="4" required placeholder="Fantasy-Krieger, ganzer Körper, T-Pose, neutraler Hintergrund, Frontansicht"></textarea>
+        <label class="ilabel" for="imgNeg">Nicht im Bild</label>
+        <textarea id="imgNeg" rows="2" placeholder="unscharf, abgeschnitten, mehrere Personen"></textarea>
+        <div class="irow3">
+          <label class="ilabel">Größe<select id="imgSize"></select></label>
+          <label class="ilabel">Qualität<select id="imgQuality">
+            <option value="draft">Entwurf</option><option value="normal" selected>Normal</option><option value="high">Hoch</option>
+          </select></label>
+          <label class="ilabel">Seed<input id="imgSeed" type="number" min="0" step="1" placeholder="zufällig"></label>
+        </div>
+        <label class="icheck" title="Ein breites Bild mit derselben Sache von vorne, von der Seite und von hinten. TRELLIS nutzt dann alle Ansichten: Rückseite und Profil stimmen viel besser."><input type="checkbox" id="imgSheet"> Ansichtsblatt (vorne, Seite, hinten) für 3D</label>
+        <div class="row between ilora-head">
+          <span class="ilabel" style="margin:0">LoRAs</span>
+          <span class="row" style="gap:6px">
+            <button type="button" class="btn btn-small" id="imgReload" title="Modelle und LoRAs neu einlesen">Neu einlesen</button>
+            <button type="button" class="btn btn-small" id="imgLoraAdd" aria-expanded="false">+ LoRA hinzufügen</button>
+          </span>
+        </div>
+        <div class="iloraform" id="imgLoraForm" hidden>
+          <input id="imgLoraPath" spellcheck="false" placeholder="D:\LoRAs oder D:\LoRAs\stil.safetensors">
+          <button type="button" class="btn btn-small btn-primary" id="imgLoraSave">Hinzufügen</button>
+          <p class="muted tip">Ordner oder einzelne Datei (.safetensors, Embeddings auch .pt). Bei einer Datei wird ihr ganzer Ordner eingelesen, LoRAs und Embeddings darin.</p>
+          <div id="imgLoraDirs"></div>
+        </div>
+        <div class="iloras" id="imgLoras" role="list" aria-label="LoRAs"></div>
+        <div id="imgEmbWrap" hidden>
+          <span class="ilabel" style="margin-top:10px">Embeddings</span>
+          <div class="iloras" id="imgEmbs" role="list" aria-label="Embeddings"></div>
+        </div>
+        <details class="isampler" id="imgSampler">
+          <summary>Sampler <span id="imgPresetLabel" class="imeta-line"></span></summary>
+          <div class="irow3">
+            <label class="ilabel">Schritte<input id="imgSteps" type="number" min="1" max="100" step="1"></label>
+            <label class="ilabel">CFG<input id="imgCfg" type="number" min="1" max="20" step="0.5"></label>
+            <label class="ilabel">Clip Skip<select id="imgClipSkip"><option value="1">aus</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+          </div>
+          <div class="irow2">
+            <label class="ilabel">Sampler<select id="imgSamplerName"></select></label>
+            <label class="ilabel">Scheduler<select id="imgScheduler"></select></label>
+          </div>
+          <div class="row between" style="margin-top:6px">
+            <span class="muted tip">Gilt für dieses Modell in diesem Projekt.</span>
+            <button type="button" class="btn btn-small" id="imgSamplerReset">Vorgabe</button>
+          </div>
+        </details>
+        <button type="submit" class="btn igo" id="imgGo">Erzeugen</button>
+        <p class="tip istatus" id="imgStatus" role="status" hidden></p>
+      </form>
+    </section>
+    <section class="card ipreview">
+      <div class="istage" id="imgStage">
+        <img id="imgView" alt="" hidden>
+        <div class="iempty" id="imgEmpty">Noch kein Bild in diesem Projekt.<br>Links einen Prompt eingeben und „Erzeugen“ klicken.</div>
+        <div class="iprogress" id="imgProgress" hidden><div class="ibar"><i id="imgBar"></i></div><span id="imgProgressText"></span><button type="button" class="btn btn-small" id="imgCancel">Abbrechen</button></div>
+      </div>
+      <div class="iinfo" id="imgInfo"></div>
+      <div class="iactions" id="imgActions" hidden>
+        <button type="button" class="btn btn-small" id="imgRef">Als Referenz</button>
+        <span class="i3d">
+          <select id="img3dBackend" aria-label="3D-Generator"></select>
+          <button type="button" class="btn btn-small btn-primary" id="img3d">3D erzeugen</button>
+        </span>
+        <label class="icheck" id="img3dSheetWrap" title="Das Bild als Ansichtsblatt zerlegen und alle Ansichten an den Generator geben. Nur nutzen, wenn die Ansichten zusammenpassen (gleiche Teile, gleiche Anzahl): widersprechen sie sich, wird das Modell zerrissen. Dann ohne Haken nur mit der Frontansicht rechnen."><input type="checkbox" id="img3dSheet"> alle Ansichten</label>
+        <button type="button" class="btn btn-small" id="imgReseed">Neuer Seed</button>
+        <button type="button" class="btn btn-small" id="imgReuse">Einstellungen übernehmen</button>
+        <button type="button" class="btn btn-small idel" id="imgDelete">Löschen</button>
+      </div>
+      <h2 class="eyebrow" style="margin-top:14px">Verlauf in diesem Projekt</h2>
+      <div class="ihist" id="imgHistory" role="list" aria-label="Erzeugte Bilder"></div>
+    </section>
+  </div>
+</div>
+<script src="js/i18n.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

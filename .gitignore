@@ -1,0 +1,8 @@
+# build output (made with: blender --command extension build)
+dist/
+# Python
+__pycache__/
+*.pyc
+# test leftovers
+smoke-render_preview.png
+*.blend1

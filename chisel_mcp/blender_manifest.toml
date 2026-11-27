@@ -1,0 +1,19 @@
+schema_version = "1.0.0"
+
+id = "chisel_mcp"
+version = "0.39.0"
+name = "Chisel MCP"
+tagline = "Local MCP server and live viewer for AI agents in Blender"
+maintainer = "danny"
+type = "add-on"
+
+tags = ["3D View", "Modeling", "Sculpt", "Import-Export"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:AGPL-3.0-or-later"]
+copyright = ["2026 danny and Chisel contributors"]
+
+[permissions]
+network = "Local MCP server on 127.0.0.1, model downloads from Hugging Face"
+files = "Saves checkpoints, renders and exports to the project folder"

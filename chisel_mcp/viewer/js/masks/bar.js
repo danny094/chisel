@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 danny and Chisel contributors
+import * as THREE from 'three';
+import { $, api, showError, ui } from '../core.js';
+import { folderById, renderFolders } from '../folders.js';
+import { snap } from '../gizmo.js';
+import { faceNewell } from './draw.js';
+import { insertOnEdge, pushHistory, snapshot } from './edit.js';
+import { saveMask } from './save.js';
+import { drawCreation, nearestBorderEdge } from './snap.js';
+import { fromServer, maskById, masksOf } from './state.js';
+import { ensureSurface, mirrorX, onMiddle, surfSnap } from './surface.js';
+import { rememberSymmetry, unpaired } from './symmetry.js';
+import { ring } from './rings.js';
+import { PALETTE } from '../paint.js';
+import { camera, controls, fold, mk, root, toBlender, vp } from '../scene.js';
+
+// ---- the head bar (options of the active tool), the tool strip, the key line below and the properties on the right
+let statusTimer = 0;
+export function maskStatus(text, error = false) {
+  const el = $('maskStatus');
+  el.textContent = text;
+  el.hidden = !text;
+  el.classList.toggle('err', error);
+  clearTimeout(statusTimer);
+  if (text && !error) statusTimer = setTimeout(() => { el.hidden = true; }, 8000);  // notes fade, warnings stay
+}
+
+// what the mouse and the keys do right now - Blender shows the same in its status bar
+function keysFor(c) {
+  if (c) return [['Klick', `Punkt setzen (${c.pts.length}/4)`], ['Ziehen', 'gesetzten Punkt verschieben'], ['Rücktaste', 'letzten zurück'], ['Esc', 'abbrechen']];
+  const md = mk.modal;
+  if (md) {
+    const done = [['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
+    if (md.kind === 'grab') return [['Maus', 'verschieben (bleibt auf der Form)'], ['G', 'entlang der Kanten gleiten'], ...done];
+    if (md.kind === 'slide') return [['Maus', 'entlang der Kanten gleiten'], ...done];
+    if (md.kind === 'scale') return [['Maus', 'weg von der Mitte = größer'], ...done];
+    if (md.kind === 'extrude') return [['Maus', 'neue Kante ziehen'], ...done];
+    if (md.kind === 'box') return [['Ziehen', 'Rahmen: auswählen'], ['Umschalt+Ziehen', 'abwählen'], ['Esc', 'abbrechen']];
+    if (md.kind === 'circle') return [['Malen', 'auswählen'], ['Umschalt+Malen', 'abwählen'], ['Rad', 'Kreisgröße'], ['Rechtsklick / Esc', 'fertig']];
+  }
+  if (mk.tool === 'rings') return [['Ziehen', 'Strich quer über Arm, Bein oder Finger'], ['', ring.pending ? 'erster Ring steht, jetzt den nächsten' : 'zwei Striche ergeben eine Röhre'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Punkte']];
+  if (mk.tool === 'knife') return mk.knife
+    ? [['Klick', 'weiterer Punkt'], ['Ziehen', 'Linie zeichnen'], ['Enter', 'schneiden'], ['Esc', 'abbrechen']]
+    : [['Klick', 'Linie beginnen / Kante = Ring schneiden'], ['Ziehen', 'Linie zeichnen'], ['Enter', 'schneiden'], ['Esc', 'zurück zu Punkte']];
+  if (mk.tool === 'relax') return [['Ziehen', 'glätten'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Punkte']];
+  if (mk.tool === 'fill') return [['Klick', 'auf einen Lochrand: Loch füllen'], ['Esc', 'zurück zu Punkte']];
+  const n = mk.selPts?.size || 0;
+  if (n) return [[`${n} gewählt`, ''], ['G', 'verschieben (G G gleiten)'], ['S', 'skalieren'], ['E', 'Randkante herausziehen'], ['Strg+Klick', 'bis zur Maus'],
+    ['M', 'zusammenführen'], ['J', 'verbinden'], ['X', 'löschen'], ['Alt+A', 'nichts wählen']];
+  return [['Klick', 'auswählen'], ['Umschalt+Klick', 'dazu'], ['Ziehen', 'Punkt / Randkante'], ['Alt+Klick', 'Kantenschleife'], ['A B C L', 'auswählen'],
+    ['K', 'Messer'], ['Strg+R', 'Ring-Schnitt'], ['F', 'Loch füllen'], ['Umschalt+Ziehen', 'glätten'], ['Strg+Umschalt+Z', 'wiederherstellen']];
+}
+
+export function updateMaskBar() {
+  const m = maskById(mk.sel);
+  const c = mk.creating;
+  const on = ui.mode === 'full' && (!!m || !!c);
+  $('maskBar').hidden = !on;
+  $('maskFoot').hidden = !on;
+  $('maskTools').hidden = !on || !!c;
+  $('maskProps').hidden = !on || !!c;
+  vp.classList.toggle('masking', on);
+  if (!on) return;
+  const f = folderById(c ? c.folder : m.folder);
+  $('maskTitle').textContent = c ? `Neue Maske in „${f?.name || '?'}“` : m.name;
+  $('maskDot').style.background = c ? 'transparent' : m.color;
+  $('maskMirror').checked = c ? mk.mirror : !!m.mirror;
+  $('maskUndo').disabled = !!c || !(mk.history.get(m?.id) || []).length;
+  const shown = c ? 'create' : mk.tool;
+  document.querySelectorAll('#maskOpts .mopt').forEach((el) => { el.hidden = el.dataset.opts !== shown; });
+  if (c) $('createTip').textContent = '4 Punkte auf die Oberfläche klicken';
+  const keys = $('maskHint');
+  keys.replaceChildren(...keysFor(c).map(([k, t]) => {
+    const s = document.createElement('span');
+    if (k) { const b = document.createElement('kbd'); b.textContent = k; s.append(b); }
+    s.append(t);
+    return s;
+  }));
+  if (!m) return;
+  const bad = m.faces.filter((x) => x.length !== 4).length;
+  const lone = unpaired(m);
+  const rows = [['Flächen', m.faces.length], ['Punkte', m.v.length], ['Keine Vierecke', bad, bad > 0], ['Spiegeln', m.mirror ? 'an' : 'aus']];
+  if (m.mirror) rows.push(['Ohne Spiegelpartner', lone, lone > 0]);
+  $('maskInfo').replaceChildren(...rows.flatMap(([k, v, warn]) => {
+    const dt = document.createElement('dt'); dt.textContent = k;
+    const dd = document.createElement('dd'); dd.textContent = String(v); if (warn) dd.className = 'warn';
+    return [dt, dd];
+  }));
+}
+
+export function selectMask(id) {
+  const prev = mk.sel;
+  mk.sel = id;
+  rememberSymmetry(maskById(id));  // a later step that loses mirror partners is reported
+  mk.pick = null;
+  mk.hover = null;
+  mk.selPts?.clear();
+  if (mk.modal) { mk.modal = null; controls.enabled = true; }
+  for (const x of mk.list) mk.dirty.add(x.id);  // other masks show or hide their snap points
+  if (id) cancelCreate();
+  maskStatus('');
+  if (id) ensureSurface();
+  renderFolders();
+  updateMaskBar();
+}
+
+export function startCreate(folderId) {
+  if (!root) { showError('Noch kein Modell geladen'); return; }
+  selectMask(null);
+  if (!ensureSurface()) return;
+  mk.creating = { folder: folderId, pts: [] };
+  for (const x of mk.list) mk.dirty.add(x.id);
+  maskStatus('');
+  updateMaskBar();
+}
+export function cancelCreate() {
+  if (!mk.creating) return;
+  mk.creating = null;
+  for (const x of mk.list) mk.dirty.add(x.id);
+  drawCreation();
+  updateMaskBar();
+}
+
+export function suggestMaskName(fid) {
+  const f = folderById(fid);
+  const taken = new Set(masksOf(fid).map((m) => m.name.toLowerCase()));
+  for (let k = 1; ; k++) { const n = `${f ? f.name : (window.chiselT ? window.chiselT('Maske') : 'Maske')} ${k}`; if (!taken.has(n.toLowerCase())) return n; }
+}
+export function nextMaskColor() {
+  return PALETTE.find((c) => !mk.list.some((m) => m.color.toUpperCase() === c.toUpperCase())) || PALETTE[mk.list.length % PALETTE.length];
+}
+
+export async function finishCreate() {
+  const c = mk.creating;
+  const s = mk.surface;
+  // of the three ways to join 4 points into a ring, the shortest one never crosses itself (no bow-tie, no
+  // sliver); then turn it so the face looks at the camera: the person clicked the side they see
+  const P = c.pts.map((q) => q.p.clone());
+  const ring = (o) => o.reduce((sum, i, k) => sum + P[i].distanceTo(P[o[(k + 1) % 4]]), 0);
+  let order = [[0, 1, 2, 3], [0, 1, 3, 2], [0, 2, 1, 3]].sort((a, b) => ring(a) - ring(b))[0];
+  const ctr = P.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(0.25);
+  const tmpM = { v: P };
+  if (faceNewell(tmpM, order).dot(camera.position.clone().sub(ctr)) < 0) order = order.slice().reverse();
+  for (const q of c.pts) {  // corners placed on another mask's edge: give that mask the point first
+    const sn = q.snap;
+    if (!sn || !sn.edge) continue;
+    const ed = nearestBorderEdge(sn.m, sn.p);
+    if (!ed) { q.snap = null; continue; }
+    const before = snapshot(sn.m);
+    const idx = insertOnEdge(sn.m, ed.a, ed.b, sn.p.clone());
+    pushHistory(sn.m, before);
+    mk.dirty.add(sn.m.id);
+    saveMask(sn.m);
+    q.snap = { m: sn.m, i: idx, p: sn.m.v[idx].clone() };
+    q.p = q.snap.p.clone();
+    P[c.pts.indexOf(q)] = q.p.clone();
+  }
+  const pts = order.map((i) => P[i]);
+  const snaps = order.map((i) => c.pts[i].snap || null);
+  const mirror = mk.mirror;
+  const v = pts.map((p) => (mirror && Math.abs(p.x) < s.mid ? onMiddle(p) : p));
+  const mir = v.map((_, i) => i);
+  const faces = [[0, 1, 2, 3]];
+  const sides = new Set(v.filter((p) => p.x !== 0).map((p) => Math.sign(p.x)));
+  let note = '';
+  if (mirror && sides.size === 1) {
+    const map = v.map((p, i) => {
+      if (p.x === 0) return i;
+      const k = v.length;
+      const sn = snaps[i];
+      const twin = sn && sn.m.mirror && sn.m.mir[sn.i] !== sn.i ? sn.m.v[sn.m.mir[sn.i]].clone() : null;
+      v.push(twin || surfSnap(mirrorX(p)).p);
+      mir.push(i);
+      mir[i] = k;
+      return k;
+    });
+    faces.push([map[3], map[2], map[1], map[0]]);
+  } else if (mirror && sides.size > 1) note = 'Das Viereck liegt über der Mitte, darum ohne Spiegelbild angelegt.';
+  const body = { folder: c.folder, name: suggestMaskName(c.folder), color: nextMaskColor(), mirror,
+    verts: v.map(toBlender), faces, mir };
+  try {
+    const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
+    mk.creating = null;
+    drawCreation();
+    const m = fromServer(res);
+    mk.list.push(m);
+    fold.collapsed.delete(c.folder);
+    selectMask(m.id);
+    maskStatus(note || res.blender_warning || `„${m.name}“ angelegt. Doppelklick in der Liste benennt um.`, !!res.blender_warning);
+  } catch (err) {
+    maskStatus(err.message, true);
+    c.pts = [];
+    drawCreation();
+    updateMaskBar();
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "demo_blockout",
+  "name": "Demo-Blockout (Test)",
+  "inputs": ["text"],
+  "outputs": ["mesh"],
+  "vram_gb": 0,
+  "typical_seconds": 2,
+  "license": "GPL-3.0-or-later",
+  "regions_excluded": [],
+  "notes": "No AI: builds a simple stacked totem from the prompt to test the generator pipeline.",
+  "command": ["{python}", "{backend_dir}/generate.py", "--prompt", "{prompt}", "--out", "{out_dir}", "--seed", "{seed}"],
+  "timeout_s": 60
+}

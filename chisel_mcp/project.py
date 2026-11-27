@@ -1,0 +1,463 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 danny and Chisel contributors
+"""Project folder: checkpoints, annotations and live events. No bpy here."""
+
+import json
+import os
+import queue
+import re
+import threading
+import time
+from pathlib import Path
+
+VERSION_ID = re.compile(r"^v\d{4}$")
+NOTE_ID = re.compile(r"^n\d{4}$")
+REF_ID = re.compile(r"^r\d{4}$")
+REF_VIEWS = ("front", "back", "side", "left", "top")
+
+
+def default_root():
+    return Path.home() / "Documents" / "Chisel" / "default"
+
+
+class EventHub:
+    """Fan-out for Server-Sent Events to the viewer."""
+
+    def __init__(self):
+        self._subscribers = []
+        self._lock = threading.Lock()
+
+    def subscribe(self):
+        q = queue.Queue(maxsize=100)
+        with self._lock:
+            self._subscribers.append(q)
+        return q
+
+    def unsubscribe(self, q):
+        with self._lock:
+            if q in self._subscribers:
+                self._subscribers.remove(q)
+
+    def publish(self, event, data=None):
+        message = (event, json.dumps(data or {}, ensure_ascii=False))
+        with self._lock:
+            for q in list(self._subscribers):
+                try:
+                    q.put_nowait(message)
+                except queue.Full:
+                    pass
+
+
+PROJECT_FILE = ".chisel.json"
+RESERVED = {"backends"}
+
+
+HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _color(value):
+    value = str(value or "").strip()
+    if not HEX_COLOR.match(value):
+        raise ValueError("Farbe als '#RRGGBB'")
+    return value.upper()
+
+
+def safe_project_name(name):
+    clean = "".join(ch for ch in str(name or "").strip() if ch.isalnum() or ch in " -_").strip()
+    if not clean or clean.lower() in RESERVED or len(clean) > 60:
+        raise ValueError("Project name: 1-60 characters, only letters, digits, spaces, - and _")
+    return clean
+
+
+def list_projects(projects_root):
+    root = Path(projects_root)
+    found = []
+    if root.is_dir():
+        for folder in sorted(root.iterdir(), key=lambda f: f.name.lower()):
+            state = folder / "state.json"
+            if folder.is_dir() and state.is_file():
+                try:
+                    data = json.loads(state.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                versions = data.get("versions", [])
+                found.append({"name": folder.name, "versions": len(versions), "active": data.get("active"),
+                              "updated": versions[-1]["created"] if versions else None,
+                              "label": versions[-1]["label"] if versions else None})
+    return found
+
+
+def remember_current(projects_root, name):
+    try:
+        (Path(projects_root) / PROJECT_FILE).write_text(json.dumps({"current": name}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def last_current(projects_root):
+    try:
+        name = json.loads((Path(projects_root) / PROJECT_FILE).read_text(encoding="utf-8")).get("current")
+    except (OSError, ValueError):
+        return None
+    return name if name and (Path(projects_root) / name / "state.json").is_file() else None
+
+
+class Project:
+    def __init__(self, root=None, events=None):
+        self.root = Path(root) if root else default_root()
+        self.name = self.root.name
+        self.versions_dir = self.root / "versions"
+        self.renders_dir = self.root / "renders"
+        self.exports_dir = self.root / "exports"
+        self.references_dir = self.root / "references"
+        for folder in (self.versions_dir, self.renders_dir, self.exports_dir, self.references_dir):
+            folder.mkdir(parents=True, exist_ok=True)
+        self.state_file = self.root / "state.json"
+        self.events = events or EventHub()
+        self._lock = threading.RLock()
+        self.user_lock = None  # {"since": ts} while the human edits (Full Mode)
+        self.state = self._load()
+
+    # ------------------------------------------------------------ persistence
+    def _load(self):
+        if self.state_file.exists():
+            try:
+                data = json.loads(self.state_file.read_text(encoding="utf-8"))
+                data.setdefault("versions", [])
+                data.setdefault("annotations", [])
+                data.setdefault("next_version", len(data["versions"]) + 1)
+                data.setdefault("next_note", len(data["annotations"]) + 1)
+                data.setdefault("references", [])
+                data.setdefault("next_ref", len(data["references"]) + 1)
+                data.setdefault("active", data["versions"][-1]["id"] if data["versions"] else None)
+                return data
+            except (OSError, ValueError):
+                pass
+        return {"versions": [], "annotations": [], "references": [], "next_version": 1, "next_note": 1,
+                "next_ref": 1, "active": None}
+
+    def _save(self):
+        tmp = self.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+    # --------------------------------------------------------------- versions
+    def reserve_version(self):
+        with self._lock:
+            vid = "v%04d" % self.state["next_version"]
+            self.state["next_version"] += 1
+            self._save()
+        folder = self.versions_dir / vid
+        folder.mkdir(parents=True, exist_ok=True)
+        return vid, folder
+
+    def add_version(self, meta):
+        with self._lock:
+            meta.setdefault("parent", self.state.get("active"))
+            self.state["versions"].append(meta)
+            self.state["active"] = meta["id"]
+            self._save()
+        self.events.publish("version", {"id": meta["id"], "label": meta["label"], "author": meta["author"]})
+
+    def set_active(self, vid):
+        with self._lock:
+            self.state["active"] = vid
+            self._save()
+        self.events.publish("active", {"id": vid})
+
+    def version(self, vid):
+        with self._lock:
+            return next((v for v in self.state["versions"] if v["id"] == vid), None)
+
+    def versions(self):
+        with self._lock:
+            return [dict(v) for v in self.state["versions"]]
+
+    def version_file(self, vid, name):
+        if not VERSION_ID.match(vid or "") or name not in ("model.glb", "thumb.png", "scene.blend"):
+            return None
+        path = self.versions_dir / vid / name
+        return path if path.is_file() else None
+
+    # ------------------------------------------------------------ annotations
+    def add_annotation(self, text, point=None, version=None, context=None):
+        with self._lock:
+            nid = "n%04d" % self.state["next_note"]
+            self.state["next_note"] += 1
+            note = {
+                "id": nid,
+                "text": text.strip()[:1000],
+                "point": point,
+                "version": version or self.state.get("active"),
+                "context": context or {},
+                "status": "open",
+                "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            }
+            self.state["annotations"].append(note)
+            self._save()
+        self.events.publish("annotation", {"id": nid})
+        return note
+
+    def resolve_annotation(self, nid, note_text=None):
+        with self._lock:
+            note = next((n for n in self.state["annotations"] if n["id"] == nid), None)
+            if not note:
+                return None
+            note["status"] = "resolved"
+            note["resolution"] = (note_text or "").strip()[:1000]
+            note["resolved"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            self._save()
+        self.events.publish("annotation", {"id": nid})
+        return note
+
+    def delete_annotation(self, nid):
+        with self._lock:
+            before = len(self.state["annotations"])
+            self.state["annotations"] = [n for n in self.state["annotations"] if n["id"] != nid]
+            changed = len(self.state["annotations"]) != before
+            if changed:
+                self._save()
+        if changed:
+            self.events.publish("annotation", {"id": nid})
+        return changed
+
+    def annotations(self, status="open"):
+        with self._lock:
+            notes = [dict(n) for n in self.state["annotations"]]
+        return notes if status == "all" else [n for n in notes if n["status"] == status]
+
+    # ---------------------------------------------------------------- folders
+    # The person's own order of the model (Full Mode): setting an origin point creates a named folder; folders
+    # nest (a subfolder always belongs to its parent) and each has its own origin, the centre the view turns about.
+    DEFAULT_FOLDER_NAME = "neuer ordner"
+
+    def folders(self):
+        with self._lock:
+            return [dict(f) for f in self.state.setdefault("folders", [])]
+
+    def _check_folder_name(self, name, parent, skip=None):
+        name = str(name or "").strip()
+        if not name or name.lower() in (self.DEFAULT_FOLDER_NAME, "new folder"):
+            raise ValueError("Please give it a name of its own (e.g. “Head”), “New folder” is not allowed.")
+        if len(name) > 40:
+            raise ValueError("The name is too long (at most 40 characters).")
+        for f in self.state.setdefault("folders", []):
+            if f["parent"] == parent and f["id"] != skip and f["name"].lower() == name.lower():
+                raise ValueError(f"“{name}” already exists here.")
+        return name
+
+    def add_folder(self, name, origin, parent=None):
+        if not (isinstance(origin, list) and len(origin) == 3 and all(isinstance(v, (int, float)) for v in origin)):
+            raise ValueError("origin must be [x, y, z]")
+        with self._lock:
+            folders = self.state.setdefault("folders", [])
+            if parent is not None and not any(f["id"] == parent for f in folders):
+                raise ValueError("The parent folder no longer exists.")
+            name = self._check_folder_name(name, parent)
+            fid = "f%04d" % self.state.setdefault("next_folder", 1)
+            self.state["next_folder"] += 1
+            folder = {"id": fid, "name": name, "parent": parent, "origin": [round(float(v), 5) for v in origin],
+                      "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            folders.append(folder)
+            self._save()
+        self.events.publish("folders", {"id": fid})
+        return dict(folder)
+
+    def rename_folder(self, fid, name):
+        with self._lock:
+            folder = next((f for f in self.state.setdefault("folders", []) if f["id"] == fid), None)
+            if folder is None:
+                return None
+            folder["name"] = self._check_folder_name(name, folder["parent"], skip=fid)
+            self._save()
+        self.events.publish("folders", {"id": fid})
+        return dict(folder)
+
+    def delete_folder(self, fid):
+        """the folder and everything below it; returns the removed ids"""
+        with self._lock:
+            folders = self.state.setdefault("folders", [])
+            if not any(f["id"] == fid for f in folders):
+                return []
+            gone, todo = set(), [fid]
+            while todo:
+                cur = todo.pop()
+                gone.add(cur)
+                todo += [f["id"] for f in folders if f["parent"] == cur and f["id"] not in gone]
+            self.state["folders"] = [f for f in folders if f["id"] not in gone]
+            self.state["masks"] = [m for m in self.state.setdefault("masks", []) if m["folder"] not in gone]
+            self._save()
+        self.events.publish("folders", {"deleted": sorted(gone)})
+        return sorted(gone)
+
+    # ------------------------------------------------------------------ masks
+    # A mask is the person's own net lying on the original's surface (Full Mode part 2): vertices in Blender world
+    # coordinates, faces as vertex-index lists (built from quads), and for mirrored editing the partner of every
+    # vertex across the X = 0 plane (itself for points on the middle). Blender mirrors them as objects.
+    MAX_MASK_VERTS = 20000
+
+    def masks(self, folder=None):
+        with self._lock:
+            out = [dict(m) for m in self.state.setdefault("masks", [])]
+        return [m for m in out if folder is None or m["folder"] == folder]
+
+    def mask(self, mid):
+        with self._lock:
+            m = next((m for m in self.state.setdefault("masks", []) if m["id"] == mid), None)
+            return dict(m) if m else None
+
+    def _check_mask_name(self, name, folder, skip=None):
+        name = str(name or "").strip()
+        if not name:
+            raise ValueError("The mask needs a name.")
+        if len(name) > 40:
+            raise ValueError("The name is too long (at most 40 characters).")
+        for m in self.state.setdefault("masks", []):
+            if m["folder"] == folder and m["id"] != skip and m["name"].lower() == name.lower():
+                raise ValueError(f"“{name}” already exists in this folder.")
+        return name
+
+    @classmethod
+    def _check_net(cls, verts, faces, mir):
+        if not isinstance(verts, list) or len(verts) > cls.MAX_MASK_VERTS:
+            raise ValueError("verts: Liste von [x, y, z]")
+        clean_v = []
+        for v in verts:
+            if not (isinstance(v, list) and len(v) == 3 and all(isinstance(c, (int, float)) for c in v)):
+                raise ValueError("verts: Liste von [x, y, z]")
+            clean_v.append([round(float(c), 5) for c in v])
+        n = len(clean_v)
+        if not isinstance(faces, list):
+            raise ValueError("faces: Liste von Eckpunkt-Listen")
+        clean_f = []
+        for f in faces:
+            if not (isinstance(f, list) and 3 <= len(f) <= 64 and all(isinstance(i, int) and 0 <= i < n for i in f)
+                    and len(set(f)) == len(f)):
+                raise ValueError("faces: every face needs 3 to 64 different, valid points")
+            clean_f.append(list(f))
+        if mir is not None:
+            if not (isinstance(mir, list) and len(mir) == n and all(isinstance(i, int) and 0 <= i < n for i in mir)):
+                raise ValueError("mir: for every point the index of its mirror partner")
+        return clean_v, clean_f, (list(mir) if mir is not None else None)
+
+    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False):
+        verts, faces, mir = self._check_net(verts, faces, mir)
+        if not faces:
+            raise ValueError("Eine neue Maske braucht mindestens ein Viereck.")
+        with self._lock:
+            if not any(f["id"] == folder for f in self.state.setdefault("folders", [])):
+                raise ValueError("The folder no longer exists.")
+            name = self._check_mask_name(name, folder)
+            mid = "m%04d" % self.state.setdefault("next_mask", 1)
+            self.state["next_mask"] += 1
+            mask = {"id": mid, "folder": folder, "name": name, "color": _color(color), "mirror": bool(mirror),
+                    "verts": verts, "faces": faces, "mir": mir, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            self.state["masks"].append(mask)
+            self._save()
+        self.events.publish("masks", {"id": mid})
+        return dict(mask)
+
+    def update_mask(self, mid, changes):
+        with self._lock:
+            mask = next((m for m in self.state.setdefault("masks", []) if m["id"] == mid), None)
+            if mask is None:
+                return None
+            new = dict(mask)
+            if "name" in changes:
+                new["name"] = self._check_mask_name(changes["name"], mask["folder"], skip=mid)
+            if "color" in changes:
+                new["color"] = _color(changes["color"])
+            if "mirror" in changes:
+                new["mirror"] = bool(changes["mirror"])
+            if "verts" in changes or "faces" in changes:
+                new["verts"], new["faces"], new["mir"] = self._check_net(
+                    changes.get("verts", mask["verts"]), changes.get("faces", mask["faces"]),
+                    changes.get("mir", mask.get("mir")))
+            mask.update(new)
+            mask["changed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            self._save()
+        self.events.publish("masks", {"id": mid})
+        return dict(mask)
+
+    def delete_mask(self, mid):
+        with self._lock:
+            masks = self.state.setdefault("masks", [])
+            keep = [m for m in masks if m["id"] != mid]
+            if len(keep) == len(masks):
+                return False
+            self.state["masks"] = keep
+            self._save()
+        self.events.publish("masks", {"deleted": mid})
+        return True
+
+    # ------------------------------------------------------------- references
+    def reserve_reference(self):
+        with self._lock:
+            rid = "r%04d" % self.state["next_ref"]
+            self.state["next_ref"] += 1
+            self._save()
+        return rid
+
+    def add_reference(self, meta):
+        with self._lock:
+            self.state["references"].append(meta)
+            self._save()
+        self.events.publish("reference", {"id": meta["id"]})
+        return meta
+
+    def update_reference(self, rid, **fields):
+        with self._lock:
+            ref = next((r for r in self.state["references"] if r["id"] == rid), None)
+            if ref:
+                ref.update(fields)
+                self._save()
+        if ref:
+            self.events.publish("reference", {"id": rid})
+        return ref
+
+    def remove_reference(self, rid):
+        with self._lock:
+            ref = next((r for r in self.state["references"] if r["id"] == rid), None)
+            if ref:
+                self.state["references"].remove(ref)
+                self._save()
+        if ref:
+            for path in self.references_dir.glob(f"{rid}*"):
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
+            self.events.publish("reference", {"id": rid})
+        return ref
+
+    def reference(self, rid):
+        with self._lock:
+            ref = next((r for r in self.state["references"] if r["id"] == rid), None)
+            return dict(ref) if ref else None
+
+    def references(self):
+        with self._lock:
+            return [dict(r) for r in self.state["references"]]
+
+    def reference_file(self, rid):
+        if not REF_ID.match(rid or ""):
+            return None
+        path = self.references_dir / f"{rid}.png"
+        return path if path.is_file() else None
+
+    # ------------------------------------------------------------------- lock
+    def set_user_lock(self, locked):
+        self.user_lock = {"since": time.time()} if locked else None
+        self.events.publish("lock", {"locked": bool(locked)})
+
+    def snapshot(self):
+        with self._lock:
+            return {
+                "versions": [dict(v) for v in self.state["versions"]],
+                "annotations": [dict(n) for n in self.state["annotations"]],
+                "references": [dict(r) for r in self.state["references"]],
+                "active": self.state.get("active"),
+                "project": self.name,
+                "locked": self.user_lock is not None,
+                "root": str(self.root),
+            }

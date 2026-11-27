@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 danny and Chisel contributors
+import { $, api, hooks, ui } from '../core.js';
+import { renderFolders } from '../folders.js';
+import { cancelCreate, selectMask, updateMaskBar } from './bar.js';
+import { disposeMaskView, draped } from './draw.js';
+import { dropSurface } from './surface.js';
+import { clips, controls, maskGroup, mk, selectClip, toThree } from '../scene.js';
+
+// ------------------------------------------------------ masks (Full Mode part 2)
+// A mask is the person's own net lying on the original (like a retopo cage, edited like paths in Illustrator):
+// 4 clicks make the first quad, dragging a border edge grows the net, a click on an edge adds a point, a point
+// glides on the surface, two points of one face clicked one after the other get connected, right click deletes a
+// point and a point dropped on another merges them. "Spiegeln" repeats every change across X = 0 (left/right),
+// keeping a partner for each point. Each finished step is saved at once; the server mirrors it into Blender
+// (folder = collection, mask = object). The net is drawn draped onto the surface, so it hugs the original.
+export const maskById = (id) => mk.list.find((m) => m.id === id) || null;
+export const masksOf = (fid) => mk.list.filter((m) => m.folder === fid);
+export const masksOffKey = () => `chisel-masks-off:${ui.state?.project || ''}`;
+export const ekey = (a, b) => (a < b ? a + ',' + b : b + ',' + a);
+
+export function fromServer(m) {
+  const n = m.verts.length;
+  const out = { ...m, v: m.verts.map(toThree), faces: m.faces.map((f) => f.slice()),
+    mir: Array.isArray(m.mir) && m.mir.length === n ? m.mir.slice() : m.verts.map((_, i) => i) };
+  if (out.mirror) {  // middle points that drifted a little (older versions) go back onto X = 0
+    out.v.forEach((p, i) => { if (out.mir[i] === i && Math.abs(p.x) < 5e-4) p.x = 0; });
+  }
+  return out;
+}
+
+export async function loadMasks() {
+  if (mk.drag || mk.pending) { mk.reload = true; return; }  // never pull the net from under the cursor
+  let list;
+  try { list = (await api('/api/masks')).masks || []; } catch { return; }
+  if (mk.drag || mk.pending) { mk.reload = true; return; }  // something started meanwhile: try again later
+  // compare with the list as it is NOW (a mask made while the request ran is already in it): keep every object
+  // that is up to date, so a gesture never edits a stale copy
+  const old = new Map(mk.list.map((m) => [m.id, m]));
+  mk.list = list.map((m) => {
+    const o = old.get(m.id);
+    if (o && ((o.changed || o.created) === (m.changed || m.created) || (o.changed || o.created) > (m.changed || m.created))) return o;
+    mk.dirty.add(m.id);
+    return fromServer(m);
+  });
+  for (const id of old.keys()) if (!maskById(id)) mk.dirty.add(id);
+  try { mk.off = new Set(JSON.parse(localStorage.getItem(masksOffKey()) || '[]')); } catch { mk.off = new Set(); }
+  if (mk.sel && !maskById(mk.sel)) selectMask(null);
+  renderFolders();
+  updateMaskBar();
+}
+
+export function showMasks() {
+  maskGroup.visible = true;
+  loadMasks().then(() => { for (const m of mk.list) mk.dirty.add(m.id); });
+}
+
+export function hideMasks() {
+  cancelCreate();
+  selectMask(null);
+  maskGroup.visible = false;
+  controls.enabled = true;
+  mk.drag = null;
+  for (const id of [...mk.views.keys()]) disposeMaskView(id);
+  dropSurface();
+  if (mk.posed && clips.length) selectClip(Number($('clip').value) || 0);
+  mk.posed = false;
+}
+
+(hooks.modelLoaded ||= []).push(() => {  // a new model: rebuild the surface, show masks in Full Mode
+  dropSurface();
+  if (ui.mode === 'full') showMasks();
+});
