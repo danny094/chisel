@@ -29,6 +29,8 @@ masks: simple quad shapes laid onto the surface. They are your plan for the agen
 
 ![Set an origin on the nose, name the folder, the view now turns around that point](docs/readme/origins.gif)
 
+![Draw a mask on the eyelid: click four points, drag edges out, it stays on the surface](docs/readme/masks.gif)
+
 **Picture to 3D on your own computer.**
 Type what you want, get a picture, get a 3D model with colors. It runs on your graphics card (8 GB is enough):
 no account, no credits, no upload. Chisel can set up the tested models for you.

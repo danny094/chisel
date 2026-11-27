@@ -151,6 +151,17 @@
     'nichts wählen': 'select nothing', 'glätten': 'smooth', 'verschieben (bleibt auf der Form)': 'move (stays on the shape)',
     'entlang der Kanten gleiten': 'slide along the edges', 'neue Kante ziehen': 'drag out a new edge', 'zusammenführen': 'merge',
     'zurück zu Punkte': 'back to Points', 'letzten zurück': 'undo last', 'weg von der Mitte = größer': 'away from the center = larger', 'Rücktaste': 'Backspace',
+    // mask editor status bar (keys and what they do) and mask counters
+    'Klick': 'Click', 'Ziehen': 'Drag', 'Malen': 'Paint', 'Maus': 'Mouse', 'Mitte': 'Middle mouse', 'Rad': 'Wheel',
+    'Umschalt+Klick': 'Shift+click', 'Umschalt+Ziehen': 'Shift+drag', 'Umschalt+Malen': 'Shift+paint', 'Alt+Klick': 'Alt+click',
+    'Strg+Klick': 'Ctrl+click', 'Strg+R': 'Ctrl+R', 'Strg+Umschalt+Z': 'Ctrl+Shift+Z', 'Klick / Enter': 'Click / Enter',
+    'Rechtsklick / Esc': 'Right-click / Esc', 'gesetzten Punkt verschieben': 'move the placed point', 'abbrechen': 'cancel',
+    'fertig': 'done', 'weiterer Punkt': 'next point', 'Linie zeichnen': 'draw a line', 'schneiden': 'cut', 'skalieren': 'scale',
+    'Randkante herausziehen': 'drag out border edge', 'bis zur Maus': 'up to the mouse', 'verbinden': 'connect',
+    'verschieben (G G gleiten)': 'move (G G slides)', 'dazu': 'add', 'Punkt / Randkante': 'point / border edge',
+    'Kantenschleife': 'edge loop', 'Ring-Schnitt': 'ring cut', 'wiederherstellen': 'redo',
+    'Keine Vierecke': 'Non-quads', 'Ohne Spiegelpartner': 'Without mirror partner', 'an': 'on',
+    'Abgebrochen.': 'Cancelled.', 'Schnitt abgebrochen.': 'Cut cancelled.', 'Verbunden.': 'Connected.', 'Nichts wiederherzustellen.': 'Nothing to redo.',
     'Alle Masken wieder sichtbar.': 'All masks visible again.', 'Nur diese Maske sichtbar. Alt+H zeigt alle wieder.': 'Only this mask visible. Alt+H shows all again.',
     'Röntgen an: Punkte hinter der Form sind sichtbar und greifbar.': 'X-ray on: points behind the shape are visible and can be grabbed.', 'Röntgen aus.': 'X-ray off.',
     'Entlang der Kanten verschoben.': 'Moved along the edges.', 'Zusammengeführt (auf der Mitte).': 'Merged (at the center).',
@@ -231,8 +242,12 @@
     [/^Embedding (.+) an oder aus$/, 'Turn embedding $1 on or off'], [/^LoRA (.+) an oder aus$/, 'Turn LoRA $1 on or off'], [/^Stärke (.+)$/, 'Strength $1'],
     [/^Erzeugtes Bild \((.+?)\): ([\s\S]*)$/, 'Generated picture ($1): $2'],
     [/^Farbe der Maske „(.+)“$/, 'Color of mask “$1”'], [/^Farbe von (.+)$/, 'Color of $1'],
-    [/^Gegenseite neu als Spiegelbild der linken Modellseite aufgebaut$/, 'Other side rebuilt as a mirror image of the left side of the model'],
-    [/^Gegenseite neu als Spiegelbild der rechten Modellseite aufgebaut$/, 'Other side rebuilt as a mirror image of the right side of the model'],
+    [/^Gegenseite neu als Spiegelbild der (linken|rechten) Modellseite aufgebaut([\s\S]*)$/, (m, s, rest) =>
+      `Other side rebuilt as a mirror image of the ${s === 'linken' ? 'left' : 'right'} side of the model` + rest
+        .replace(/\((\d+) Punkte ohne Partner vorher\)/, '($1 points without a partner before)')
+        .replace(/(\d+) Flächen über der Mitte ließen sich nicht zuordnen und fielen weg\./, '$1 faces across the center could not be matched and were dropped.')
+        .replace('Strg+Z nimmt es zurück.', 'Ctrl+Z undoes it.')],
+    [/^Skalieren: ([\d.,]+)×$/, 'Scale: $1×'],
     [/^Geschnitten: (\d+) Flächen geteilt\.$/, 'Cut: $1 faces split.'], [/^Ring geschnitten: (\d+) Flächen geteilt\.$/, 'Ring cut: $1 faces split.'],
     [/^Gespeichert als (v\d{4}): ([\s\S]*?)\. Der Agent findet die Ebenen mit parts_list\.$/, (m, v, l) => `Saved as ${v}: ${tr(l)}. The agent finds the layers with parts_list.`],
     [/^Kante Ø ([\d.,]+) mm, höchstens ([\d.,]+) mm neben der Form\.$/, 'Edge Ø $1 mm, at most $2 mm off the shape.'],
@@ -252,7 +267,8 @@
     [/^„(.+)“ als Röhre aus (\d+) Vierecken angelegt([\s\S]*?)\. Weitere Striche setzen die Röhre fort\.$/, '“$1” added as a tube of $2 quads$3. More strokes continue the tube.'],
     [/^„(.+)“ in Blender \(Sammlung „Chisel Netze“\): ([\d.,]+) Flächen, davon ([\d.,]+) Vierecke,$/, '“$1” in Blender (collection “Chisel Netze”): $2 faces, $3 of them quads,'],
     [/^Aufgeräumt: ([\s\S]*)$/, (m, rest) => 'Cleaned up: ' + rest.replace('nichts zu tun', 'nothing to do').replace(/(\d+)× verbunden/g, '$1× connected')
-      .replace(/(\d+) Schnitte weitergeführt/g, '$1 cuts continued').replace(/(\d+) lose Punkte gelöscht/g, '$1 loose points deleted').replace('Nicht-Vierecke', 'non-quads')],
+      .replace(/(\d+) Schnitte weitergeführt/g, '$1 cuts continued').replace(/(\d+) lose Punkte gelöscht/g, '$1 loose points deleted').replace('Nicht-Vierecke', 'non-quads')
+      .replace('(gelbe Punkte zeigen, wo)', '(yellow points show where)').replace('Strg+Z nimmt alles zurück.', 'Ctrl+Z undoes all of it.')],
     [/^(.+): ([\d.,]+) Flächen gefüllt$/, (m, l, n) => `${tr(l)}: ${n} faces filled`], [/^(.+): ([\d.,]+) Flächen$/, (m, l, n) => `${tr(l)}: ${n} faces`],
     [/^(.+) einblenden$/, (m, l) => `Show ${tr(l)}`], [/^(.+) ausblenden$/, (m, l) => `Hide ${tr(l)}`],
     [/^(nicht angebunden|rechnet|ComfyUI läuft|bereit) · (.+)$/, (m, a, b) => `${tr(a)} · ${tr(b)}`],
