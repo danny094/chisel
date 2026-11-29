@@ -207,3 +207,7 @@ python tests/smoke_test.py http://127.0.0.1:8766
 
 The first line makes the installable zip in `dist/` (create that folder first). The other two start Chisel without a window and run a short
 test of the main tools against it (any Python 3 works for the test, Blender's own included).
+
+you can support development via GitHub Sponsors.
+
+Contact: trlon.devs.dk@gmail.com
