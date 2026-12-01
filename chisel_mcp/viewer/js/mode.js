@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-import { $, ui } from './core.js';
+import { $, hooks, ui } from './core.js';
 import { closeCtx, loadFolders, updateMarkers } from './folders.js';
 import { updateMaskBar } from './masks/bar.js';
 import { hideMasks, showMasks } from './masks/state.js';
-import { loadVersion } from './scene.js';
+import { loadVersion, root } from './scene.js';
 import { applyLook } from './look.js';
 
 export function setMode(mode) {
@@ -17,5 +17,30 @@ export function setMode(mode) {
   $('layersCard').hidden = !full;
   if (full) { loadFolders(); showMasks(); } else { closeCtx(); $('folderForm').hidden = true; updateMarkers(); hideMasks(); updateMaskBar(); }
   applyLook();
-  if (mode === 'watch' && ui.state?.active && ui.viewing !== ui.state.active) loadVersion(ui.state.active);
+  for (const fn of hooks.mode || []) fn(mode);
+  // Watch follows the agent; Full Mode edits what is in Blender NOW, so both show the current state
+  if ((mode === 'watch' || full) && ui.state?.active && ui.viewing !== ui.state.active) loadVersion(ui.state.active);
+  fullNote();
 }
+
+// Full Mode: masks are drawn on the model shown here and belong to what is in Blender. Say so when the two differ
+// (an older version is shown) or when Blender holds no model at all (a mask would lie on nothing there).
+export function fullNote() {
+  const note = $('fullNote');
+  const back = $('fullShowActive');
+  if (!note) return;
+  let text = '';
+  const active = ui.state?.active;
+  if (ui.mode === 'full' && active && ui.viewing && ui.viewing !== active) {
+    text = `Du siehst ${ui.viewing}, Blender ist bei ${active}. Masken gehören zum aktuellen Stand.`;
+  } else if (ui.mode === 'full' && root && ui.viewing === active) {
+    let meshes = 0;
+    root.traverse((o) => { if (o.isMesh) meshes++; });
+    if (!meshes) text = 'In Blender liegt gerade kein Modell. Masken brauchen das Modell, auf dem sie liegen.';
+  }
+  note.textContent = text;
+  note.hidden = !text;
+  back.hidden = !(ui.mode === 'full' && active && ui.viewing && ui.viewing !== active);
+}
+(hooks.modelLoaded ||= []).push(fullNote);
+$('fullShowActive')?.addEventListener('click', () => { if (ui.state?.active) loadVersion(ui.state.active); });

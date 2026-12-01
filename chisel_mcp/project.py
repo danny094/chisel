@@ -363,8 +363,12 @@ class Project:
             if mask is None:
                 return None
             new = dict(mask)
-            if "name" in changes:
-                new["name"] = self._check_mask_name(changes["name"], mask["folder"], skip=mid)
+            if "folder" in changes and changes["folder"] != mask["folder"]:  # M in the viewer: move to a folder
+                if not any(f["id"] == changes["folder"] for f in self.state.setdefault("folders", [])):
+                    raise ValueError("The folder no longer exists.")
+                new["folder"] = changes["folder"]
+            if "name" in changes or new["folder"] != mask["folder"]:
+                new["name"] = self._check_mask_name(changes.get("name", mask["name"]), new["folder"], skip=mid)
             if "color" in changes:
                 new["color"] = _color(changes["color"])
             if "mirror" in changes:
@@ -445,6 +449,36 @@ class Project:
         path = self.references_dir / f"{rid}.png"
         return path if path.is_file() else None
 
+    # ---------------------------------------------------- hidden in the viewer
+    # The person can hide objects in the viewer's object list to look at the others. This changes nothing in
+    # Blender; the agent sees the list in scene_inspect and may not change it.
+    def hidden_objects(self):
+        with self._lock:
+            return list(self.state.get("viewer_hidden") or [])
+
+    def set_hidden(self, names, hidden):
+        if isinstance(names, str):
+            names = [names]
+        wanted = [str(n).strip()[:200] for n in names or [] if n and str(n).strip()][:500]
+        if not wanted:
+            raise ValueError("Object name missing")
+        with self._lock:
+            kept = [n for n in (self.state.get("viewer_hidden") or []) if n not in wanted]
+            if hidden:
+                kept.extend(wanted)
+            self.state["viewer_hidden"] = kept
+            self._save()
+        self.events.publish("hidden", {"names": wanted, "hidden": bool(hidden)})
+        return kept
+
+    def forget_hidden(self, names):
+        gone = set(names)
+        with self._lock:
+            before = self.state.get("viewer_hidden") or []
+            self.state["viewer_hidden"] = [n for n in before if n not in gone]
+            if len(self.state["viewer_hidden"]) != len(before):
+                self._save()
+
     # ------------------------------------------------------------------- lock
     def set_user_lock(self, locked):
         self.user_lock = {"since": time.time()} if locked else None
@@ -460,4 +494,5 @@ class Project:
                 "project": self.name,
                 "locked": self.user_lock is not None,
                 "root": str(self.root),
+                "hidden": list(self.state.get("viewer_hidden") or []),
             }

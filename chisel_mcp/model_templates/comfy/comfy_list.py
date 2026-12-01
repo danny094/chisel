@@ -15,6 +15,8 @@ import re
 import struct
 import sys
 
+from trigger_guess import guess as guess_trigger  # same folder: the script's folder is on sys.path
+
 CONTEXT_WIDTH = {768: "sd15", 1024: "sd2", 2048: "sdxl"}
 KNOWN_LICENSES = {"sd_xl_base_1.0": "CreativeML Open RAIL++-M", "sd_xl_refiner_1.0": "CreativeML Open RAIL++-M",
                   "v1-5-pruned-emaonly": "CreativeML Open RAIL-M", "v1-5-pruned": "CreativeML Open RAIL-M"}
@@ -107,6 +109,9 @@ def describe(folder_paths, kind):
                 trigger = meta.get("modelspec.trigger_phrase") or meta.get("ss_activation_text")
                 if trigger:
                     entry["trigger"] = trigger[:120]
+                guessed = guess_trigger(meta)
+                if guessed:
+                    entry["trigger_guess"] = guessed
         except Exception as error:
             entry["base"] = "unknown"
             entry["error"] = str(error)[:120]
@@ -194,6 +199,76 @@ def describe_unets(folder_paths):
     return items
 
 
+GGUF_VALUE = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?", 10: "<Q", 11: "<q", 12: "<d"}
+
+
+def gguf_architecture(path):
+    """general.architecture from a GGUF file's header (no gguf package needed); None when it cannot be read."""
+    with open(path, "rb") as fh:
+        if fh.read(4) != b"GGUF":
+            return None
+        fh.read(4 + 8)  # version, tensor count
+        (count,) = struct.unpack("<Q", fh.read(8))
+        for _ in range(min(count, 64)):
+            (n,) = struct.unpack("<Q", fh.read(8))
+            key = fh.read(n).decode("utf-8", "replace")
+            (kind,) = struct.unpack("<I", fh.read(4))
+            if kind == 8:  # string
+                (n,) = struct.unpack("<Q", fh.read(8))
+                value = fh.read(n).decode("utf-8", "replace")
+                if key == "general.architecture":
+                    return value
+            elif kind in GGUF_VALUE:
+                fh.read(struct.calcsize(GGUF_VALUE[kind]))
+            else:
+                return None  # an array before the architecture: give up, the name decides
+    return None
+
+
+def describe_gguf(folder_paths):
+    """Quantised diffusion models (.gguf) in the diffusion_models / unet folders, loaded by ComfyUI-GGUF."""
+    items, seen = [], set()
+    for kind in ("diffusion_models", "unet"):
+        try:
+            roots = folder_paths.get_folder_paths(kind)
+        except (KeyError, AttributeError):
+            continue
+        for root in roots:
+            if not os.path.isdir(root):
+                continue
+            for dirpath, _, files in os.walk(root, followlinks=True):
+                for f in files:
+                    if not f.lower().endswith(".gguf"):
+                        continue
+                    path = os.path.join(dirpath, f)
+                    name = os.path.relpath(path, root).replace(os.sep, "/")
+                    if name in seen:
+                        continue
+                    seen.add(name)
+                    entry = {"name": name, "path": path, "size_mb": round(os.path.getsize(path) / 1048576),
+                             "format": "gguf"}
+                    try:
+                        arch = (gguf_architecture(path) or "").lower()
+                    except Exception as error:
+                        arch, entry["error"] = "", str(error)[:120]
+                    if arch.startswith("flux") or "flux" in name.lower():
+                        entry["base"] = "flux2" if FLUX2_NAME.search(name) or arch == "flux2" else "flux"
+                    else:
+                        entry["base"] = "other"
+                    items.append(entry)
+    return items
+
+
+def gguf_node(comfy_dir):
+    """True when a ComfyUI-GGUF custom node is installed (it brings the UnetLoaderGGUF node)."""
+    nodes = os.path.join(comfy_dir, "custom_nodes")
+    try:
+        return any("gguf" in d.lower() and os.path.isdir(os.path.join(nodes, d)) and not d.endswith(".disabled")
+                   for d in os.listdir(nodes))
+    except OSError:
+        return False
+
+
 def plain_list(folder_paths, kind):
     try:
         return [{"name": n, "size_mb": round(os.path.getsize(folder_paths.get_full_path(kind, n)) / 1048576)}
@@ -217,7 +292,8 @@ def main():
             load_extra_path_config(path)
     print(json.dumps({"checkpoints": describe(folder_paths, "checkpoints"), "loras": describe(folder_paths, "loras"),
                       "embeddings": describe_embeddings(folder_paths),
-                      "unets": describe_unets(folder_paths),
+                      "unets": describe_unets(folder_paths) + describe_gguf(folder_paths),
+                      "gguf_node": gguf_node(args.comfy_dir),
                       "text_encoders": plain_list(folder_paths, "text_encoders"),
                       "vaes": plain_list(folder_paths, "vae"),
                       "lora_dirs": folder_paths.get_folder_paths("loras"),

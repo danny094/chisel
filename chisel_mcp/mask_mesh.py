@@ -13,12 +13,15 @@ import bmesh
 import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 from . import mask_objects
 
 NETS = "Chisel Netze"
 FROM_KEY = "chisel_from_mask"
 MAX_CUTS = 12
+WELD = 5e-5  # m: points of two masks closer than this are the same point (snapped in the viewer)
+PART_ATTR = "chisel_net_part"
 
 
 def _target(mask):
@@ -124,7 +127,9 @@ def _subdivide(V, faces, target_len, fixed_cuts=None):
         pts = inner[key(a, b)]
         return [a] + (pts if a < b else pts[::-1]) + [b]
     new_faces = []
-    for f in faces:
+    owner = []  # per new face: the cage face it comes from
+    for fi, f in enumerate(faces):
+        owner += [fi - 1] * (len(new_faces) - len(owner))
         if len(f) != 4:  # triangle / n-gon: its subdivided outline as a ring of quads around a middle point
             poly = []
             for k in range(len(f)):
@@ -159,33 +164,94 @@ def _subdivide(V, faces, target_len, fixed_cuts=None):
         for j in range(nv):
             for i in range(nu):
                 new_faces.append([grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]])
-    return out, new_faces, sorted(set(cuts_of.values()))
+    owner += [len(faces) - 1] * (len(new_faces) - len(owner))
+    return out, new_faces, sorted(set(cuts_of.values())), owner
 
 
-def densify(project, mask_id, edge_mm=None, cuts=None, smooth=3):
-    mask = project.mask(mask_id)
-    if mask is None:
-        raise ValueError(f"Mask '{mask_id}' not found (masks_list shows them).")
-    if not mask["faces"]:
-        raise ValueError(f"Mask '{mask['name']}' has no faces yet.")
-    target = _target(mask)
-    if target is None:
-        raise ValueError("No model object under the mask to lay the net onto.")
+def _joined_cage(masks):
+    """the cages of several masks as ONE cage: points of neighbouring masks that lie on the same spot (the viewer
+    snaps a point onto the other mask's point) become one point, so their common border is shared. Also returns
+    the mask index of every cage face, which masks use each point and the near misses (border points < 3 mm
+    from a border point of another mask without being snapped to it)."""
+    verts, faces, part, index = [], [], [], {}
+    for k, m in enumerate(masks):
+        local = []
+        for v in m["verts"]:
+            key = tuple(round(c / WELD) for c in v)
+            if key not in index:
+                index[key] = len(verts)
+                verts.append(Vector(v))
+            local.append(index[key])
+        for f in m["faces"]:
+            ff = [local[i] for i in f]
+            if len(set(ff)) >= 3:
+                faces.append(ff)
+                part.append(k)
+    use = {}  # point -> set of masks
+    for f, k in zip(faces, part):
+        for i in f:
+            use.setdefault(i, set()).add(k)
+    edges = {}
+    for f in faces:
+        for a in range(len(f)):
+            e = tuple(sorted((f[a], f[(a + 1) % len(f)])))
+            edges[e] = edges.get(e, 0) + 1
+    border = {i for e, c in edges.items() if c == 1 for i in e}
+    near = 0
+    if len(masks) > 1 and verts:
+        tree = KDTree(len(verts))
+        for i, v in enumerate(verts):
+            tree.insert(v, i)
+        tree.balance()
+        for i in border:
+            for _co, j, d in tree.find_range(verts[i], 0.003):
+                if j != i and j in border and not (use[i] & use[j]):
+                    near += 1
+                    break
+    return verts, faces, part, use, near
+
+
+def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
+    """a net from one mask, or ONE net from several (welded along their shared borders)"""
+    if isinstance(mask_ids, str):
+        mask_ids = [mask_ids]
+    mask_ids = list(dict.fromkeys(mask_ids))
+    masks = []
+    for mid in mask_ids:
+        mask = project.mask(mid)
+        if mask is None:
+            raise ValueError(f"Mask '{mid}' not found (masks_list shows them).")
+        if not mask["faces"]:
+            raise ValueError(f"Mask '{mask['name']}' has no faces yet.")
+        masks.append(mask)
+    if not masks:
+        raise ValueError("No mask given.")
+    targets = {}
+    for mask in masks:
+        t = _target(mask)
+        if t is None:
+            raise ValueError(f"No model object under the mask '{mask['name']}' to lay the net onto.")
+        targets.setdefault(t.name, []).append(mask["name"])
+    if len(targets) > 1:
+        raise ValueError(f"The masks lie on different objects {targets}: make one net per object.")
+    target = bpy.data.objects[next(iter(targets))]
     tree = _bvh(target)
 
-    cage_v = [Vector(v) for v in mask["verts"]]
-    lengths = sorted((cage_v[f[k]] - cage_v[f[(k + 1) % len(f)]]).length for f in mask["faces"] for k in range(len(f)))
+    cage_v, cage_f, cage_part, cage_use, near = _joined_cage(masks)
+    lengths = sorted((cage_v[f[k]] - cage_v[f[(k + 1) % len(f)]]).length for f in cage_f for k in range(len(f)))
     median = lengths[len(lengths) // 2] if lengths else 0.01
     target_len = (edge_mm / 1000.0) if edge_mm else median / 3
-    verts, faces, ring_cuts = _subdivide(cage_v, mask["faces"], target_len, cuts)
+    verts, faces, ring_cuts, owner = _subdivide(cage_v, cage_f, target_len, cuts)
 
     bm = bmesh.new()
     vs = [bm.verts.new(v) for v in verts]
-    for f in faces:
+    part_layer = bm.faces.layers.int.new(PART_ATTR)
+    for f, o in zip(faces, owner):
         try:
-            bm.faces.new([vs[i] for i in f])
+            bf = bm.faces.new([vs[i] for i in f])
         except ValueError:
-            pass  # a duplicate face: skip
+            continue  # a duplicate face: skip
+        bf[part_layer] = cage_part[o]
     bm.verts.ensure_lookup_table()
     bm.normal_update()
     # outward like the surface below (the cage was drawn on it)
@@ -204,7 +270,9 @@ def densify(project, mask_id, edge_mm=None, cuts=None, smooth=3):
     for v in bm.verts:
         v.co = _project(tree, v.co, vn[v], reach)
     # even out along the surface: border and the mask's own corner points stay
-    fixed = {v for v in bm.verts if v.is_boundary}  # the outline stays; inner cage points are a guide, not a law
+    # the outline stays, and so do the borders BETWEEN joined masks (the person's part borders); inner cage
+    # points are a guide, not a law
+    fixed = {v for v in bm.verts if v.is_boundary or len({f[part_layer] for f in v.link_faces}) > 1}
     for _ in range(int(max(0, smooth))):
         bm.normal_update()
         moves = {}
@@ -238,11 +306,22 @@ def densify(project, mask_id, edge_mm=None, cuts=None, smooth=3):
              "edge_mm_min": round(min(edges) * 1000, 2) if edges else 0,
              "edge_mm_max": round(max(edges) * 1000, 2) if edges else 0,
              "off_surface_mm_max": round(dev * 1000, 3), "lies_on": target.name}
+    if len(masks) > 1:
+        shared = sum(1 for s_ in cage_use.values() if len(s_) > 1)
+        stats.update(masks=[m["name"] for m in masks], shared_border_points=shared,
+                     open_border_edges=sum(1 for e in bm.edges if e.is_boundary))
+        if near:
+            stats["not_snapped_points"] = near
+            stats["note"] = (f"{near} border points lie within 3 mm of another mask without being snapped to it: "
+                             f"there the net has a gap. The person can snap them in the viewer (Full Mode).")
+        elif not shared:
+            stats["note"] = "The masks share no border points: the net consists of separate pieces."
 
-    # the object: replace an earlier net of the same mask
-    name = f"{mask['name']} Netz"
+    # the object: replace an earlier net of the same mask(s)
+    key = ",".join(sorted(mask_ids))
+    name = name or (f"{masks[0]['name']} Netz" if len(masks) == 1 else f"{masks[0]['name']} + {len(masks) - 1} Netz")
     for obj in list(bpy.data.objects):
-        if obj.get(FROM_KEY) == mask_id:
+        if obj.get(FROM_KEY) == key:
             old = obj.data
             bpy.data.objects.remove(obj, do_unlink=True)
             if old.users == 0:
@@ -253,8 +332,10 @@ def densify(project, mask_id, edge_mm=None, cuts=None, smooth=3):
     for p in me.polygons:
         p.use_smooth = True
     obj = bpy.data.objects.new(name, me)
-    obj[FROM_KEY] = mask_id
+    obj[FROM_KEY] = key
+    obj["chisel_net_masks"] = [m["name"] for m in masks]  # face attribute chisel_net_part = index in this list
     obj["chisel_net_edge_mm"] = round(target_len * 1000, 3)
+    obj["chisel_retopo_source"] = target.name  # normal_bake / texture_bake take details and color from here
     coll = bpy.data.collections.get(NETS)
     if coll is None:
         coll = bpy.data.collections.new(NETS)
@@ -265,5 +346,7 @@ def densify(project, mask_id, edge_mm=None, cuts=None, smooth=3):
         mat = bpy.data.materials.new("Chisel Netz")
         mat.diffuse_color = (0.55, 0.62, 0.72, 1.0)
     me.materials.append(mat)
-    stats.update(object=obj.name, mask=mask["name"])
+    stats.update(object=obj.name)
+    if len(masks) == 1:
+        stats["mask"] = masks[0]["name"]
     return stats

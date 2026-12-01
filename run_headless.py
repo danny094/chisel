@@ -43,7 +43,9 @@ def main():
     from chisel_mcp import blender_ops
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    if not args.fresh:
+    if args.fresh:
+        blender_ops.claim_scene(app.project)  # an empty start on purpose: it is this project's scene
+    else:
         loaded = blender_ops.open_project_scene(app.project)
         if loaded:
             print(f"Chisel: resumed project '{app.project.name}' from {loaded}")

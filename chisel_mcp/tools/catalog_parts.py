@@ -167,21 +167,24 @@ def tools(app, project, summary):
         Tool(
             "normal_bake", "Bake details as a normal map",
             "Bring the fine details of a detailed mesh (eyelids, lips, wrinkles, hair strands) back onto a light mesh "
-            "as a normal map: typically after part_retopo (source = the original, found automatically). The light "
-            "mesh gets a UV layout 'Detail', smooth shading and a material with the normal map (own copies of "
+            "as a normal map: typically after part_retopo or mask_densify (source = the original, found "
+            "automatically). Only the normal map; for color AND details on a net use texture_bake with source. The "
+            "light mesh gets a UV layout 'Detail', smooth shading and a material with the normal map (own copies of "
             "shared materials; the source is not changed); exports to glTF with it. Runs as a job (job_wait): the "
             "bake works in its own background Blender, stopped after `timeout` s or when RAM runs low. Check one "
             "close render_preview with style final (studio does not show normal maps).",
             {"properties": {
-                "object": {"type": "string", "description": "the light mesh (e.g. Koerper_retopo)"},
-                "source": {"type": "string", "description": "the detailed mesh; default: the part_retopo source"},
+                "object": {"type": "string", "description": "the light mesh (e.g. Koerper_retopo, 'Dach Netz')"},
+                "source": {"type": "string",
+                           "description": "the detailed mesh; default: the part_retopo / mask_densify source"},
                 "size": {"type": "integer", "enum": [1024, 2048, 4096], "default": 2048},
                 "strength": {"type": "number", "minimum": 0, "maximum": 3, "default": 1.0},
                 "extrusion": {"type": "number", "exclusiveMinimum": 0,
                               "description": "ray reach in m (default: measured from the gap between the meshes)"},
                 "timeout": {"type": "integer", "minimum": 30, "maximum": 3600, "default": 600},
-                "hide_source": {"type": "boolean", "default": True,
-                                "description": "hide the detailed source afterwards (kept for later bakes)"},
+                "hide_source": {"type": "boolean",
+                                "description": "hide the detailed source afterwards (kept for later bakes). Default: "
+                                               "yes, except for nets from mask_densify (they cover only part of it)"},
             }, "required": ["object"]},
             lambda a: _bake_job(app, a), write=True, direct=True,
         ),

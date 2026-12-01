@@ -37,7 +37,7 @@ def _bake_job(app, a):
                 raise ToolError(LOCKED)
             app.jobs.update(job, 0.9, "Normal-Map ins Material")
             result = normal_bake.finish(state, png, app.project.root / "textures", a.get("strength", 1.0),
-                                        a.get("hide_source", True))
+                                        a.get("hide_source"))
         finally:
             normal_bake.cleanup(state)
         meta = _ops().checkpoint(app.project, f"Normal map: {a['object']}", tool="normal_bake")

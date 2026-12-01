@@ -25,7 +25,7 @@ from .project import (NOTE_ID, VERSION_ID, EventHub, Project, last_current, list
                       safe_project_name)
 
 SERVER_NAME = "chisel-blender"
-SERVER_VERSION = "0.39.2"
+SERVER_VERSION = "0.40.0"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"}
 VIEWER_DIR = Path(__file__).parent / "viewer"
@@ -46,7 +46,7 @@ Local AI models: models_scan(roots) finds generators on disk, models_found lists
 Pictures: image_models + image_generate (local Stable Diffusion with LoRAs) make concept art or a clean front view; asset_generate(image_id=...) turns it into 3D.
 Slow work (big remesh, imports, generators): pass background=true, then poll job_wait until done.
 If a tool answers LOCKED, the person is editing: stop and tell them you are waiting.
-The person names and marks parts themself (viewer Full Mode): masks_list gives folders (part names, nested like 'Gesicht/Auge L') and masks (exact areas on the surface). Use them as ground truth; they are read-only for agents (objects marked user_mask in scene_inspect).
+The person names and marks parts themself (viewer Full Mode): masks_list gives folders (part names, nested like 'Gesicht/Auge L') and masks (exact areas on the surface). Use them as ground truth; they are read-only for agents (objects marked user_mask in scene_inspect). Game-ready from masks: mask_densify (folder/masks -> one net), then texture_bake on the net (color and details from the original), then file_export. guides_list gives the person's guide lines: the intended edges and contours where the model is washed out; follow them.
 Units: meters, Z up, the front of a model faces -Y."""
 
 
@@ -424,6 +424,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"folders": self.app.project.folders()})
         if path == "/api/masks":
             return self._send(200, {"masks": self.app.project.masks()})
+        if path.startswith("/api/guides"):
+            from . import guides
+            if guides.route(self, "GET", path):
+                return
         if path == "/api/models":
             return self._send(200, self.app.models_found())
         if path == "/api/analyze":
@@ -507,6 +511,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(201 if path == "/api/projects" else 200, result)
         if path.startswith("/api/images"):
             return self._images_post(path, body)
+        if path.startswith("/api/guides"):  # the person's guide lines (Full Mode), global per project
+            from . import guides
+            if guides.route(self, "POST", path, body):
+                return
         if path in ("/api/downloads", "/api/downloads/cancel", "/api/setup/open"):
             return self._downloads_post(path, body)
         project = self.app.project
@@ -549,11 +557,14 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as error:
                 return self._error(400, str(error))
             return self._send(201, self._with_sync(mask))
-        match = re.fullmatch(r"/api/masks/(m\d{4})/densify", path)
+        match = re.fullmatch(r"/api/masks(?:/(m\d{4}))?/densify", path)
         if match:  # the person makes a mesh from a mask (Full Mode): no checkpoint here, "Fertig" makes one
             from . import mask_mesh
+            ids = match.group(1) or body.get("masks")  # several chosen masks (Object Mode): one welded net
+            if not ids or not (isinstance(ids, str) or all(isinstance(i, str) and re.fullmatch(r"m\d{4}", i) for i in ids)):
+                return self._error(400, "masks: a list of mask ids")
             try:
-                result = dispatch.call(mask_mesh.densify, project, match.group(1), body.get("edge_mm"),
+                result = dispatch.call(mask_mesh.densify, project, ids, body.get("edge_mm"),
                                        body.get("cuts"), body.get("smooth", 3), timeout=120)
             except ValueError as error:
                 return self._error(400, str(error))
@@ -630,6 +641,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 return self._error(409, str(error))
             return self._send(200, result)
+        if path == "/api/objects/hide":  # viewer only: nothing changes in Blender
+            try:
+                names = body.get("names") or [body.get("name")]
+                return self._send(200, {"hidden": project.set_hidden(names, bool(body.get("hidden")))})
+            except ValueError as error:
+                return self._error(400, str(error))
+        if path == "/api/objects/delete":
+            if project.user_lock:
+                return self._error(409, "Full mode is on: delete the object in Blender, then click Done.")
+            if body.get("version") and body.get("version") != project.state.get("active"):
+                return self._error(409, "This is not the current step. Load it in Blender first, then delete.")
+            from . import blender_ops
+            try:
+                result = dispatch.call(blender_ops.user_delete, project, body.get("names") or [], timeout=300)
+            except Exception as error:
+                return self._error(409, str(error))
+            return self._send(200, result)
         self._error(404, "Not found")
 
     def do_DELETE(self):
@@ -639,6 +667,10 @@ class Handler(BaseHTTPRequestHandler):
         match = re.fullmatch(r"/api/annotations/(n\d{4})", path)
         if match and self.app.project.delete_annotation(match.group(1)):
             return self._send(204)
+        if path.startswith("/api/guides"):
+            from . import guides
+            if guides.route(self, "DELETE", path):
+                return
         match = re.fullmatch(r"/api/folders/(f\d{4})", path)
         if match:
             gone = self.app.project.delete_folder(match.group(1))
@@ -704,6 +736,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, studio.add_lora_dir(body.get("path")))
             if path == "/api/images/settings":
                 return self._send(200, studio.save_settings(body))
+            if path == "/api/images/triggers":  # the person's click: compare with Civitai, or own words
+                if body.get("compare"):
+                    result = studio.triggers.compare(body.get("names") or None)
+                    return self._send(200, dict(result, catalog=studio.catalog()))
+                return self._send(200, studio.triggers.set_own(body.get("name"), body.get("words")))
             if path == "/api/images/generate":
                 job, params = studio.generate(body)
                 return self._send(200, {"job_id": job.id, "status": job.status, "params": params})

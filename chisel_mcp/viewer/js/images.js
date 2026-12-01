@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import { $, api, showError, withToken } from './core.js';
+import { addToPrompt, autoTrigger, compareTriggers, removeFromPrompt, triggerLine } from './loratrigger.js';
 
 // ------------------------------------------------------- workspaces + Bild tab
 // The "Bild" workspace makes pictures with Stable Diffusion (server: imaging.py, via the person's ComfyUI).
 // LoRA switches, strengths, model, size and negative prompt are kept per project (images/settings.json).
 const img = { data: null, current: null, job: null, settings: {}, loaded: false };
-const BASES = { sdxl: 'SDXL', sd15: 'SD 1.5', sd2: 'SD 2' };
+const BASES = { sdxl: 'SDXL', sd15: 'SD 1.5', sd2: 'SD 2', flux2: 'FLUX.2 klein', flux: 'FLUX.1' };
 const QUALITY = { draft: 'Entwurf', normal: 'Normal', high: 'Hoch' };
 
 export function setWorkspace(ws) {
@@ -76,7 +77,7 @@ function fillModels() {
   for (const m of img.data.models) {
     const o = document.createElement('option');
     o.value = m.name;
-    o.textContent = `${(m.title || m.name).replace(/\.safetensors$/, '')} · ${m.base_name}`;
+    o.textContent = `${(m.title || m.name).replace(/\.(safetensors|gguf)$/, '')} · ${m.base_name}`;
     o.disabled = !m.usable;
     if (!m.usable) o.title = m.reason;
     sel.append(o);
@@ -93,13 +94,15 @@ function fillForm() {
   if (s.prompt) $('imgPrompt').value = s.prompt;
   if (s.quality) $('imgQuality').value = s.quality;
   $('imgSheet').checked = !!s.sheet;
+  $('imgAutoTrigger').checked = autoTrigger(s);
   fillModels();
 }
 
 function modelChanged(save = true) {
   const m = currentModel();
   $('imgModelMeta').textContent = m ? [m.license, m.size_mb ? (m.size_mb / 1024).toFixed(1).replace('.', window.chiselLang === 'en' ? '.' : ',') + ' GB' : null,
-    m.base === 'flux2' && m.preset?.cfg <= 1 ? '„Nicht im Bild“ wirkt erst ab CFG über 1' : null].filter(Boolean).join(' · ') : '';
+    m.base === 'flux2' && m.preset?.cfg <= 1 ? '„Nicht im Bild“ wirkt erst ab CFG über 1' : null,
+    m.base === 'flux' ? 'CFG ist hier die FLUX-Guidance (3,5 üblich), „Nicht im Bild“ wirkt nicht' : null].filter(Boolean).join(' · ') : '';
   const sizes = img.data.sizes[m?.base] || [[1024, 1024]];
   const sel = $('imgSize');
   const keep = sel.value || img.settings.size;
@@ -120,7 +123,7 @@ function modelChanged(save = true) {
 
 function loraState(name) {
   const s = img.settings.loras?.[name];
-  return { on: !!s?.on, strength: s?.strength ?? 0.8 };
+  return { on: !!s?.on, strength: s?.strength ?? 0.8, inserted: s?.inserted || null };
 }
 
 function setLora(name, patch) {
@@ -154,7 +157,13 @@ function renderLoras() {
     sw.setAttribute('aria-checked', String(on));
     sw.setAttribute('aria-label', `LoRA ${l.name} an oder aus`);
     sw.disabled = !fits;
-    sw.addEventListener('click', () => { setLora(l.name, { on: !on }); renderLoras(); });
+    sw.addEventListener('click', () => {
+      const patch = { on: !on, inserted: null };
+      if (!on && autoTrigger(img.settings)) patch.inserted = addToPrompt(l.trigger_words) || null;
+      if (on) removeFromPrompt(st.inserted);  // only what switching on put in, if still unchanged
+      setLora(l.name, patch);
+      renderLoras();
+    });
     const nm = document.createElement('span');
     nm.className = 'nm';
     nm.textContent = l.name.replace(/\.safetensors$/, '');
@@ -164,6 +173,7 @@ function renderLoras() {
     tag.textContent = fits ? (l.base_name || l.base) : `${l.base_name || l.base} · passt nicht zum Modell`;
     top.append(sw, nm, tag);
     row.append(top);
+    if (fits) row.append(triggerLine(l, reloadLoras));
     if (on) {
       const str = document.createElement('label');
       str.className = 'str';
@@ -176,20 +186,18 @@ function renderLoras() {
       r.addEventListener('change', () => setLora(l.name, { strength: Number(r.value) }));
       str.append(r, v);
       row.append(str);
-      const words = [l.trigger, ...(l.tags || [])].filter(Boolean).slice(0, 5);
+      const known = (l.trigger_words || []).map((w) => w.toLowerCase());
+      const words = (l.tags || []).filter((w) => w && !known.includes(w.toLowerCase())).slice(0, 5);
       if (words.length) {
         const tags = document.createElement('div');
         tags.className = 'tags';
-        tags.append('Auslöser: ');
+        tags.append('Häufige Tags: ');
         for (const w of words) {
           const b = document.createElement('button');
           b.type = 'button';
           b.textContent = w;
           b.title = 'In den Prompt einfügen';
-          b.addEventListener('click', () => {
-            const p = $('imgPrompt');
-            if (!p.value.includes(w)) p.value = p.value.trim() ? `${w}, ${p.value.trim()}` : w;
-          });
+          b.addEventListener('click', () => { addToPrompt([w]); saveSettings(); });
           tags.append(b);
         }
         row.append(tags);
@@ -229,6 +237,7 @@ function saveSettings() {
   img.settings.negative = $('imgNeg').value;
   img.settings.prompt = $('imgPrompt').value;
   img.settings.sheet = $('imgSheet').checked;
+  img.settings.autoTrigger = $('imgAutoTrigger').checked;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => api('/api/images/settings', { method: 'POST', body: JSON.stringify(img.settings) }).catch(() => {}), 600);
 }
@@ -415,7 +424,7 @@ function renderPreview() {
   const lines = [
     ['Prompt', it.prompt],
     it.negative ? ['Nicht im Bild', it.negative] : null,
-    ['Modell', `${it.model.replace(/\.safetensors$/, '')} (${BASES[it.base] || it.base})`],
+    ['Modell', `${it.model.replace(/\.(safetensors|gguf)$/, '')} (${BASES[it.base] || it.base})`],
     it.loras?.length ? ['LoRAs', it.loras.map((l) => `${l.name.replace(/\.safetensors$/, '')} ${Number(l.strength).toFixed(2)}`).join(', ')] : null,
     it.embeddings?.length ? ['Embeddings', it.embeddings.map((e) => `${e.name.replace(/\.(safetensors|pt|bin)$/, '')}${e.target === 'negative' ? ' (negativ)' : ''} ${Number(e.strength).toFixed(2)}`).join(', ')] : null,
     ['Einstellungen', `${it.width} × ${it.height} · ${QUALITY[it.quality] || it.quality} (${it.steps} Schritte) · CFG ${it.cfg}${it.sampler ? ` · ${it.sampler}/${it.scheduler}` : ''}${it.clip_skip > 1 ? ` · Clip Skip ${it.clip_skip}` : ''} · Seed ${it.seed} · ${String(it.seconds).replace('.', window.chiselLang === 'en' ? '.' : ',')} s`],
@@ -529,6 +538,13 @@ $('imgReload').addEventListener('click', async () => {
   await loadImages();
 });
 
+async function reloadLoras() {
+  img.data = { ...img.data, ...(await api('/api/images')) };
+  renderLoras();
+}
+$('imgTriggerSync').addEventListener('click', () => compareTriggers($('imgTriggerSync'), status, reloadLoras));
+$('imgAutoTrigger').addEventListener('change', saveSettings);
+
 $('imgLoraAdd').addEventListener('click', () => {
   const f = $('imgLoraForm');
   f.hidden = !f.hidden;
@@ -568,7 +584,7 @@ $('imgRef').addEventListener('click', async () => {
   if (!it) return;
   try {
     await api(`/api/images/${it.id}/reference`, { method: 'POST',
-      body: JSON.stringify({ comment: `Erzeugtes Bild (${it.model.replace(/\.safetensors$/, '')}): ${it.prompt}`.slice(0, 1900) }) });
+      body: JSON.stringify({ comment: `Erzeugtes Bild (${it.model.replace(/\.(safetensors|gguf)$/, '')}): ${it.prompt}`.slice(0, 1900) }) });
   } catch (e) { showError(e.message); }
   await loadImages();
 });

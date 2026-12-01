@@ -15,7 +15,7 @@ import { key, maskGroup, mk } from '../scene.js';
 import { connect } from '../state.js';
 
 // ---- knife (Ctrl): a line through the net. Ctrl+click sets points of the line (on a point or an edge it snaps
-// there, in a face it only steers), Ctrl+drag draws it freely; letting go of Ctrl (or Enter) cuts, Esc cancels.
+// there, in a face it only steers), a drag adds one straight piece (not the hand's wobble); letting go of Ctrl (or Enter) cuts, Esc cancels.
 // Wherever the line crosses an edge a point is added, and the points along the line are connected through the
 // faces between them. A single Ctrl+click on an edge cuts the whole ring of quads across it (pure quads stay quads).
 // Cuts are expressed as crossings ({a, b, t} on edge a->b or {v}) so the same cut can be repeated mirrored.

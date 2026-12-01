@@ -65,16 +65,24 @@ def tools(app, project, summary):
             "texture_bake", "Bake texture",
             "Bake everything the object's materials show (paint_regions patterns, projected images, several "
             "material slots) into ONE material with a color image and a normal map on a new UV map. Run it before "
-            "file_export: glTF and game engines cannot read procedural Blender materials. Slow (about 0.5-2 min "
-            "for 200k triangles at 2048): pass background=true, then job_wait.",
+            "file_export: glTF and game engines cannot read procedural Blender materials. With `source` it bakes "
+            "FROM that object instead: color, fine details (normal map) and roughness of a detailed original carried "
+            "onto a light mesh lying on it (a net from mask_densify, a part_retopo result); a net takes its original "
+            "automatically. Slow (about 0.5-2 min for 200k triangles at 2048): pass background=true, then job_wait.",
             {"properties": {
                 "object": {"type": "string"},
+                "source": {"type": "string",
+                           "description": "bake from this object (the detailed original) instead of the object's own "
+                                          "materials. Default for nets from mask_densify: the model they lie on"},
+                "extrusion": {"type": "number", "exclusiveMinimum": 0,
+                              "description": "with source: ray reach in m (default: measured from the gap)"},
                 "size": {"type": "integer", "enum": [512, 1024, 2048, 4096], "default": 2048},
                 "normal": {"type": "boolean", "default": True, "description": "also bake fine bumps to a normal map"},
                 "roughness_map": {"type": "boolean", "default": True,
                                   "description": "bake per-region roughness (matte cloth vs. shiny parts)"},
-                "ao": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.6,
-                       "description": "ambient occlusion strength darkened into the color image (0 = off)"},
+                "ao": {"type": "number", "minimum": 0, "maximum": 1,
+                       "description": "ambient occlusion strength darkened into the color image (0 = off). Default "
+                                      "0.6, with source 0 (a generated original's texture is usually shaded already)"},
             }, "required": ["object"]},
             lambda a: _tex().texture_bake(project, **a), write=True, background=True,
             checkpoint_label=lambda a: f"Texture of {a['object']} baked",

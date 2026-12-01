@@ -30,20 +30,21 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
 .banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 20px;font-size:13px}
 .banner.full{background:#2a2119;border-bottom:1px solid rgba(232,164,124,.35);color:#f2cfb8}
+.banner .fullnote{flex-basis:100%;order:3;color:#ffd08a;font-weight:600}
 .banner.watch{background:#15241f;border-bottom:1px solid rgba(125,227,194,.25);color:#cfeee3}
 .banner.info{background:#1d2333;border-bottom:1px solid rgba(140,170,255,.35);color:#d5e0ff;font-weight:600}
 .banner.err{background:#2a1a1a;border-bottom:1px solid rgba(255,120,120,.35);color:#ffd2d2}
 
 .layout{display:flex;flex-wrap:wrap;gap:16px;padding:16px 20px 20px;flex:1}
 .main{flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:12px}
-.side{flex:1 1 320px;max-width:100%;display:flex;flex-direction:column;gap:12px}
+.side{flex:1 1 320px;min-width:0;max-width:100%;display:flex;flex-direction:column;gap:12px}
 .card{padding:16px;border-radius:var(--r);background:var(--panel);border:1px solid var(--line)}
 .eyebrow{margin:0;font-size:12px;letter-spacing:.08em;color:var(--muted);font-weight:600;text-transform:uppercase}
 .btn{height:44px;padding:0 14px;border-radius:10px;font-size:14px;border:1px solid rgba(255,255,255,.2);background:transparent;color:var(--bone)}
 .btn-primary{background:var(--mint);color:var(--mint-ink);border:0;font-weight:600}
 .btn-small{height:32px;font-size:12px;padding:0 10px;border-radius:8px}
 
-.vp{position:relative;height:clamp(420px,62vh,720px);border-radius:var(--r);overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#121316}
+.vp{position:relative;height:clamp(480px,80vh,880px);border-radius:var(--r);overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#121316}
 .vp canvas{display:block;width:100%;height:100%;outline:none}
 .vp .overlay{position:absolute}
 .empty{inset:0;display:grid;place-items:center;text-align:center;color:var(--muted);font-size:14px;line-height:1.6;padding:24px}
@@ -101,7 +102,7 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .paintpanel .status{color:#cfeee3}
 .paintpanel .status.err{color:#f2b8a8}
 /* Full Mode: the person's own folders with origin points; the side shows only the layers then */
-body.full-ui .side > section:not(#layersCard):not(#maskProps),body.full-ui .side > p,body.full-ui #versionsCard{display:none}
+body.full-ui .side > section:not(#layersCard):not(#maskProps):not(#maskObjCard):not(#guideProps),body.full-ui .side > p,body.full-ui .vcol{display:none}
 .ctxmenu{min-width:180px;padding:5px;border-radius:9px;background:rgba(20,21,24,.97);border:1px solid var(--line-2);box-shadow:0 14px 32px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:2px;z-index:6}
 .ctxmenu .ctxtitle{padding:4px 9px 5px;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2)}
 .ctxmenu button{height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--bone);font-size:13px;text-align:left}
@@ -113,6 +114,25 @@ body.full-ui .side > section:not(#layersCard):not(#maskProps),body.full-ui .side
 /* layer panel: one connected list like a layer stack, eye column on the left, folders above the main mesh */
 .layertree{margin-top:8px;border:1px solid var(--line-2);border-radius:8px;overflow:hidden;background:#141518}
 .folders{display:flex;flex-direction:column;max-height:46vh;overflow-y:auto}
+/* scene panel (right column): current version, its objects, then the history - one outliner like in Blender */
+.vcur{padding:0 12px 10px;border-bottom:1px solid #222328}
+.vcur-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:26px}
+.vcur-title{margin-top:4px;font-family:var(--display);font-size:15px;font-weight:600;color:var(--bone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vcur-meta{margin-top:2px;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vsec-head{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 12px;background:#17181b;border-bottom:1px solid #222328}
+.vsec-head .mono{margin-left:auto;font-size:11.5px}
+.vsec-title{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2)}
+.objlist{flex:0 1 auto;max-height:34%;min-height:0;overflow-y:auto;border-bottom:1px solid #222328}
+.objrow{display:grid;grid-template-columns:18px minmax(0,1fr) auto auto;align-items:center;column-gap:8px;min-height:32px;padding:2px 6px 2px 12px;border-bottom:1px solid #1d1e22;font-size:12.5px;color:var(--text-2);cursor:pointer;user-select:none}
+.objrow:last-child{border-bottom:0}
+.objrow:hover{background:#1c1d21}
+.oicon{display:grid;place-items:center;color:var(--muted-2);line-height:0}
+.oicon svg{display:block}
+.oname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.objrow .otris{font-size:11px}
+.objrow.off .oname,.objrow.off .otris,.objrow.off .oicon{opacity:.45}
+.vtip{margin:0;padding:6px 12px;font-size:11px;line-height:1.4;border-bottom:1px solid #222328}
+.vtip[hidden]{display:none}
 .lrow{display:flex;align-items:center;gap:4px;height:30px;padding-right:4px;border-bottom:1px solid #222328;color:var(--text-2);font-size:12.5px;cursor:pointer;user-select:none}
 .lrow:hover{background:#1c1d21}
 .lrow:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
@@ -162,19 +182,112 @@ body.full-ui .side > section:not(#layersCard):not(#maskProps),body.full-ui .side
 .turn{flex-direction:row !important;align-items:center;gap:8px !important;font-size:12px !important;color:var(--text-2) !important}
 .turn input{width:18px;height:18px;accent-color:var(--mint)}
 
-.versions{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
-.ver{flex:0 0 168px;padding:8px;border-radius:10px;background:var(--panel-2);border:1px solid var(--line);color:inherit;text-align:left}
-.ver[aria-pressed="true"]{background:#20302b;border-color:rgba(125,227,194,.6)}
-.ver .thumb{width:100%;aspect-ratio:16/10;border-radius:7px;background:#121316 center/cover no-repeat;display:block}
-.ver .row{display:flex;justify-content:space-between;gap:6px;margin-top:7px;font-size:12px}
-.ver .lbl{display:block;margin-top:2px;font-size:11px;color:var(--muted-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ver .user{color:var(--clay)}
-.ver.step{flex-basis:132px;background:#1c1d21;border-style:dashed}
-.ver.step .thumb{aspect-ratio:16/11;opacity:.85}
-.ver .steps{display:inline-block;margin-top:6px;padding:2px 8px;border-radius:6px;border:1px solid var(--line-2);
-  background:transparent;color:var(--muted);font-size:11px}
-.ver .steps[aria-expanded="true"]{border-color:rgba(125,227,194,.45);color:#cfeee3}
-.ver .branch{display:block;margin-top:2px;font-family:var(--mono);font-size:10.5px;color:var(--clay)}
+/* side cards fold to the right window edge; a folded card shows only as a tab sticking out there */
+.dock-head{display:flex;align-items:center;gap:8px}
+.dock-head .eyebrow{margin-right:auto}
+.dock-fold{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-2);display:grid;place-items:center;line-height:0}
+.dock-fold svg{display:block}
+.dock-fold:hover{background:#2a2c31;color:var(--bone)}
+.side > section.docked{display:none}
+body.side-empty .layout > .side{display:none}
+.dockrail{position:fixed;right:0;top:132px;z-index:20;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.dockrail[hidden]{display:none}
+.docktab{writing-mode:vertical-rl;padding:12px 6px 12px 7px;max-height:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid var(--line-2);border-right:0;border-radius:8px 0 0 8px;background:var(--panel);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;box-shadow:-4px 4px 14px rgba(0,0,0,.35);transition:padding .12s,color .12s,background .12s}
+.docktab:hover,.docktab:focus-visible{color:var(--bone);padding-left:11px;background:#1f2024}
+body.full-ui .dockrail{display:none}
+body.has-dock:not(.full-ui) .layout{padding-right:44px}
+/* guide lines (Full Mode): gold like a construction line; their tool sits above the mask tools and works alone */
+.guidetool{top:60px;left:10px;padding:4px;border-radius:9px;background:rgba(20,21,24,.94);border:1px solid rgba(255,255,255,.09);z-index:5}
+.guidetool:has(> [hidden]){display:none}
+.guidetool .mtool{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text-2)}
+.guidetool .mtool:hover{background:#2a2c31}
+.guidetool .mtool[aria-pressed="true"]{background:rgba(48,36,18,.92);border-color:rgba(245,176,65,.6);color:#f5b041}
+body.full-ui .masktools{top:108px}
+.guidehead{border-color:rgba(245,176,65,.4)}
+.guidehead .mtitle{color:#f5c26b}
+.guidehead .vseg{margin:0}
+.gsnap{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.gsnap .gstep{width:46px;padding:2px 4px;background:#16171a;border:1px solid #2c2e33;border-radius:5px;color:var(--text);font:inherit;font-size:12px}
+.gsnap .gstep:disabled{opacity:.45}
+.gsnap .gdeg{margin-left:-4px;color:var(--muted-2);font-size:12px}
+#guideProps .gsnap .check{display:inline-flex}
+body.guiding .vp canvas{cursor:crosshair}
+.guides{display:flex;flex-direction:column;border-bottom:1px solid var(--line-2)}
+.lrow.ghead{background:#1d1a14}
+.lrow.ghead .name{color:#f5c26b;font-weight:600}
+.lrow .gtag{flex:none;font-size:10.5px;color:var(--muted-2);margin-right:2px}
+.lrow.ghead .gplus{opacity:1}
+.lrow .gicon{color:#f5b041}
+.lrow.gline.active{background:color-mix(in srgb,#f5b041 14%,#141518);box-shadow:inset 2px 0 0 #f5b041}
+.lrow.gline.active .gicon{color:#ffe2a8}
+.lrow .glock.on{opacity:1;color:#f5c26b}
+.maskfoot .gangle{color:#f5c26b;font-size:11.5px}
+#guideProps{padding:10px 12px;border-color:rgba(245,176,65,.3)}
+#guideProps .psec{border-top:1px solid #26282d;padding:6px 0}
+#guideProps .psec:first-child{border-top:0;padding-top:0}
+#guideProps summary{cursor:pointer;font-size:12.5px;font-weight:600;color:#f5c26b;padding:3px 0}
+#guideProps .pbody{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:6px 0 2px}
+#guideProps .tip{margin:0;font-size:11px;line-height:1.45}
+#guideProps .check{display:flex;gap:6px;align-items:center;color:var(--text-2);font-size:12.5px}
+#guideProps .check input{width:16px;height:16px;accent-color:#f5b041}
+#guideProps .vseg{margin:0}
+.gname{width:100%;height:30px;border-radius:7px;border:1px solid var(--line-2);background:#121316;color:var(--bone);padding:0 9px;font-size:13px}
+.gcolors{display:flex;align-items:center;gap:6px}
+.gswatch{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.gswatch[aria-pressed="true"]{border-color:var(--bone)}
+.gcolors input[type=color]{width:26px;height:24px;padding:0;border:1px solid var(--line-2);border-radius:6px;background:transparent}
+.gpieces{width:100%;display:flex;flex-direction:column;max-height:260px;overflow-y:auto;border:1px solid #26282d;border-radius:7px}
+.gpiece{display:grid;grid-template-columns:34px 62px 62px minmax(0,1fr) auto;align-items:center;gap:6px;min-height:30px;padding:2px 6px;border-top:1px solid #222328;font-size:11.5px;color:var(--text-2)}
+.gpiece:first-child{border-top:0}
+.gpiece:hover{background:#1c1d21}
+.gpiece.ghead2{min-height:24px;font-size:10.5px;color:var(--muted-2);background:#17181b}
+.gpiece input{width:100%;height:24px;border-radius:5px;border:1px solid var(--line-2);background:#121316;color:var(--bone);padding:0 4px;font:11.5px var(--mono)}
+.gaxes{display:flex;gap:2px}
+.gcoords{display:flex;gap:8px;flex-wrap:wrap}
+.gcoords input{width:76px;height:24px;border-radius:5px;border:1px solid var(--line-2);background:#121316;color:var(--bone);padding:0 4px;font:11.5px var(--mono)}
+.gaxes button{width:22px;height:22px;padding:0;border:1px solid var(--line-2);border-radius:5px;background:transparent;color:var(--muted-2);font:600 10.5px var(--mono)}
+.gaxes button:hover{color:var(--bone);background:#2a2c31}
+.vcol{flex:0 1 340px;min-width:280px;display:flex;flex-direction:column}
+#versionsCard{display:flex;flex-direction:column;padding:12px 0 0;height:clamp(480px,80vh,880px);overflow:hidden}
+.vseg{display:flex;margin-left:auto;margin-block:4px;border:1px solid var(--line-2);border-radius:8px;overflow:hidden}
+.vseg button{height:26px;padding:0 10px;border:0;background:transparent;color:var(--muted-2);font-size:11.5px}
+.vseg button+button{border-left:1px solid var(--line-2)}
+.vseg button[aria-pressed="true"]{background:#2a2c31;color:var(--bone)}
+.vcount{font-size:11px;padding:5px 12px;border-bottom:1px solid #222328}
+.vlist{flex:1;min-height:0;overflow-y:auto}
+.vempty{margin:0;padding:12px;font-size:12px}
+.vrow{display:grid;grid-template-columns:18px 48px minmax(0,1fr) auto;align-items:center;column-gap:8px;min-height:46px;padding:4px 6px 4px 6px;border-bottom:1px solid #222328;cursor:pointer;user-select:none}
+.vrow:hover{background:#1c1d21}
+.vrow:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.vrow.sel{background:color-mix(in srgb,var(--mint) 14%,#141518);box-shadow:inset 2px 0 0 var(--mint)}
+.vrow.step{min-height:32px;padding-top:2px;padding-bottom:2px}
+.vrow.step .vthumb{visibility:hidden;height:1px}
+.vrow.off .vlbl,.vrow.off .vid,.vrow.off .vmeta{color:var(--muted-2);opacity:.6}
+.vrow.off .vthumb{opacity:.35}
+.vchev{display:grid;place-items:center;align-self:stretch}
+.vchev button{width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted-2);display:grid;place-items:center}
+.vchev button:hover{background:#2a2c31;color:var(--bone)}
+.vchev button svg{transition:transform .15s}
+.vchev button[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.vchev.guide::before{content:"";align-self:stretch;border-left:1px solid #34363c;margin-left:8px;width:0;height:100%}
+.vthumb{width:48px;height:32px;border-radius:5px;background:#121316 center/cover no-repeat;border:1px solid var(--line)}
+.vtext{display:flex;flex-direction:column;min-width:0;gap:1px}
+.vtop{display:flex;align-items:center;gap:6px;font-size:11px}
+.vid{color:var(--muted-2)}
+.vactive{color:var(--mint);margin-left:4px}
+.vwho{font-size:10.5px;padding:0 5px;border-radius:4px;background:#25272c;color:var(--muted-2)}
+.vwho.user{background:rgba(232,164,124,.16);color:var(--clay)}
+.vlbl{font-size:12.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vrow.sel .vlbl{color:#fff}
+.vmeta{font-size:11px;color:var(--muted-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vmeta.gone{text-decoration:line-through}
+.vacts{display:flex;align-items:center;gap:2px}
+.vacts button{width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-2);display:grid;place-items:center;line-height:0}
+.vacts button svg{display:block}
+.vacts button:hover{background:#2a2c31;color:var(--bone)}
+.vacts button[aria-pressed="false"]{color:#6b6d72}
+.vfoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid #222328;font-size:12px;color:var(--muted-2)}
+.vfoot[hidden]{display:none}
 .models{display:flex;flex-direction:column;gap:10px;margin:10px 0}
 .model{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4}
 .model .info{flex:1;min-width:0}
@@ -222,6 +335,9 @@ dl.stats dd{margin:2px 0 0;font-family:var(--mono)}
 
 @media (max-width:720px){
   .layout{padding:12px}
+  .vcol{flex-basis:100%}
+  #versionsCard{height:auto;max-height:none}
+  #versionsCard .vlist{flex:none;max-height:50vh}
   .vp-actions{top:58px;left:14px;right:auto}
   .noteform{width:calc(100% - 28px)}
   .paintpanel{top:auto;bottom:70px;max-height:46%}
@@ -236,6 +352,8 @@ dl.stats dd{margin:2px 0 0;font-family:var(--mono)}
 .lrow .swatch::-webkit-color-swatch{border:0;border-radius:3px}
 .lrow .swatch::-moz-color-swatch{border:0;border-radius:3px}
 .lrow.mask .name{margin-left:6px}
+.lrow.mask.picked{background:color-mix(in srgb,#ff8a1f 12%,#141518);box-shadow:inset 2px 0 0 #ff8a1f}
+.lrow.mask.picked.lead{background:color-mix(in srgb,#ffc26b 18%,#141518);box-shadow:inset 2px 0 0 #ffc26b;color:#fff}
 .lrow .count{flex:none;font-family:var(--mono);font-size:10.5px;color:var(--muted-2);padding:0 2px}
 .lrow.off .swatch{opacity:.4}
 /* smoothing brush */
@@ -267,14 +385,14 @@ body.full-ui .player{display:none}
 .maskfoot .mstatus.err{color:#f2b8a8}
 .vp.masking .shading{top:auto;bottom:74px;left:auto;right:14px}
 .vp.masking .vp-actions{display:none}
-.vp.masking .gizmo{top:60px}
+.vp.masking .gizmo{top:80px}
 .vp.masking .hint{top:60px}
-#maskProps{padding:10px 12px}
-#maskProps .psec{border-top:1px solid #26282d;padding:6px 0}
-#maskProps .psec:first-child{border-top:0;padding-top:0}
-#maskProps summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--bone);padding:3px 0}
-#maskProps .pbody{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:6px 0 2px}
-#maskProps .tip{margin:0;font-size:11.5px;line-height:1.45}
+#maskProps,#maskObjCard{padding:10px 12px}
+#maskProps .psec,#maskObjCard .psec{border-top:1px solid #26282d;padding:6px 0}
+#maskProps .psec:first-child,#maskObjCard .psec:first-child{border-top:0;padding-top:0}
+#maskProps summary,#maskObjCard summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--bone);padding:3px 0}
+#maskProps .pbody,#maskObjCard .pbody{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:6px 0 2px}
+#maskProps .tip,#maskObjCard .tip{margin:0;font-size:11.5px;line-height:1.45}
 #maskProps .pinfo{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:6px 0 2px;font-size:12px;color:var(--text-2)}
 #maskProps .pinfo dd{margin:0;font-family:var(--mono);font-size:11.5px;color:var(--bone);text-align:right}
 #maskProps .pinfo dd.warn{color:#f2b8a8}
@@ -325,6 +443,17 @@ body.ws-image .layout,body.ws-image #bannerWatch{display:none}
 .ilora .str span{font-family:var(--mono);font-size:11px;color:var(--muted-2);text-align:right}
 .ilora .tags{margin:4px 0 0 40px;font-size:11px;color:var(--muted-2)}
 .ilora .tags button{border:1px solid var(--line-2);background:transparent;color:var(--text-2);border-radius:5px;font-size:10.5px;padding:1px 6px;margin:2px 4px 0 0}
+.ilora .trig{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:4px 0 0 40px;font-size:11px;color:var(--muted-2)}
+.ilora .trig .word{border:1px solid rgba(124,232,196,.45);background:rgba(124,232,196,.08);color:var(--text);border-radius:5px;font-size:10.5px;padding:1px 6px;font-family:var(--mono)}
+.ilora .trig .word:hover{background:rgba(124,232,196,.18)}
+.ilora .trig .none{font-style:italic}
+.ilora .trig .src{font-size:10px;padding:0 5px;border-radius:4px;border:1px dashed var(--line-2)}
+.ilora .trig .src.civitai,.ilora .trig .src.own,.ilora .trig .src.file{border-style:solid}
+.ilora .trig .civ,.ilora .trig .edit{border:0;background:transparent;color:var(--muted);font-size:12px;padding:0 3px;text-decoration:none;cursor:pointer}
+.ilora .trig .civ:hover,.ilora .trig .edit:hover{color:var(--text)}
+.ilora .trig.editing input{flex:1;min-width:120px;font-size:11.5px;padding:3px 6px}
+.ilora.off .trig .word{opacity:.75}
+.itrigauto{margin:6px 0 2px;font-size:11.5px}
 .sw{flex:none;width:32px;height:18px;padding:0;border:0;border-radius:9px;background:#3a3c42;position:relative}
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#d8d5ce;transition:left .12s}
 .sw[aria-checked="true"]{background:var(--mint)}
@@ -372,3 +501,35 @@ body.ws-image .layout,body.ws-image #bannerWatch{display:none}
 .dlbar i{display:block;height:100%;width:0;background:#7de3c2;transition:width .3s}
 .dlpath{font-size:11px;color:var(--text-2);word-break:break-all}
 .langsel{background:var(--chip);color:var(--text-2);border:1px solid var(--line-2);border-radius:6px;font-size:11px;padding:2px 4px;margin-right:6px}
+
+/* desktop: one screen like an app. The page itself never scrolls; the 3D view fills the height, the scene panel
+   and the side panel each scroll on their own, so the wheel beside the view moves only the settings under it.
+   Narrow windows keep the flowing page above (the columns wrap there). The image workspace keeps scrolling. */
+@media (min-width:1200px) and (min-height:620px){
+  body:not(.ws-image) .app{height:100vh;min-height:0;overflow:hidden}
+  .layout{flex-wrap:nowrap;min-height:0;padding-bottom:16px}
+  .main{min-height:0}
+  .vp{flex:1;height:auto;min-height:0}
+  .vcol{min-height:0}
+  #versionsCard{flex:1;height:auto;min-height:0}
+  .side{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:2px}
+  .side > section{flex:none}
+}
+/* masks: Object Mode / Edit Mode like Blender - the mode menu, select modes, the object tools and the folder menu */
+.maskhead .mmode{height:26px;padding:0 8px;border-radius:7px;background:#24262b;border:1px solid #33353b;color:var(--bone);font:inherit;font-size:12px}
+.maskhead .selmode{margin:0}
+.maskhead .selmode button[aria-pressed="true"]{background:rgba(20,38,34,.9);color:#cfeee3}
+.masktools .msep{height:1px;background:#2c2e33;margin:2px 4px}
+.foldermenu{min-width:180px;max-height:260px;overflow-y:auto;padding:4px;border-radius:9px;background:rgba(20,21,24,.97);border:1px solid rgba(255,255,255,.12);z-index:7}
+.foldermenu button{display:block;width:100%;text-align:left;padding:6px 10px;border:0;border-radius:6px;background:transparent;color:var(--text-2);font-size:12.5px}
+.foldermenu button:hover,.foldermenu button:focus-visible{background:#2a2c31}
+.foldermenu .fmhead{padding:4px 10px 6px;font-size:11.5px;color:var(--muted-2)}
+/* the Move tool's gizmo (masks/movegizmo.js), Blender colours */
+.vp .movegizmo{left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
+.movegizmo .mg-line{stroke-width:2.5;stroke-linecap:round}
+.movegizmo .mg-hit{stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:grab}
+.movegizmo .mg-arrow:hover .mg-line{stroke-width:4}
+.movegizmo .mg-arrow:hover polygon{filter:brightness(1.25)}
+.movegizmo .mg-ring{fill:transparent;stroke:#fff;stroke-width:2;pointer-events:all;cursor:grab;opacity:.9}
+.movegizmo .mg-ring:hover{stroke-width:3.5;opacity:1}
+.movegizmo .mg-axisline{stroke-width:1.5;opacity:.85}

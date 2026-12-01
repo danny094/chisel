@@ -4,76 +4,136 @@ import * as THREE from 'three';
 import { dotMaterial } from './dots.js';
 import { folderById, folderOff } from '../folders.js';
 import { snap } from '../gizmo.js';
-import { buildMaskView, disposeMaskView, draped } from './draw.js';
-import { hasEdge, insertOnEdge, pushHistory, snapshot } from './edit.js';
+import { buildMaskView, disposeMaskView, draped, sharedLift } from './draw.js';
+import { hasEdge, insertOnEdge, mergeOwn, pushHistory, snapshot } from './edit.js';
 import { edgePoint } from './knife.js';
-import { edgesOf, screenOf } from './pick.js';
+import { edgesOf } from './pick.js';
 import { saveMask } from './save.js';
 import { maskById } from './state.js';
 import { ensureSurface, mirrorX, surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
 import { drop } from '../references.js';
-import { camera, controls, key, maskGroup, mk, root } from '../scene.js';
+import { camera, controls, key, maskGroup, mk, renderer, root } from '../scene.js';
 
-// ---- snapping to other masks: a point dropped near a point of another (visible) mask takes its exact position,
-// so neighbouring masks share their border points and can later be joined into one clean net
-export function snapTarget(x, y, exclude) {
-  let best = null; let bd = 11;
-  for (const [id, view] of mk.views) {  // points of other masks first
-    if (id === exclude || !view.visible) continue;
-    const om = maskById(id);
-    const vpos = view.userData.vpos; const vis = view.userData.vis;
-    if (!om || !vpos || vpos.length !== om.v.length) continue;
-    vpos.forEach((q, i) => {
-      if (vis && !vis[i]) return;
-      const [sx, sy, sz] = screenOf(q);
-      if (sz > 1) return;
-      const d = Math.hypot(sx - x, sy - y);
-      if (d < bd) { bd = d; best = { m: om, i, p: om.v[i].clone() }; }
-    });
-  }
-  if (best) return best;
-  bd = 9;
-  for (const [id, view] of mk.views) {  // else their border edges: the other mask gets a matching point there
-    if (id === exclude || !view.visible || !view.userData.epoly) continue;
+// ---- snapping, like Blender's "Closest": while a point moves, the target nearest to it ON SCREEN wins. Targets are
+// the points of every visible mask (the moving mask's own other points too: those merge on drop) and the border
+// edges of the other masks (the other mask gets a matching point there). A point has a few pixels head start over
+// an edge, so a corner is easy to hit. Only what can be seen counts: a point on the back of a beam never wins.
+// Snapping comes before the model under the cursor: at a roof edge the cursor ray may hit the wall far behind, but
+// a point that LOOKS close is still taken. Ctrl held while moving: no snapping.
+const R_PT = 14; const R_ED = 10; const PT_HEAD = 4;
+function projector() {
+  const r = renderer.domElement.getBoundingClientRect();
+  const v = new THREE.Vector3();
+  return (p) => { v.copy(p).project(camera); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height, v.z]; };
+}
+// everything that can be snapped to right now, on screen. own = the mask being moved, ownSkip = its points that
+// are no targets (the moving ones); ownSkip null = none of its points. A point of another mask that already sits on
+// one of those (a shared border point) is no target either, nor are the edges starting there: that point is
+// connected already, and taking it would only make the move stick or fold a new edge back onto the old one.
+export function snapField(own = null, ownSkip = null) {
+  const at = projector();
+  const pts = []; const edges = [];
+  const tied = own && ownSkip ? [...ownSkip].map((i) => own.v[i]).filter(Boolean) : [];
+  const isTied = (q) => tied.some((t) => t.distanceToSquared(q) < 1e-12);
+  for (const [id, view] of mk.views) {
+    if (!view.visible) continue;
     const om = maskById(id);
     if (!om) continue;
+    const isOwn = !!own && id === own.id;
+    if (isOwn && !ownSkip) continue;
+    const fresh = view.userData.vpos?.length === om.v.length;  // an extrude just added points: use the raw ones
+    const vpos = fresh ? view.userData.vpos : om.v;
+    const vis = fresh && !mk.xray ? view.userData.vis : null;
+    vpos.forEach((q, i) => {
+      if ((isOwn && ownSkip.has(i)) || (vis && !vis[i]) || (!isOwn && tied.length && isTied(om.v[i]))) return;
+      const s = at(q);
+      if (s[2] <= 1) pts.push({ x: s[0], y: s[1], m: om, i, own: isOwn });
+    });
+    if (isOwn || !view.userData.epoly) continue;
     for (const { a, b, line, border } of view.userData.epoly.values()) {
-      if (!border || !om.v[a] || !om.v[b]) continue;
-      const L = line.map(screenOf);
-      const n = L.length - 1;
-      for (let k = 0; k < n; k++) {
-        const [ax, ay, az] = L[k]; const [bx, by, bz] = L[k + 1];
-        if (az > 1 || bz > 1) continue;
-        const dx = bx - ax; const dy = by - ay;
-        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-        const d = Math.hypot(ax + u * dx - x, ay + u * dy - y);
-        const t = (k + u) / n;
-        if (d < bd && t > 0.04 && t < 0.96 && inView(line[k].clone().lerp(line[k + 1], u))) {
-          bd = d;
-          best = { m: om, edge: { a, b, t }, p: edgePoint(om, a, b, t) };
-        }
-      }
+      if (!border || !om.v[a] || !om.v[b] || (tied.length && (isTied(om.v[a]) || isTied(om.v[b])))) continue;  // starts at a shared point
+      edges.push({ m: om, a, b, s: line.map(at) });
     }
   }
-  return best;
+  return { pts, edges, at };
 }
-export function snapVertex(m, k) {  // during a move: put point k (and its mirror partner) onto another mask's point/edge
-  const [x, y, z] = screenOf(m.v[k]);
-  if (z > 1) return null;
-  const sn = snapTarget(x, y, m.id);
+// the best target for a point seen at (x, y), or null; score = pixels (minus the head start for a point)
+export function nearestSnap(field, x, y) {
+  let best = null; let bs = R_PT - PT_HEAD;
+  for (const c of field.pts) {
+    const d = Math.hypot(c.x - x, c.y - y) - PT_HEAD;
+    if (d < bs) { bs = d; best = c; }
+  }
+  const cand = [];
+  for (const e of field.edges) {
+    const n = e.s.length - 1;
+    for (let k = 0; k < n; k++) {
+      const [ax, ay, az] = e.s[k]; const [bx, by, bz] = e.s[k + 1];
+      if (az > 1 || bz > 1) continue;
+      const dx = bx - ax; const dy = by - ay; const L = dx * dx + dy * dy;
+      const u = L > 1e-9 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0;
+      const d = Math.hypot(ax + dx * u - x, ay + dy * u - y);
+      const t = (k + u) / n;
+      if (d < Math.min(R_ED, bs) && t > 0.04 && t < 0.96) cand.push({ e, t, d });
+    }
+  }
+  cand.sort((p, q) => p.d - q.d);
+  for (const c of cand.slice(0, 4)) {  // the nearest edge spots that are not behind the model
+    const p = edgePoint(c.e.m, c.e.a, c.e.b, c.t);
+    if (mk.xray || inView(p)) return { m: c.e.m, edge: { a: c.e.a, b: c.e.b, t: c.t }, p, score: c.d };
+  }
+  if (!best) return null;
+  return { m: best.m, i: best.i, p: best.m.v[best.i].clone(), score: bs, ...(best.own ? { own: true } : {}) };
+}
+export function snapTarget(at, exclude) {  // a click while creating: the target under the cursor
+  const field = snapField(exclude ? maskById(exclude) : null, null);
+  const [x, y, z] = field.at(at);
+  return z > 1 ? null : nearestSnap(field, x, y);
+}
+// put point k (and its mirror partner) onto the target
+export function applySnap(m, k, sn) {
   if (!sn) return null;
   m.v[k].copy(sn.p);
   const j = m.mir[k];
-  if (m.mirror && j !== k) {  // the partner goes onto the other mask's mirrored point/edge when it has one
+  if (m.mirror && j !== k) {  // the partner goes onto the target's mirror point/edge when there is one
     let twin = null;
-    if (sn.edge) {
+    if (sn.own) twin = m.v[m.mir[sn.i]].clone();
+    else if (sn.edge) {
       const ma = sn.m.mir[sn.edge.a]; const mb = sn.m.mir[sn.edge.b];
       if (sn.m.mirror && !(ma === sn.edge.a && mb === sn.edge.b) && hasEdge(sn.m, ma, mb)) twin = edgePoint(sn.m, ma, mb, sn.edge.t);
     } else if (sn.m.mirror && sn.m.mir[sn.i] !== sn.i) twin = sn.m.v[sn.m.mir[sn.i]].clone();
     m.v[j].copy(twin || surfSnap(mirrorX(sn.p)).p);
   }
   return { ...sn, k };
+}
+export function snapPoint(m, k, skip, field = snapField(m, skip)) {  // one moving point (skip: points that move too)
+  const [x, y, z] = field.at(m.v[k]);
+  return z > 1 ? null : applySnap(m, k, nearestSnap(field, x, y));
+}
+// many moving points (G, a dragged edge or face): the one nearest to a target snaps, the rest keep their distance
+export function snapGroup(m, idx, field, place) {
+  let best = null;
+  for (const i of idx) {
+    const [x, y, z] = field.at(m.v[i]);
+    if (z > 1) continue;
+    const sn = nearestSnap(field, x, y);
+    if (sn && (!best || sn.score < best.score)) best = { ...sn, k: i };
+  }
+  if (!best) return null;
+  const shift = best.p.clone().sub(m.v[best.k]);
+  for (const i of idx) if (i !== best.k) place(m, i, m.v[i].clone().add(shift));
+  return applySnap(m, best.k, best);
+}
+export function extrudeSnaps(m, ex) {  // the two new points of an extruded edge
+  const tied = new Set([ex.a, ex.b, ex.a2, ex.b2, m.mir[ex.a2], m.mir[ex.b2], m.mir[ex.a], m.mir[ex.b]]);
+  const field = snapField(m, tied);
+  return [snapPoint(m, ex.a2, tied, field), ex.cross ? null : snapPoint(m, ex.b2, tied, field)];
+}
+// drop: edge snaps become real points of the other mask, snaps onto own points merge
+export function dropSnaps(m, snaps) {
+  for (const sn of snaps) if (sn && !sn.own) commitSnap(m, sn);
+  return mergeOwn(m, snaps);
 }
 // on drop: a snap onto another mask's edge becomes a real point there (mirrored too), shared exactly by both
 export function nearestBorderEdge(om, p) {  // the border edge of `om` that p lies on now (an earlier insert may have split it)
@@ -108,7 +168,10 @@ export function snapMark(sn) {  // a short ring on the point that was snapped to
   if (mk.snapView) { maskGroup.remove(mk.snapView); mk.snapView.geometry.dispose(); mk.snapView.material.dispose(); mk.snapView = null; }
   if (!sn) return;
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(draped(sn.p).toArray(), 3));
+  // where the shared point will be drawn by both masks (see sharedBorder in draw.js), not a spot of its own
+  const s = sn.i != null && sn.m.id !== mk.sel ? surfSnap(sn.p) : null;
+  const at = s?.n ? s.p.addScaledVector(s.n.normalize(), sharedLift()) : draped(sn.p);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at.toArray(), 3));
   mk.snapView = new THREE.Points(g, dotMaterial(0xf2c94c, 12));
   mk.snapView.renderOrder = 11;
   mk.snapView.raycast = () => {};
@@ -182,6 +245,14 @@ export function stepMasks() {
   if (maskGroup.visible && mk.visDirty && !mk.dirty.size) { mk.visDirty = false; for (const view of mk.views.values()) pointVis(view); }
   if (!maskGroup.visible || !mk.dirty.size || !root) return;
   ensureSurface();
+  const touched = new Set();  // points of the rebuilt masks, before and after: a mask sharing one is redrawn too
+  const keep = (id) => { for (const k of mk.views.get(id)?.userData.keys || []) touched.add(k); };
+  for (const id of mk.dirty) keep(id);
   for (const id of mk.dirty) { const m = maskById(id); if (m) buildMaskView(m); else disposeMaskView(id); }
+  for (const id of mk.dirty) keep(id);
+  // a list first: rebuilding a view puts it back into mk.views, which a running loop over the Map would visit again
+  const also = [...mk.views].filter(([id, view]) => !mk.dirty.has(id) && view.userData.keys
+    && [...view.userData.keys].some((k) => touched.has(k))).map(([id]) => id);
+  for (const id of also) { const m = maskById(id); if (m) buildMaskView(m); }
   mk.dirty.clear();
 }

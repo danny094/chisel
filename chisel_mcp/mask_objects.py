@@ -246,8 +246,8 @@ def _lies_on(center):
     from mathutils import Vector
     best, dist = None, float("inf")
     for obj in bpy.context.scene.objects:
-        if obj.type != "MESH" or is_mask(obj) or not obj.visible_get():
-            continue
+        if obj.type != "MESH" or is_mask(obj) or "chisel_from_mask" in obj.keys() or not obj.visible_get():
+            continue  # neither a mask nor a net made from one
         local = obj.matrix_world.inverted() @ Vector(center)
         ok, loc, _n, _i = obj.closest_point_on_mesh(local)
         if ok:
@@ -257,7 +257,7 @@ def _lies_on(center):
     return best
 
 
-def describe(project, folder=None, geometry=False):
+def describe(project, folder=None, geometry=False, coverage=True):
     """everything an agent needs to read the person's folders and masks"""
     folders = project.folders()
     masks = project.masks()
@@ -332,7 +332,7 @@ def describe(project, folder=None, geometry=False):
     empty = [f["path"] for f in out_folders if f.get("empty")]
     if empty:
         notes.append(f"Folders without masks yet (named, not marked): {empty}")
-    return {
+    out = {
         "about": ABOUT,
         "summary": f"{len(out_folders)} folders, {len(out_masks)} masks"
                    + (f" ({sum(1 for m in out_masks if m.get('faces'))} with faces)" if out_masks else ""),
@@ -340,6 +340,18 @@ def describe(project, folder=None, geometry=False):
         "masks": out_masks,
         "notes": notes,
     }
+    if coverage and not folder:
+        from . import mask_coverage
+        try:
+            cov = mask_coverage.coverage(masks, {m["id"]: m.get("lies_on") for m in out_masks})
+        except Exception as error:  # a report, never a reason for masks_list to fail
+            cov = {"error": str(error)}
+        if cov:
+            out["coverage"] = cov
+            for item in cov.values() if isinstance(cov, dict) else []:
+                if isinstance(item, dict) and item.get("note"):
+                    notes.append(item["note"])
+    return out
 
 
 def resolve(project, key):
@@ -355,6 +367,20 @@ def resolve(project, key):
             return m["id"]
     from .blender_ops import ToolError
     raise ToolError(f"No mask '{key}'. Masks: {[paths.get(m['folder'], '?') + '/' + m['name'] for m in masks]}")
+
+
+def resolve_many(project, mask=None, masks=None, folder=None):
+    """mask / masks / folder (with subfolders, only masks that have faces) -> list of ids"""
+    from .blender_ops import ToolError
+    ids = [resolve(project, k) for k in ([mask] if mask else []) + list(masks or [])]
+    if folder:
+        found = [m["id"] for m in describe(project, folder, coverage=False)["masks"] if m.get("faces")]
+        if not found:
+            raise ToolError(f"Folder '{folder}' has no mask with faces yet.")
+        ids += found
+    if not ids:
+        raise ToolError("Give mask, masks or folder (masks_list shows them).")
+    return list(dict.fromkeys(ids))
 
 
 def object_info(obj, project):

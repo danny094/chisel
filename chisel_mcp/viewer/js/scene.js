@@ -66,7 +66,8 @@ export const fold = { list: [], sel: null, hidden: false, point: null, rightDown
   newParent: null, collapsed: new Set(), off: new Set() };
 // Full Mode masks (see "masks" below): nets on the surface; declared here because the render loop uses them
 export const mk = { list: [], sel: null, creating: null, mirror: true, surface: null, views: new Map(), dirty: new Set(),
-  drag: null, pick: null, hover: null, history: new Map(), saving: Promise.resolve(), off: new Set(), posed: false };
+  drag: null, pick: null, hover: null, history: new Map(), saving: Promise.resolve(), off: new Set(), posed: false,
+  objSel: new Set(), active: null };  // Object Mode: the chosen masks and the active one (Tab edits it)
 export const maskGroup = new THREE.Group();
 maskGroup.visible = false;
 scene.add(maskGroup);

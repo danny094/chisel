@@ -20,7 +20,8 @@ from .ops import script as _script
 from .ops import generated as _generated
 from .ops import projects as _projects
 from .ops import face_front as _face_front
+from .ops import owner as _owner
 
-for _module in (_base, _inspect, _materials, _modify, _create, _sculpt, _files, _render, _references, _versions, _annotations, _script, _generated, _projects, _face_front):
+for _module in (_base, _inspect, _materials, _modify, _create, _sculpt, _files, _render, _references, _versions, _annotations, _script, _generated, _projects, _face_front, _owner):
     globals().update({k: v for k, v in vars(_module).items() if not k.startswith('__')})
 del _module

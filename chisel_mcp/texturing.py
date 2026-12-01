@@ -470,16 +470,27 @@ def _bake_target(mats, image):
     return temp
 
 
-def texture_bake(project, object, size=2048, normal=True, margin=8, roughness_map=True, ao=0.6):
-    """Bake the object's materials (procedural, projected, several slots) into one image texture for export."""
+def texture_bake(project, object, size=2048, normal=True, margin=8, roughness_map=True, ao=None, source=None,
+                 extrusion=None):
+    """Bake the object's materials (procedural, projected, several slots) into one image texture for export; with
+    a source (default for nets from mask_densify): color, details and roughness of that original instead."""
+    import contextlib
+
+    from . import bake_source
     from .blender_ops import op_ctx
 
     ensure_object_mode()
     obj = get_object(object, mesh=True)
     me = obj.data
+    src = bake_source.resolve(obj, source)
+    if ao is None:  # a generated original usually has its shading in the texture already
+        ao = 0.0 if src is not None else 0.6
+    if src is not None and not any(me.materials):
+        me.materials.append(bpy.data.materials.new(f"{obj.name}_BakeTarget"))
     mats = [m for m in me.materials if m]
     if not mats:
-        raise ToolError("Object has no materials to bake: use paint_regions, texture_project or material_set first")
+        raise ToolError("Object has no materials to bake: use paint_regions, texture_project or material_set first "
+                        "(or give source = the object to take the color from)")
     for mat in mats:
         try:
             mat.use_nodes = True
@@ -510,11 +521,11 @@ def texture_bake(project, object, size=2048, normal=True, margin=8, roughness_ma
     tex_dir = project.root / "textures"
     tex_dir.mkdir(exist_ok=True)
     stamp = time.strftime("%H%M%S")
-    roughness = []
-    for mat in mats:
-        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-        if bsdf:
-            roughness.append(bsdf.inputs["Roughness"].default_value)
+    roughness = bake_source.roughness_of(src.data.materials if src is not None else mats)
+    ext = ray = None
+    if src is not None:
+        ext, ray = bake_source.reach(obj, src, extrusion)
+    from_src = {"use_selected_to_active": True, "cage_extrusion": ext, "max_ray_distance": ray} if src else {}
     results = {}
     try:
         scene.render.engine = "CYCLES"
@@ -527,16 +538,19 @@ def texture_bake(project, object, size=2048, normal=True, margin=8, roughness_ma
             if kind != "color":
                 image.colorspace_settings.name = "Non-Color"
             temp = _bake_target(mats, image)
+            picked = bake_source.selected_with(obj, src, ray_hidden=kind == "ao") if src is not None \
+                else contextlib.nullcontext()
             try:
-                with op_ctx():
+                with picked, op_ctx():
                     if kind == "color":
                         bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, uv_layer="Baked",
-                                            margin=int(margin), use_clear=True)
+                                            margin=int(margin), use_clear=True, **from_src)
                     elif kind == "normal":
                         bpy.ops.object.bake(type="NORMAL", normal_space="TANGENT", uv_layer="Baked",
-                                            margin=int(margin), use_clear=True)
+                                            margin=int(margin), use_clear=True, **from_src)
                     else:
-                        bpy.ops.object.bake(type=bake_type, uv_layer="Baked", margin=int(margin), use_clear=True)
+                        bpy.ops.object.bake(type=bake_type, uv_layer="Baked", margin=int(margin), use_clear=True,
+                                            **from_src)
             finally:
                 for mat, node in temp:
                     mat.node_tree.nodes.remove(node)
@@ -606,4 +620,6 @@ def texture_bake(project, object, size=2048, normal=True, margin=8, roughness_ma
             "textures": {k: str(Path(v.filepath)) for k, v in results.items()},
             "ao_in_color": float(ao) if "ao" in results else 0.0,
             "seconds": {"uv": round(t_uv, 1), "total": round(time.time() - t0, 1)},
-            "note": "One material with baked color (and normal) images: exports to glTF as it looks in Blender."}
+            **({"source": src.name, "ray_reach_m": round(ext, 4)} if src is not None else {}),
+            "note": "One material with baked color (and normal) images: exports to glTF as it looks in Blender."
+                    + (f" Color and details taken from '{src.name}' (it stays as it is)." if src is not None else "")}

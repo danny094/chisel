@@ -8,6 +8,7 @@ import bpy
 
 from .base import ensure_object_mode, op_ctx
 from .inspect import quick_stats
+from .owner import claim_scene, scene_belongs
 from .references import reference_place
 from .versions import checkpoint
 
@@ -43,12 +44,14 @@ def open_project_scene(project):
     source = scene_file(project)
     if source is None:
         clear_scene()
+        claim_scene(project)
         return None
     working = project.root / "working.blend"
     if source != working:
         shutil.copyfile(source, working)
     with op_ctx():
         bpy.ops.wm.open_mainfile(filepath=str(working))
+    claim_scene(project)
     for ref in project.references():
         if ref.get("view"):
             try:
@@ -66,12 +69,12 @@ def open_project_scene(project):
 def project_switch(old, new, create):
     """Save the old project's scene, then open or start the new one. Main thread only."""
     ensure_object_mode()
-    if old is not None:
+    if old is not None and scene_belongs(old):  # a startup scene or foreign file must not become old's state
         with op_ctx():
             bpy.ops.wm.save_as_mainfile(filepath=str(old.root / "working.blend"), copy=True, check_existing=False)
     if create:
         clear_scene()
-        meta = checkpoint(new, "New project (empty scene)", tool="project_new", thumbnail=False)
+        meta = checkpoint(new, "New project (empty scene)", tool="project_new", thumbnail=False, claim=True)
         return {"project": new.name, "created": True, "version": meta["id"]}
     loaded = open_project_scene(new)
     return {"project": new.name, "created": False, "loaded": loaded, "stats": quick_stats()}

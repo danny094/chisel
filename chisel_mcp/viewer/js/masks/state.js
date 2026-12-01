@@ -45,6 +45,8 @@ export async function loadMasks() {
   });
   for (const id of old.keys()) if (!maskById(id)) mk.dirty.add(id);
   try { mk.off = new Set(JSON.parse(localStorage.getItem(masksOffKey()) || '[]')); } catch { mk.off = new Set(); }
+  for (const id of [...mk.objSel]) if (!maskById(id)) mk.objSel.delete(id);
+  if (mk.active && !maskById(mk.active)) mk.active = null;
   if (mk.sel && !maskById(mk.sel)) selectMask(null);
   renderFolders();
   updateMaskBar();

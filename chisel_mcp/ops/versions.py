@@ -9,6 +9,7 @@ import bpy
 
 from .base import ToolError, ensure_object_mode, mesh_objects, op_ctx
 from .inspect import quick_stats
+from .owner import claim_scene, require_scene
 from .render import render_views
 from .references import reference_place
 
@@ -16,8 +17,13 @@ MILESTONE_TOOLS = {None, "build", "asset_generate", "version_checkpoint", "proje
                    "rig_biped", "animate_walk"}
 
 
-def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milestone=None):
+def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milestone=None, claim=False):
+    """claim=True: the scene in Blender becomes this project's even if it came from elsewhere (a new
+    project, or the person chose 'Use this scene'). Otherwise a foreign scene is refused, never saved."""
     ensure_object_mode()
+    if not claim:
+        require_scene(project)
+    claim_scene(project)  # before saving, so the step's file carries the mark
     vid, folder = project.reserve_version()
     from .. import mask_objects
     with op_ctx():
@@ -41,8 +47,49 @@ def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milest
         "kind": "milestone" if (milestone if milestone is not None
                                 else (author == "user" or tool in MILESTONE_TOOLS)) else "step",
     }
+    # which objects this step holds and which it added: the viewer puts eye and delete on rows that added some
+    names = sorted(o.name for o in mesh_objects())
+    if len(names) <= 500:  # a scatter of thousands of stones would bloat state.json: then no list
+        meta["objects"] = names
+    parent = project.version(project.state.get("active")) if project.state.get("active") else None
+    if "objects" not in meta:
+        pass
+    elif parent is None:
+        meta["added"] = names
+    elif "objects" in parent:
+        meta["added"] = sorted(set(names) - set(parent["objects"]))
     project.add_version(meta)
     return meta
+
+
+def user_delete(project, names):
+    """The person deleted objects in the viewer's object list: remove each with everything parented to it
+    (a rig with its mesh), then save a step by the person, so loading the step before brings them back."""
+    from .. import mask_objects
+    ensure_object_mode()
+    names = [str(n) for n in names or [] if n]
+    if not names:
+        raise ToolError("No object given")
+    doomed = []
+    for name in names:
+        obj = bpy.data.objects.get(name)
+        if obj is None:
+            raise ToolError(f"No object '{name}' in the scene (it may be gone already, reload the viewer)")
+        if mask_objects.is_mask(obj):
+            raise ToolError(f"'{name}' is a mask: delete it in Full mode under Layers")
+        for o in [obj, *obj.children_recursive]:
+            if o not in doomed:
+                doomed.append(o)
+    gone = [o.name for o in doomed]
+    for o in reversed(doomed):  # children first
+        data = o.data
+        bpy.data.objects.remove(o, do_unlink=True)
+        if isinstance(data, bpy.types.Mesh) and data.users == 0:
+            bpy.data.meshes.remove(data)
+    project.forget_hidden(gone)
+    label = "Deleted by you: " + ", ".join(names)
+    meta = checkpoint(project, label[:120], author="user", tool="viewer_delete")
+    return {"deleted": gone, "version": meta["id"]}
 
 
 def version_restore(project, vid):
@@ -53,6 +100,7 @@ def version_restore(project, vid):
     shutil.copyfile(source, working)
     with op_ctx():
         bpy.ops.wm.open_mainfile(filepath=str(working))
+    claim_scene(project)
     for ref in project.references():  # references added after that version still belong in the scene
         if ref.get("view"):
             try:

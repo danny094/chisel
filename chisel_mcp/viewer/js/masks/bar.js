@@ -12,6 +12,7 @@ import { fromServer, maskById, masksOf } from './state.js';
 import { ensureSurface, mirrorX, onMiddle, surfSnap } from './surface.js';
 import { rememberSymmetry, unpaired } from './symmetry.js';
 import { ring } from './rings.js';
+import { editActive, objectMode, updateObjBar, updateObjCard } from './objmode.js';
 import { PALETTE } from '../paint.js';
 import { camera, controls, fold, mk, root, toBlender, vp } from '../scene.js';
 
@@ -26,42 +27,88 @@ export function maskStatus(text, error = false) {
   if (text && !error) statusTimer = setTimeout(() => { el.hidden = true; }, 8000);  // notes fade, warnings stay
 }
 
+function hintSpans(list) {
+  return list.map(([k, t]) => {
+    const s = document.createElement('span');
+    if (k) { const b = document.createElement('kbd'); b.textContent = k; s.append(b); }
+    s.append(t);
+    return s;
+  });
+}
+function objKeys() {
+  const n = mk.objSel.size;
+  if (mk.objModal) return [['Maus', { grab: 'verschieben', rotate: 'drehen', scale: 'skalieren' }[mk.objModal.kind]],
+    ['X Y Z', 'Achse sperren'], ['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
+  return [['Klick', 'Maske wählen'], ['Umschalt+Klick', 'dazu / ab'], ['A', 'alle'],
+    ...(n ? [['G R S', 'verschieben, drehen, skalieren'], ['Umschalt+D', 'duplizieren'], ['Strg+M', 'spiegeln'], ['M', 'in Ordner'],
+      ['Strg+J', 'verbinden'], ['X', 'löschen'], ['Strg+Z', 'rückgängig'], ['Tab', 'bearbeiten']] : [['Doppelklick', 'bearbeiten']])];
+}
+// the mode menu in both head bars (Blender: top left of the 3D view); Tab switches as before
+export function setMaskMode(mode) {
+  if (mode === 'edit') editActive(); else selectMask(null);
+}
+document.querySelectorAll('[data-mode-select]').forEach((s) => s.addEventListener('change', () => {
+  setMaskMode(s.value);
+  s.blur();  // the keys belong to the 3D view again
+  updateMaskBar();
+}));
+// Edit Mode selects points, edges or faces (1 / 2 / 3); the selection itself stays a set of points
+mk.selMode = 'v';
+export function setSelMode(s) {
+  mk.selMode = s;
+  mk.hover = null;
+  document.querySelectorAll('#maskSelMode button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sel === s)));
+  if (mk.sel) mk.dirty.add(mk.sel);
+  updateMaskBar();
+}
+document.querySelectorAll('#maskSelMode button').forEach((b) => b.addEventListener('click', () => setSelMode(b.dataset.sel)));
+
 // what the mouse and the keys do right now - Blender shows the same in its status bar
 function keysFor(c) {
   if (c) return [['Klick', `Punkt setzen (${c.pts.length}/4)`], ['Ziehen', 'gesetzten Punkt verschieben'], ['Rücktaste', 'letzten zurück'], ['Esc', 'abbrechen']];
   const md = mk.modal;
   if (md) {
     const done = [['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
-    if (md.kind === 'grab') return [['Maus', 'verschieben (bleibt auf der Form)'], ['G', 'entlang der Kanten gleiten'], ...done];
+    if (md.kind === 'grab') return [['Maus', 'verschieben, rastet an Punkten und Kanten ein'], ['X Y Z', 'Achse sperren'], ['Strg', 'ohne Einrasten'], ['G', 'entlang der Kanten gleiten'], ...done];
     if (md.kind === 'slide') return [['Maus', 'entlang der Kanten gleiten'], ...done];
     if (md.kind === 'scale') return [['Maus', 'weg von der Mitte = größer'], ...done];
-    if (md.kind === 'extrude') return [['Maus', 'neue Kante ziehen'], ...done];
+    if (md.kind === 'extrude') return [['Maus', 'neue Kante ziehen, rastet ein'], ['Strg', 'ohne Einrasten'], ...done];
     if (md.kind === 'box') return [['Ziehen', 'Rahmen: auswählen'], ['Umschalt+Ziehen', 'abwählen'], ['Esc', 'abbrechen']];
     if (md.kind === 'circle') return [['Malen', 'auswählen'], ['Umschalt+Malen', 'abwählen'], ['Rad', 'Kreisgröße'], ['Rechtsklick / Esc', 'fertig']];
   }
-  if (mk.tool === 'rings') return [['Ziehen', 'Strich quer über Arm, Bein oder Finger'], ['', ring.pending ? 'erster Ring steht, jetzt den nächsten' : 'zwei Striche ergeben eine Röhre'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Punkte']];
+  if (mk.tool === 'rings') return [['Ziehen', 'Strich quer über Arm, Bein oder Finger'], ['', ring.pending ? 'erster Ring steht, jetzt den nächsten' : 'zwei Striche ergeben eine Röhre'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Auswählen']];
   if (mk.tool === 'knife') return mk.knife
-    ? [['Klick', 'weiterer Punkt'], ['Ziehen', 'Linie zeichnen'], ['Enter', 'schneiden'], ['Esc', 'abbrechen']]
-    : [['Klick', 'Linie beginnen / Kante = Ring schneiden'], ['Ziehen', 'Linie zeichnen'], ['Enter', 'schneiden'], ['Esc', 'zurück zu Punkte']];
-  if (mk.tool === 'relax') return [['Ziehen', 'glätten'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Punkte']];
-  if (mk.tool === 'fill') return [['Klick', 'auf einen Lochrand: Loch füllen'], ['Esc', 'zurück zu Punkte']];
+    ? [['Klick', 'weiterer Punkt'], ['Ziehen', 'gerades Stück'], ['Enter', 'schneiden'], ['Esc', 'abbrechen']]
+    : [['Klick', 'Linie beginnen / Kante = Ring schneiden'], ['Ziehen', 'gerade Linie'], ['Enter', 'schneiden'], ['Esc', 'zurück zu Auswählen']];
+  if (mk.tool === 'relax') return [['Ziehen', 'glätten'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Auswählen']];
+  if (mk.tool === 'fill') return [['Klick', 'auf einen Lochrand: Loch füllen'], ['Esc', 'zurück zu Auswählen']];
   const n = mk.selPts?.size || 0;
-  if (n) return [[`${n} gewählt`, ''], ['G', 'verschieben (G G gleiten)'], ['S', 'skalieren'], ['E', 'Randkante herausziehen'], ['Strg+Klick', 'bis zur Maus'],
-    ['M', 'zusammenführen'], ['J', 'verbinden'], ['X', 'löschen'], ['Alt+A', 'nichts wählen']];
-  return [['Klick', 'auswählen'], ['Umschalt+Klick', 'dazu'], ['Ziehen', 'Punkt / Randkante'], ['Alt+Klick', 'Kantenschleife'], ['A B C L', 'auswählen'],
-    ['K', 'Messer'], ['Strg+R', 'Ring-Schnitt'], ['F', 'Loch füllen'], ['Umschalt+Ziehen', 'glätten'], ['Strg+Umschalt+Z', 'wiederherstellen']];
+  const what = { v: 'Punkt', e: 'Kante', f: 'Fläche' }[mk.selMode];
+  const del = { v: 'Punkte löschen', e: 'Kanten löschen', f: 'Flächen löschen' }[mk.selMode];
+  if (n) return [[`${n} Punkte gewählt`, ''], ...(mk.moveTool ? [['Pfeil ziehen', 'entlang der Achse'], ['Kreis ziehen', 'frei']] : []), ['G', 'verschieben (G G gleiten)'], ['S', 'skalieren'], ['E', 'Randkante herausziehen'], ['Strg+Rechtsklick', 'bis zur Maus'],
+    ['M', 'zusammenführen'], ['J', 'verbinden'], ['X', del], ['Alt+A', 'nichts wählen']];
+  return [['1 2 3', 'Punkt / Kante / Fläche'], ['Klick', `${what} wählen`], ['Umschalt/Strg+Klick', 'dazu'], ['Ziehen', `${what} verschieben`],
+    ['Alt+Klick', 'Kantenschleife'], ['A B C L', 'auswählen'], ['K', 'Messer'], ['Strg+R', 'Ring-Schnitt'], ['F', 'Loch füllen'],
+    ['Umschalt+Ziehen', 'glätten'], ['Tab', 'Objektmodus']];
 }
 
 export function updateMaskBar() {
   const m = maskById(mk.sel);
   const c = mk.creating;
   const on = ui.mode === 'full' && (!!m || !!c);
+  updateObjCard();
+  const obj = !on && objectMode() && mk.list.length > 0;  // Object Mode: its head bar, tool strip and key line
   $('maskBar').hidden = !on;
-  $('maskFoot').hidden = !on;
+  $('maskFoot').hidden = !on && !obj;
+  updateObjBar(obj);
+  if (obj) $('maskHint').replaceChildren(...hintSpans(objKeys()));
   $('maskTools').hidden = !on || !!c;
   $('maskProps').hidden = !on || !!c;
-  vp.classList.toggle('masking', on);
+  vp.classList.toggle('masking', on || obj);
+  document.querySelectorAll('[data-mode-select]').forEach((s) => { s.value = on ? 'edit' : 'object'; });
   if (!on) return;
+  $('maskBar').querySelector('[data-mode-select]').hidden = !!c;
+  $('maskSelMode').hidden = !!c;
   const f = folderById(c ? c.folder : m.folder);
   $('maskTitle').textContent = c ? `Neue Maske in „${f?.name || '?'}“` : m.name;
   $('maskDot').style.background = c ? 'transparent' : m.color;
@@ -70,13 +117,7 @@ export function updateMaskBar() {
   const shown = c ? 'create' : mk.tool;
   document.querySelectorAll('#maskOpts .mopt').forEach((el) => { el.hidden = el.dataset.opts !== shown; });
   if (c) $('createTip').textContent = '4 Punkte auf die Oberfläche klicken';
-  const keys = $('maskHint');
-  keys.replaceChildren(...keysFor(c).map(([k, t]) => {
-    const s = document.createElement('span');
-    if (k) { const b = document.createElement('kbd'); b.textContent = k; s.append(b); }
-    s.append(t);
-    return s;
-  }));
+  $('maskHint').replaceChildren(...hintSpans(keysFor(c)));
   if (!m) return;
   const bad = m.faces.filter((x) => x.length !== 4).length;
   const lone = unpaired(m);
@@ -89,9 +130,10 @@ export function updateMaskBar() {
   }));
 }
 
-export function selectMask(id) {
+export function selectMask(id) {  // id = Edit Mode on that mask; null = back to Object Mode, the mask stays chosen
   const prev = mk.sel;
   mk.sel = id;
+  if (id || prev) { mk.objSel = new Set([id || prev]); mk.active = id || prev; }
   rememberSymmetry(maskById(id));  // a later step that loses mirror partners is reported
   mk.pick = null;
   mk.hover = null;

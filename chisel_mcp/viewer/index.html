@@ -41,7 +41,7 @@
   </header>
 
   <div class="banner watch" id="bannerWatch" role="status"><span class="dot" style="background:var(--mint)"></span>Zuschauen: neue Versionen des Agenten werden automatisch geladen.</div>
-  <div class="banner full" id="bannerFull" role="status" hidden><strong>Full Mode:</strong> Agent ist pausiert. Bearbeite in Blender und klicke danach „Fertig“. Deine Änderungen werden als Version gespeichert. <button type="button" class="btn btn-small" id="fullDone" style="margin-left:auto;border-color:rgba(232,164,124,.5);color:#f2cfb8">Fertig</button></div>
+  <div class="banner full" id="bannerFull" role="status" hidden><strong>Full Mode:</strong> Agent ist pausiert. Bearbeite in Blender und klicke danach „Fertig“. Deine Änderungen werden als Version gespeichert. <span class="fullnote" id="fullNote" hidden></span> <button type="button" class="btn btn-small" id="fullShowActive" hidden>Aktuellen Stand zeigen</button> <button type="button" class="btn btn-small" id="fullDone" style="margin-left:auto;border-color:rgba(232,164,124,.5);color:#f2cfb8">Fertig</button></div>
   <div class="banner err" id="bannerErr" role="alert" hidden></div>
   <div class="banner info" id="bannerInfo" role="status" hidden></div>
 
@@ -98,10 +98,16 @@
         </div>
         <div class="overlay hint" id="placeHint" hidden>Klicke auf das Modell, um eine Anmerkung zu setzen</div>
         <div class="overlay maskhead" id="maskBar" role="region" aria-label="Werkzeug-Optionen" hidden>
+          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Bearbeitungsmodus</option></select>
           <span class="mdot" id="maskDot"></span>
           <span class="mtitle" id="maskTitle"></span>
+          <div class="vseg selmode" id="maskSelMode" role="group" aria-label="Auswählen nach">
+            <button type="button" data-sel="v" aria-pressed="true" title="Punkte auswählen (1)">Punkt</button>
+            <button type="button" data-sel="e" aria-pressed="false" title="Kanten auswählen (2)">Kante</button>
+            <button type="button" data-sel="f" aria-pressed="false" title="Flächen auswählen (3)">Fläche</button>
+          </div>
           <div class="mopts" id="maskOpts">
-            <div class="mopt" data-opts="edit"><b>Punkte</b><span class="mtip">Rastet an andere Masken und eigene Punkte</span></div>
+            <div class="mopt" data-opts="edit"><b>Auswählen</b><span class="mtip">Rastet an andere Masken und eigene Punkte</span></div>
             <div class="mopt" data-opts="rings" hidden><b>Ringe</b><label class="mini-slider" title="Punkte pro Ring (gerade Zahl)">Punkte pro Ring <input type="number" id="ringCount" min="4" max="64" step="2" value="8" style="width:52px"></label></div>
             <div class="mopt" data-opts="knife" hidden><b>Messer</b><span class="mtip">Ein Klick auf eine Kante schneidet den ganzen Ring</span></div>
             <div class="mopt" data-opts="relax" hidden><b>Glätten</b>
@@ -115,12 +121,57 @@
           <button type="button" class="btn btn-small" id="maskUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
           <button type="button" class="btn btn-small btn-primary" id="maskDone" title="Esc">Fertig</button>
         </div>
+        <div class="overlay guidetool" id="guideToolWrap">
+          <button type="button" class="mtool" id="guideTool" aria-pressed="false" title="Hilfslinie (L)" aria-label="Hilfslinie" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19C8 6 16 18 20 5"/><circle cx="4" cy="19" r="1.8"/><circle cx="20" cy="5" r="1.8"/></svg></button>
+        </div>
+        <div class="overlay maskhead guidehead" id="guideBar" role="region" aria-label="Hilfslinien-Optionen" hidden>
+          <span class="mtitle" id="guideTitle">Hilfslinie</span>
+          <div class="mopts">
+            <div class="mopt">
+              <div class="vseg" id="guideMode" role="group" aria-label="Verlauf der Linie">
+                <button type="button" data-mode="surface" title="Liegt wie ein Lineal auf den höchsten Stellen der Form und überbrückt Dellen">Auf Fläche</button>
+                <button type="button" data-mode="free" title="Gerade durch den Raum, wenn die Oberfläche dort falsch ist">Frei im Raum</button>
+              </div>
+              <label class="check"><input type="checkbox" id="guideMirror" checked> Spiegeln X</label>
+              <span class="gsnap" id="guideSnapBox"></span>
+              <span class="mtip" id="guideCount"></span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-small btn-primary" id="guideDone" title="L / Esc">Fertig</button>
+        </div>
+        <div class="overlay maskfoot" id="guideFoot" hidden>
+          <span class="mkeys" id="guideHint"></span>
+          <span class="mono gangle" id="guideAngle" aria-live="polite"></span>
+          <span class="mstatus" id="guideStatus" role="status" hidden></span>
+        </div>
+        <div class="overlay maskhead" id="maskObjBar" role="region" aria-label="Objektmodus" hidden>
+          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Bearbeitungsmodus</option></select>
+          <span class="mdot" id="objBarDot"></span>
+          <span class="mtitle" id="objBarTitle"></span>
+          <div class="mopts"><div class="mopt">
+            <button type="button" class="btn btn-small" id="objFolder" title="In einen anderen Ordner (M)">In Ordner …</button>
+            <button type="button" class="btn btn-small" id="objJoin" title="Gewählte Masken zu einer verbinden (Strg+J)">Verbinden</button>
+            <span class="mtip" id="objBarTip"></span>
+          </div></div>
+        </div>
+        <div class="overlay masktools" id="maskObjTools" role="toolbar" aria-orientation="vertical" aria-label="Werkzeuge im Objektmodus" hidden>
+          <button type="button" class="mtool" data-obj="select" aria-pressed="true" title="Auswählen (Klick)" aria-label="Auswählen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
+          <button type="button" class="mtool" data-obj="grab" aria-pressed="false" title="Verschieben (Pfeile an den Masken, Taste G)" aria-label="Verschieben"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/><path d="M12 2l3 4H9zM12 22l3-4H9zM2 12l4-3v6zM22 12l-4-3v6z" fill="currentColor" stroke="none"/></svg></button>
+          <button type="button" class="mtool" data-obj="rotate" aria-pressed="false" title="Drehen (R)" aria-label="Drehen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
+          <button type="button" class="mtool" data-obj="scale" aria-pressed="false" title="Skalieren (S)" aria-label="Skalieren"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M4 4l7 7M20 20l-7-7"/><rect x="13" y="4" width="7" height="7" rx="1"/></svg></button>
+          <span class="msep" aria-hidden="true"></span>
+          <button type="button" class="mtool" data-obj="dup" aria-pressed="false" title="Duplizieren (Umschalt+D)" aria-label="Duplizieren"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
+          <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M9 7L4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg></button>
+        </div>
+        <div class="overlay foldermenu" id="maskFolderMenu" role="menu" aria-label="In Ordner verschieben" hidden></div>
         <div class="overlay masktools" id="maskTools" role="toolbar" aria-orientation="vertical" aria-label="Masken-Werkzeuge" hidden>
-          <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Punkte (1)" aria-label="Punkte"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
-          <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe (2)" aria-label="Ringe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="6" ry="2.5"/><ellipse cx="12" cy="18" rx="6" ry="2.5"/><path d="M6 6v12M18 6v12"/></svg></button>
-          <button type="button" class="mtool" data-tool="knife" aria-pressed="false" title="Messer (3)" aria-label="Messer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l11-11"/><path d="M14 10l5-5 2 2-5 5z"/></svg></button>
-          <button type="button" class="mtool" data-tool="relax" aria-pressed="false" title="Glätten (4)" aria-label="Glätten"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12c1.5-2 3-2 4 0s2.5 2 4 0"/></svg></button>
-          <button type="button" class="mtool" data-tool="fill" aria-pressed="false" title="Loch füllen (5)" aria-label="Loch füllen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg></button>
+          <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Auswählen (Klick, Ziehen)" aria-label="Auswählen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
+          <button type="button" class="mtool" data-act="move" aria-pressed="false" title="Verschieben (Pfeile an der Auswahl, Taste G)" aria-label="Verschieben"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/><path d="M12 2l3 4H9zM12 22l3-4H9zM2 12l4-3v6zM22 12l-4-3v6z" fill="currentColor" stroke="none"/></svg></button>
+          <span class="msep" aria-hidden="true"></span>
+          <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe" aria-label="Ringe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="6" ry="2.5"/><ellipse cx="12" cy="18" rx="6" ry="2.5"/><path d="M6 6v12M18 6v12"/></svg></button>
+          <button type="button" class="mtool" data-tool="knife" aria-pressed="false" title="Messer (K)" aria-label="Messer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l11-11"/><path d="M14 10l5-5 2 2-5 5z"/></svg></button>
+          <button type="button" class="mtool" data-tool="relax" aria-pressed="false" title="Glätten (Umschalt+Ziehen)" aria-label="Glätten"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12c1.5-2 3-2 4 0s2.5 2 4 0"/></svg></button>
+          <button type="button" class="mtool" data-tool="fill" aria-pressed="false" title="Loch füllen (F)" aria-label="Loch füllen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg></button>
         </div>
         <div class="overlay maskfoot" id="maskFoot" hidden>
           <span class="mkeys" id="maskHint"></span>
@@ -173,17 +224,39 @@
         </div>
       </section>
 
-      <section class="card" id="versionsCard" aria-label="Versionen" style="padding:12px">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
-          <h2 class="eyebrow">Versionen</h2>
-          <span class="muted" style="font-size:12px" id="verCount"></span>
-          <label class="muted" style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px">
-            <input type="checkbox" id="showSteps" style="width:18px;height:18px;accent-color:var(--mint)"> Alle Zwischenschritte
-          </label>
-        </div>
-        <div class="versions" id="versions"></div>
-      </section>
     </main>
+
+    <aside class="vcol">
+      <section class="card" id="versionsCard" aria-label="Szene">
+        <div class="vcur">
+          <div class="vcur-top">
+            <h2 class="eyebrow">Szene</h2>
+            <button type="button" class="btn btn-small" id="restore" hidden>In Blender laden</button>
+          </div>
+          <div id="vTitle" class="vcur-title">–</div>
+          <div id="vMeta" class="muted vcur-meta"></div>
+        </div>
+        <div class="vsec-head">
+          <span class="vsec-title">Objekte</span>
+          <span class="muted mono" id="objCount"></span>
+        </div>
+        <div class="objlist" id="objects" role="list"></div>
+        <p class="muted vtip" id="objTip" hidden></p>
+        <div class="vsec-head vhead">
+          <span class="vsec-title">Verlauf</span>
+          <div class="vseg" id="verView" role="group" aria-label="Ansicht der Versionen">
+            <button type="button" data-view="milestones">Meilensteine</button>
+            <button type="button" data-view="all">Alle Schritte</button>
+          </div>
+        </div>
+        <div class="muted vcount" id="verCount"></div>
+        <div class="vlist" id="versions"></div>
+        <div class="vfoot" id="verFoot" hidden>
+          <span id="verHiddenText"></span>
+          <button type="button" class="btn btn-small" id="verShowHidden">Anzeigen</button>
+        </div>
+      </section>
+    </aside>
 
     <aside class="side">
       <section class="card" id="maskProps" aria-label="Maske" hidden>
@@ -198,6 +271,12 @@
             <label class="check"><input type="checkbox" id="cleanPoles"> Pole zeigen</label>
           </div>
         </details>
+        <details class="psec" open><summary>Anzeige</summary>
+          <div class="pbody">
+            <label class="mini-slider" title="Zieht das Netz zur Kamera hin, wie der Offset von Blenders Retopologie-Overlay: Größe und Umriss bleiben gleich, Beulen der Form verdecken es nicht mehr. 0 = anliegend.">Vor der Form <input type="range" id="maskPull" min="0" max="10" step="1" value="3"> <span class="mono" id="maskPullVal">3</span></label>
+            <label class="mini-slider" title="Hebt das Netz zusätzlich entlang der Form an, wie eine Hülle (an dünnen Teilen steht es dann sichtbar ab). Nur Anzeige: die Punkte und das Netz für Blender ändern sich nicht.">Abstand <input type="number" id="maskLift" min="0" max="20" step="0.5" value="0" style="width:56px"> mm</label>
+          </div>
+        </details>
         <details class="psec"><summary>Für Blender</summary>
           <div class="pbody">
             <p class="muted tip">Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.</p>
@@ -207,9 +286,27 @@
         </details>
       </section>
 
+      <section class="card" id="maskObjCard" aria-label="Gewählte Masken" hidden>
+        <details class="psec" open><summary>Gewählte Masken</summary>
+          <div class="pbody">
+            <p class="muted tip" id="objInfo"></p>
+            <button type="button" class="btn btn-small btn-primary" id="objEdit" title="Tab">Bearbeiten</button>
+            <button type="button" class="btn btn-small" id="objDelete" title="X / Entf">Löschen</button>
+          </div>
+        </details>
+        <details class="psec"><summary>Für Blender</summary>
+          <div class="pbody">
+            <p class="muted tip">Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.</p>
+            <label class="mini-slider">Kante <input type="number" id="objEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
+            <button type="button" class="btn btn-small" id="objMesh">Netz erzeugen</button>
+          </div>
+        </details>
+      </section>
+
       <section class="card" id="layersCard" aria-label="Ebenen" hidden>
         <h2 class="eyebrow">Ebenen</h2>
         <div class="layertree">
+          <div class="guides" id="guidesList" role="tree" aria-label="Hilfslinien"></div>
           <div class="folders" id="folders" role="tree" aria-label="Ordner"></div>
           <div class="lrow mainrow" id="mainRow">
             <button type="button" class="eye" id="mainEye" aria-pressed="true" aria-label="Hauptnetz ein- oder ausblenden"></button>
@@ -225,27 +322,21 @@
           <button type="button" data-look="dunkel" aria-pressed="false" title="Dunkel: Netzlinien und helle Masken stechen heraus"><i style="background:#5b5f66"></i>Dunkel</button>
           <button type="button" data-look="ton" aria-pressed="false" title="Ton: wie beim Zuschauen"><i style="background:#c9bba8"></i>Ton</button>
         </div>
-        <p class="muted tip" id="foldersTip" style="margin:8px 0 0;font-size:12px;line-height:1.45">Rechtsklick auf das Modell → <b>Origin setzen</b> legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt. <b>+</b> am Ordner legt eine Maske an (4 Punkte klicken), ein Klick auf die Maske bearbeitet sie. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick benennt um.</p>
+        <p class="muted tip" id="foldersTip" style="margin:8px 0 0;font-size:12px;line-height:1.45">Rechtsklick auf das Modell → <b>Origin setzen</b> legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt. <b>+</b> am Ordner legt eine Maske an (4 Punkte klicken). Ein Klick wählt eine Maske (Umschalt/Strg+Klick mehrere), Tab bearbeitet sie, Tab wieder zurück. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick auf den Namen benennt um.</p>
       </section>
 
-      <section class="card">
-        <h2 class="eyebrow">Angezeigte Version</h2>
-        <div id="vTitle" style="margin-top:6px;font-family:var(--display);font-size:22px;font-weight:600">–</div>
-        <div id="vMeta" class="muted" style="margin-top:4px"></div>
-        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
-          <button type="button" class="btn btn-small" id="restore" hidden>Diese Version in Blender laden</button>
-        </div>
-      </section>
+      <section class="card" id="guideProps" aria-label="Hilfslinie" hidden></section>
 
-      <section class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+
+      <section class="card" data-dock="mesh">
+        <div class="dock-head">
           <h2 class="eyebrow">Mesh</h2>
           <button type="button" class="btn btn-small" id="analyze">Analysieren</button>
         </div>
         <dl class="stats" id="stats"></dl>
       </section>
 
-      <section class="card" id="modelCard">
+      <section class="card" id="modelCard" data-dock="models">
         <h2 class="eyebrow">Generatoren (lokale KI)</h2>
         <div class="models" id="models"></div>
         <form class="scanform" id="scanForm">
@@ -258,7 +349,7 @@
         </form>
       </section>
 
-      <section class="card" id="refCard">
+      <section class="card" id="refCard" data-dock="refs">
         <h2 class="eyebrow">Referenzen</h2>
         <div class="refs" id="refs"></div>
         <form class="refform" id="refForm">
@@ -287,7 +378,7 @@
         </label>
       </section>
 
-      <section class="card">
+      <section class="card" data-dock="notes">
         <h2 class="eyebrow">Anmerkungen für den Agenten</h2>
         <div class="notes" id="notes"></div>
         <label class="muted" style="display:flex;align-items:center;gap:8px;margin-top:12px">
@@ -337,6 +428,7 @@
           <span class="ilabel" style="margin:0">LoRAs</span>
           <span class="row" style="gap:6px">
             <button type="button" class="btn btn-small" id="imgReload" title="Modelle und LoRAs neu einlesen">Neu einlesen</button>
+            <button type="button" class="btn btn-small" id="imgTriggerSync" title="Sucht die offiziellen Triggerwörter deiner LoRAs auf Civitai. Dafür geht nur die Prüfsumme jeder Datei raus, nicht die Datei selbst; kein Konto nötig.">Trigger abgleichen</button>
             <button type="button" class="btn btn-small" id="imgLoraAdd" aria-expanded="false">+ LoRA hinzufügen</button>
           </span>
         </div>
@@ -346,6 +438,7 @@
           <p class="muted tip">Ordner oder einzelne Datei (.safetensors, Embeddings auch .pt). Bei einer Datei wird ihr ganzer Ordner eingelesen, LoRAs und Embeddings darin.</p>
           <div id="imgLoraDirs"></div>
         </div>
+        <label class="icheck itrigauto" title="Beim Einschalten einer LoRA ihr Triggerwort vorn in den Prompt setzen; beim Ausschalten wieder herausnehmen, wenn es noch unverändert dasteht."><input type="checkbox" id="imgAutoTrigger" checked> Triggerwort beim Einschalten in den Prompt</label>
         <div class="iloras" id="imgLoras" role="list" aria-label="LoRAs"></div>
         <div id="imgEmbWrap" hidden>
           <span class="ilabel" style="margin-top:10px">Embeddings</span>
@@ -394,6 +487,7 @@
     </section>
   </div>
 </div>
+<script src="js/i18n_masks.js"></script>
 <script src="js/i18n.js"></script>
 <script type="module" src="app.js"></script>
 </body>

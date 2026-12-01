@@ -178,6 +178,15 @@ then any part can be redone by resending just its step.
   Then `normal_bake {object: "<object>_retopo"}` (a job) brings the fine details back as a normal map (source found
   automatically, original unchanged and then hidden: `object_visibility` shows it again); check one close
   `render_preview` with style final (studio does not show it).
+- Game-ready from the person's masks (they drew the topology in Full Mode; generated models like TRELLIS are open
+  and double-walled, so part_retopo / QuadriFlow may refuse them): `masks_list` first and read `coverage`; an
+  unmasked area of some size is left out by the net, so ask the person before dropping it. Then ONE net for the
+  model: `mask_densify {folder: "<top folder>", edge_mm}` (or `masks: [...]`; each mask alone only for loose
+  pieces). Read `not_snapped_points` (gaps where masks were not snapped together: tell the person) and
+  `off_surface_mm_max`. Then `texture_bake {object: "<net>", background: true}`: a net takes color, details and
+  roughness from the model it lies on automatically (the original stays visible and unchanged). Check one close
+  `render_preview` style final, then `file_export` the net. The face attribute `chisel_net_part` keeps which mask
+  every face came from.
 - Refine one part with an image model: `segment_view {object, view, kind: "face", part: "head"}` frames that part,
   box its sub-parts on that view (and on back/side views: unseen faces otherwise inherit the nearest box, e.g.
   ears taking over the back of the head), then `segment_apply {..., within: "head"}`.

@@ -4,15 +4,15 @@ import { $, ui } from '../core.js';
 import { closeCtx, renderFolders } from '../folders.js';
 import { snap } from '../gizmo.js';
 import { cancelCreate, finishCreate, maskStatus, selectMask, updateMaskBar } from './bar.js';
-import { autoPair, dragExtrude, insertOnEdge, mergeOwn, mergeVertex, moveVertex, pushHistory, snapOwnOrOther, snapshot, startExtrude } from './edit.js';
+import { autoPair, dragExtrude, insertOnEdge, moveVertex, pushHistory, snapOwnOrOther, snapshot, startExtrude } from './edit.js';
 import { fillHoleAt } from './fill.js';
 import { edgePoint, finishKnife, knifeNode, knifePreview } from './knife.js';
-import { pickEdge, pickVertex, screenOf } from './pick.js';
+import { pickEdge, pickFace, pickVertex, screenOf } from './pick.js';
 import { relax, relaxAt, relaxCursor, relaxStart } from './relax.js';
 import { finishStroke, ring, strokePreview } from './rings.js';
-import { clearSel, extrudeToCursor, modalDown, modalMove, modalUp, cancelModal, selectLoop, selectPoint, startGrab } from './select.js';
+import { clearSel, extrudeToCursor, modalDown, modalMove, modalUp, cancelModal, selectEdge, selectFace, selectLoop, selectPoint, startGrab } from './select.js';
 import { saveMask, undoMask } from './save.js';
-import { commitSnap, drawCreation, snapMark, snapTarget } from './snap.js';
+import { drawCreation, dropSnaps, extrudeSnaps, snapMark, snapTarget } from './snap.js';
 import { maskById } from './state.js';
 import { surfaceHit } from './surface.js';
 import { paint } from '../paint.js';
@@ -29,6 +29,14 @@ vp.addEventListener('pointerdown', (e) => {
     e.stopImmediatePropagation();
     if (e.button === 2) { cancelModal(); mk.eatMenu = true; }
     else if (e.button === 0) modalDown(e);
+    return;
+  }
+  if (e.button === 2 && (e.ctrlKey || e.metaKey) && mk.tool === 'edit' && !mk.creating && maskById(mk.sel)) {
+    // Ctrl+right click, as in Blender: the selected border edge grows up to the click
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    mk.eatMenu = true;
+    extrudeToCursor(e);
     return;
   }
   if (e.button !== 0) return;
@@ -57,24 +65,22 @@ vp.addEventListener('pointerdown', (e) => {
     if (ed) { take(); selectLoop(ed, e.shiftKey); } else maskStatus('Alt+Klick auf eine Kante wählt ihre Kantenschleife.');
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && tool === 'edit') {  // Ctrl+click: the selected border edge grows up to the click
-    take();
-    mk.drag = { kind: 'none', ...base };
-    extrudeToCursor(e);
-    return;
-  }
   if (tool === 'fill') {  // fill the hole whose border is under the cursor
     const ed = pickEdge(e, m);
     if (ed && ed.border) { take(); mk.drag = { kind: 'none', ...base }; fillHoleAt(m, ed.a, ed.b); return; }
     if (tool === 'fill') { maskStatus('Auf den Rand eines Lochs klicken (eine Kante ohne Nachbarfläche).'); mk.drag = { kind: 'none', ...base }; return; }
   }
-  if (e.shiftKey || tool === 'relax') {  // smoothing brush; with Shift a plain click on a point adds it to the selection
+  const add = e.shiftKey || ((e.ctrlKey || e.metaKey) && tool === 'edit');  // Shift or Ctrl+click adds to the selection
+  if (add || tool === 'relax') {  // smoothing brush; with Shift / Ctrl a plain click on a point, edge or face adds it
     take();
-    mk.drag = { kind: 'relax', m, ...base, before: snapshot(m), st: relaxStart(m), pt: e.shiftKey ? pickVertex(e, m) : -1, go: !e.shiftKey };
+    mk.drag = { kind: 'relax', m, ...base, before: snapshot(m), st: relaxStart(m), go: !add,
+      pt: add && mk.selMode === 'v' ? pickVertex(e, m) : -1,
+      ed: add && mk.selMode === 'e' ? pickEdge(e, m) : null,
+      fi: add && mk.selMode === 'f' ? pickFace(e, m) : -1 };
     if (mk.drag.go) relaxAt(mk.drag.st, m, e.clientX, e.clientY);
     return;
   }
-  if (tool === 'knife') {  // knife: every Ctrl+click adds a point of the line, Ctrl+drag draws it
+  if (tool === 'knife') {  // knife: every click adds a point of the line, a drag adds a straight piece
     take();
     if (!mk.knife) { mk.knife = { nodes: [] }; mk.pick = null; }
     const n = knifeNode(e, m);
@@ -82,6 +88,12 @@ vp.addEventListener('pointerdown', (e) => {
     knifePreview();
     updateMaskBar();
     mk.drag = { kind: 'knife', ...base, lx: e.clientX, ly: e.clientY };
+    return;
+  }
+  if (mk.selMode === 'e' || mk.selMode === 'f') {
+    const ed = mk.selMode === 'e' ? pickEdge(e, m) : null;
+    const fi = mk.selMode === 'f' ? pickFace(e, m) : -1;
+    if (ed || fi >= 0) { take(); mk.drag = { kind: 'part', m, ed, fi, ...base }; } else mk.drag = { kind: 'empty', ...base };
     return;
   }
   const i = pickVertex(e, m);
@@ -109,7 +121,7 @@ window.addEventListener('pointermove', (e) => {
     if (d && d.kind === 'ring') { strokePreview(d.x, d.y, ev.clientX, ev.clientY); return; }
     if (d && d.kind === 'cpoint' && mk.creating) {
       let hit = surfaceHit(ev);
-      const sn = hit && snapTarget(ev.clientX, ev.clientY, null);
+      const sn = hit && snapTarget(hit.p, null);
       if (sn) hit = { p: sn.p, n: hit.n, snap: sn };
       snapMark(sn);
       if (hit) { mk.creating.pts[d.k] = hit; d.moved = true; drawCreation(); }
@@ -121,10 +133,23 @@ window.addEventListener('pointermove', (e) => {
       if (d.go) relaxAt(d.st, d.m, ev.clientX, ev.clientY);
       return;
     }
-    if (d && d.kind === 'knife' && mk.knife) {
-      if (Math.hypot(ev.clientX - d.lx, ev.clientY - d.ly) < 8) return;
-      const hit = surfaceHit(ev);
-      if (hit) { mk.knife.nodes.push({ p: hit.p }); d.lx = ev.clientX; d.ly = ev.clientY; d.moved = true; knifePreview(); }
+    if (d && d.kind === 'knife' && mk.knife) {  // dragging pulls ONE straight piece from the press to the mouse,
+      if (!d.moved && Math.hypot(ev.clientX - d.lx, ev.clientY - d.ly) < 8) return;  // not the hand's wobble
+      const end = knifeNode(ev, m);
+      if (!end) return;
+      if (d.moved) mk.knife.nodes.pop();
+      mk.knife.nodes.push(end);
+      d.moved = true;
+      knifePreview();
+      return;
+    }
+    if (d && d.kind === 'part') {  // dragging an edge or face moves it (and the rest of the selection when it is chosen)
+      if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 4) return;
+      const f = d.fi >= 0 ? d.m.faces[d.fi] : null;
+      const inSel = d.ed ? mk.selPts.has(d.ed.a) && mk.selPts.has(d.ed.b) : f && f.every((i) => mk.selPts.has(i));
+      if (!inSel) { if (d.ed) selectEdge(d.ed, false); else selectFace(d.fi, false); }
+      mk.drag = null;
+      startGrab(true);
       return;
     }
     if (d && (d.kind === 'vertex' || d.kind === 'edge')) {
@@ -134,7 +159,7 @@ window.addEventListener('pointermove', (e) => {
       d.moved = true;
       if (d.kind === 'vertex') {
         moveVertex(d.m, d.i, hit.p);
-        d.snap = snapOwnOrOther(d.m, d.i, new Set([d.i, d.m.mir[d.i]]));
+        d.snap = ev.ctrlKey ? null : snapOwnOrOther(d.m, d.i, new Set([d.i, d.m.mir[d.i]]));  // Ctrl: no snapping
         snapMark(d.snap);
       } else {
         if (!d.ex) {
@@ -142,23 +167,23 @@ window.addEventListener('pointermove', (e) => {
           d.ex = startExtrude(d.m, d.ed.a, d.ed.b, d.start);
         }
         dragExtrude(d.m, d.ex, hit.p);
-        const ex = d.ex;
-        const tied = new Set([ex.a, ex.b, ex.a2, ex.b2, d.m.mir[ex.a2], d.m.mir[ex.b2], d.m.mir[ex.a], d.m.mir[ex.b]]);
-        const s1 = snapOwnOrOther(d.m, ex.a2, tied); const s2 = ex.cross ? null : snapOwnOrOther(d.m, ex.b2, tied);
-        d.snaps = [s1, s2];
-        snapMark(s2 || s1);
+        d.snaps = ev.ctrlKey ? [] : extrudeSnaps(d.m, d.ex);
+        snapMark(d.snaps[1] || d.snaps[0] || null);
       }
       mk.dirty.add(d.m.id);
       return;
     }
-    if (!d && m && ev.target === renderer.domElement && !ev.buttons) {  // hover feedback
-      const i = pickVertex(ev, m);
-      const ed = i < 0 ? pickEdge(ev, m) : null;
-      const hov = i >= 0 ? { i } : ed ? { edge: ed } : null;
-      if ((hov?.i ?? -1) !== (mk.hover?.i ?? -1)) mk.dirty.add(m.id);
+    if (!d && m && ev.target === renderer.domElement && !ev.buttons) {  // hover feedback, by select mode
+      const sm = mk.selMode;
+      const i = sm === 'v' ? pickVertex(ev, m) : -1;
+      const ed = sm !== 'f' && i < 0 ? pickEdge(ev, m) : null;
+      const fi = sm === 'f' ? pickFace(ev, m) : -1;
+      const hov = i >= 0 ? { i } : ed ? { edge: ed } : fi >= 0 ? { face: fi } : null;
+      const id = (h) => (!h ? '' : h.i != null ? `v${h.i}` : h.edge ? `e${h.edge.a},${h.edge.b}` : `f${h.face}`);
+      if (sm === 'v' ? (hov?.i ?? -1) !== (mk.hover?.i ?? -1) : id(hov) !== id(mk.hover)) mk.dirty.add(m.id);
       mk.hover = hov;
       vp.classList.toggle('on-point', i >= 0);
-      vp.classList.toggle('on-edge', !!ed);
+      vp.classList.toggle('on-edge', !!ed || fi >= 0);
     }
   });
 });
@@ -175,7 +200,9 @@ window.addEventListener('pointerup', (e) => {
   if (d.kind === 'cpoint') return;
   if (d.kind === 'none') return;
   if (d.kind === 'relax') {
-    if (!d.go && d.pt >= 0) { selectPoint(d.pt, true); return; }  // Shift+click on a point
+    if (!d.go && d.pt >= 0) { selectPoint(d.pt, true); return; }  // Shift+click on a point, edge or face
+    if (!d.go && d.ed) { selectEdge(d.ed, true); return; }
+    if (!d.go && d.fi >= 0) { selectFace(d.fi, true); return; }
     if (d.st.moved) { pushHistory(d.m, d.before); saveMask(d.m); mk.dirty.add(d.m.id); updateMaskBar(); }
     return;
   }
@@ -186,12 +213,16 @@ window.addEventListener('pointerup', (e) => {
     if (!click || !mk.creating) return;
     let hit = surfaceHit(e);
     if (!hit) { maskStatus('Direkt auf das Modell klicken.', true); return; }
-    const sn = snapTarget(e.clientX, e.clientY, null);
+    const sn = snapTarget(hit.p, null);
     if (sn) hit = { p: sn.p, n: hit.n, snap: sn };
     mk.creating.pts.push(hit);
     drawCreation();
     updateMaskBar();
     if (mk.creating.pts.length === 4) finishCreate();
+    return;
+  }
+  if (d.kind === 'part') {  // a click on an edge or face chooses it
+    if (d.ed) selectEdge(d.ed, false); else selectFace(d.fi, false);
     return;
   }
   if (d.kind === 'empty') {
@@ -201,18 +232,12 @@ window.addEventListener('pointerup', (e) => {
   const m = d.m;
   if (d.kind === 'vertex') {
     if (click) { selectPoint(d.i, false); return; }  // a click selects (J connects two selected points)
-    if (d.snap && d.snap.own) mergeOwn(m, [d.snap]);
-    else {
-      const j = pickVertex(e, m, d.i, 12);
-      if (j >= 0) mergeVertex(m, d.i, j);
-      else commitSnap(m, d.snap);
-    }
+    dropSnaps(m, [d.snap]);  // onto an own point: merged, onto another mask: shared
     pushHistory(m, d.before);
     saveMask(m);
   } else if (d.kind === 'edge') {
     if (d.ex) {
-      for (const sn of d.snaps || []) if (sn && !sn.own) commitSnap(m, sn);
-      mergeOwn(m, d.snaps || []);  // e.g. closing a ring: the new edge lands on points already there
+      dropSnaps(m, d.snaps || []);  // e.g. closing a ring: the new edge lands on points already there
       pushHistory(m, d.before);
       saveMask(m);
     }

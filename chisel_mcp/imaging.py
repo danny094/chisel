@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import backends
 from .backends import BackendError, free_ram_gb, wsl_path
+from .lora_triggers import LoraTriggers
 
 TEMPLATE_DIR = Path(__file__).parent / "model_templates" / "comfy"
 PORT = 8190  # not ComfyUI's default 8188, so a ComfyUI the person runs themself is left alone
@@ -46,6 +47,12 @@ def preset_for(name, base, title=""):
                     "cfg": 5.0, "sampler": "euler", "scheduler": "simple", "clip_skip": 1}
         return {"kind": "flux2", "label": "FLUX.2 klein (4 Schritte)", "steps": {"draft": 4, "normal": 4, "high": 6},
                 "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "clip_skip": 1}
+    if base == "flux":  # FLUX.1: [dev] ~20 steps with "guidance" 3.5 (no real CFG), [schnell] 4 steps
+        if "schnell" in name.lower():
+            return {"kind": "flux", "label": "FLUX.1 [schnell] (4 Schritte)", "steps": {"draft": 4, "normal": 4, "high": 6},
+                    "cfg": 1.0, "sampler": "euler", "scheduler": "simple", "clip_skip": 1}
+        return {"kind": "flux", "label": "FLUX.1 [dev] (Guidance 3,5)", "steps": {"draft": 12, "normal": 20, "high": 28},
+                "cfg": 3.5, "sampler": "euler", "scheduler": "simple", "clip_skip": 1}
     text = f"{name} {title or ''}"
     fast = FAST_MODEL.search(text)
     if fast and fast.group(1).lower() == "lcm":
@@ -63,8 +70,9 @@ def preset_for(name, base, title=""):
 
 SIZES = {"sdxl": [(1024, 1024), (832, 1216), (1216, 832), (896, 1152), (1152, 896)],
          "sd15": [(512, 512), (512, 768), (768, 512)], "sd2": [(768, 768), (576, 896), (896, 576)],
-         "flux2": [(1024, 1024), (832, 1216), (1216, 832), (768, 768), (1536, 1024)]}
-SUPPORTED_BASES = ("sdxl", "sd15", "sd2", "flux2")
+         "flux2": [(1024, 1024), (832, 1216), (1216, 832), (768, 768), (1536, 1024)],
+         "flux": [(1024, 1024), (832, 1216), (1216, 832), (768, 768), (1344, 768)]}
+SUPPORTED_BASES = ("sdxl", "sd15", "sd2", "flux2", "flux")
 BASE_NAMES = {"sdxl": "SDXL", "sd15": "SD 1.5", "sd2": "SD 2", "flux": "Flux.1", "flux2": "FLUX.2 klein",
               "other": "unbekannt", "unknown": "unbekannt"}
 # appended for a view sheet; worded for any subject (figure, prop, animal, vehicle), not only characters
@@ -73,6 +81,10 @@ SHEET_PROMPT = ("turnaround reference sheet of the same subject, three views sid
                 "plain light grey background, no text, no labels")
 FLUX2_TEXT_ENCODER = re.compile(r"qwen[_-]?3[_-]?4b", re.I)
 FLUX2_VAE = re.compile(r"flux[-_.]?2.*vae|vae.*flux[-_.]?2", re.I)
+# FLUX.1 needs two text encoders (T5-XXL and CLIP-L) and its own VAE (ae.safetensors, also shipped as flux_vae)
+FLUX1_T5 = re.compile(r"(?<!um)t5[-_]?xxl", re.I)
+FLUX1_CLIP_L = re.compile(r"(^|[/_-])clip[-_]?l(\.|_|$)", re.I)
+FLUX1_VAE = re.compile(r"(^|/)(ae|flux[-_.]?1?[-_.]?vae|flux[-_]?ae)\.safetensors$", re.I)
 
 
 def _wsl(cmd, timeout=60):
@@ -203,6 +215,7 @@ def wsl_network():
 class ImageStudio:
     def __init__(self, app):
         self.app = app
+        self.triggers = LoraTriggers(self)
         self._lock = threading.RLock()
         self._proc = None
         self._port = PORT
@@ -391,18 +404,23 @@ class ImageStudio:
                 entry["title"] = m["title"]
             entry["preset"] = preset_for(m["name"], base, m.get("title"))
             if not entry["usable"]:
-                entry["reason"] = f"Chisel does not support {entry['base_name']} models yet (only SDXL, SD 1.5, SD 2)"
+                entry["reason"] = f"Chisel does not support {entry['base_name']} checkpoints yet (SDXL, SD 1.5, SD 2; FLUX as separate files)"
             models.append(entry)
         # diffusion models without encoder/VAE inside: FLUX.2 klein needs Qwen3-4B and the FLUX.2 VAE next to it
         encoders = [t["name"] for t in cat.get("text_encoders", []) if FLUX2_TEXT_ENCODER.search(t["name"])]
         encoders.sort(key=lambda n: ("fp4" in n.lower(), n))  # Turing and older cannot compute fp4
         vaes = [v["name"] for v in cat.get("vaes", []) if FLUX2_VAE.search(v["name"])]
+        t5s = sorted((t["name"] for t in cat.get("text_encoders", []) if FLUX1_T5.search(t["name"])),
+                     key=lambda n: ("fp16" in n.lower() or "fp32" in n.lower(), n))  # fp8 first: half the RAM
+        clip_ls = [t["name"] for t in cat.get("text_encoders", []) if FLUX1_CLIP_L.search(t["name"])]
+        vaes1 = [v["name"] for v in cat.get("vaes", []) if FLUX1_VAE.search(v["name"]) and not FLUX2_VAE.search(v["name"])]
         for m in cat.get("unets", []):
             if m.get("base") not in ("flux2", "flux"):
                 continue  # video/audio models in the same folder are not image models
             base = m["base"]
             entry = {"name": m["name"], "base": base, "base_name": BASE_NAMES.get(base, base),
-                     "size_mb": m.get("size_mb"), "loader": "unet", "license": "siehe Modellkarte",
+                     "size_mb": m.get("size_mb"), "loader": "unet", "format": m.get("format", "safetensors"),
+                     "license": "siehe Modellkarte",
                      "usable": base == "flux2" and bool(encoders) and bool(vaes),
                      "preset": preset_for(m["name"], base)}
             if base == "flux2" and "9b" in m["name"].lower():
@@ -416,12 +434,27 @@ class ImageStudio:
                     entry["reason"] = "Text encoder qwen_3_4b.safetensors missing (ComfyUI folder text_encoders)"
                 elif not vaes:
                     entry["reason"] = "flux2-vae.safetensors missing (ComfyUI folder vae)"
-            else:
-                entry["reason"] = "Chisel does not support Flux.1 models yet (FLUX.2 klein it does)"
+            else:  # FLUX.1 [dev] / [schnell]: T5-XXL + CLIP-L + ae VAE; a .gguf needs the ComfyUI-GGUF node
+                schnell = "schnell" in m["name"].lower()
+                entry.update(base_name="FLUX.1 [schnell]" if schnell else "FLUX.1 [dev]",
+                             license="Apache-2.0" if schnell else "FLUX.1 [dev] Non-Commercial License",
+                             text_encoder=t5s[0] if t5s else None, clip_l=clip_ls[0] if clip_ls else None,
+                             vae=vaes1[0] if vaes1 else None)
+                missing = [] if t5s else ["T5-XXL text encoder (e.g. t5xxl_fp8_e4m3fn.safetensors, folder text_encoders)"]
+                if not clip_ls:
+                    missing.append("clip_l.safetensors (folder text_encoders)")
+                if not vaes1:
+                    missing.append("FLUX.1 VAE ae.safetensors (folder vae)")
+                if entry["format"] == "gguf" and not cat.get("gguf_node"):
+                    missing.append("the ComfyUI-GGUF custom node for .gguf files")
+                entry["usable"] = not missing
+                if missing:
+                    entry["reason"] = "Missing for FLUX.1: " + "; ".join(missing)
             models.append(entry)
         loras = [{k: v for k, v in dict(l, base_name=BASE_NAMES.get(l.get("base"), l.get("base"))).items()
                   if k != "path"} | {"folder": re.split(r"[\\/](?=[^\\/]*$)", l.get("path", ""))[0]}
                  for l in cat.get("loras", [])]
+        self.triggers.annotate(loras)
         embeddings = []
         for e in cat.get("embeddings", []):
             stem = re.sub(r"\.(safetensors|pt|bin)$", "", e["name"], flags=re.I)
@@ -685,7 +718,7 @@ class ImageStudio:
             raise ValueError("prompt missing")
         usable = [m for m in cat["models"] if m["usable"]]
         if not usable:
-            raise ValueError("No usable image model (SDXL / SD 1.5 / SD 2) found.")
+            raise ValueError("No usable image model (SDXL / SD 1.5 / SD 2 / FLUX) found.")
         name = a.get("model") or self.settings().get("model") or usable[0]["name"]
         model = next((m for m in cat["models"] if m["name"] == name), None)
         if model is None:
@@ -725,8 +758,8 @@ class ImageStudio:
         if scheduler not in SCHEDULERS:
             raise ValueError(f"scheduler: {list(SCHEDULERS)}")
         clip_skip = int(a.get("clip_skip") or preset["clip_skip"])
-        if model["base"] == "flux2":
-            clip_skip = 1  # an LLM text encoder: no CLIP layers to skip
+        if model["base"] in ("flux2", "flux"):
+            clip_skip = 1  # FLUX: no CLIP layers to skip
         if not 1 <= clip_skip <= 4:
             raise ValueError("clip_skip: 1..4 (1 = aus)")
         embeddings, front, neg_front = [], [], []
@@ -755,7 +788,7 @@ class ImageStudio:
                 "cfg": round(cfg_scale, 2), "sampler": sampler, "scheduler": scheduler, "clip_skip": clip_skip,
                 "preset": preset["kind"],
                 "_loader": model.get("loader", "checkpoint"), "_text_encoder": model.get("text_encoder"),
-                "_vae": model.get("vae"),
+                "_vae": model.get("vae"), "_clip_l": model.get("clip_l"), "_format": model.get("format"),
                 "sheet": sheet,
                 "_prompt_text": ", ".join(front + [prompt[:2000]] + ([SHEET_PROMPT] if sheet else [])),
                 "_negative_text": ", ".join(neg_front + ([negative] if negative else []))}
@@ -796,8 +829,46 @@ class ImageStudio:
         return wf
 
     @staticmethod
+    def _workflow_flux1(p, prefix):
+        """FLUX.1 (ComfyUI's own template): model (.safetensors or .gguf through ComfyUI-GGUF), T5-XXL + CLIP-L
+        through the DualCLIPLoader, its VAE. [dev] is guidance-distilled: the cfg value goes to FluxGuidance and the
+        sampler runs with cfg 1, so the negative prompt has no effect."""
+        if p.get("_format") == "gguf":
+            loader = {"class_type": "UnetLoaderGGUF", "inputs": {"unet_name": p["model"]}}
+        else:
+            loader = {"class_type": "UNETLoader", "inputs": {"unet_name": p["model"], "weight_dtype": "default"}}
+        wf = {
+            "unet": loader,
+            "te": {"class_type": "DualCLIPLoader", "inputs": {"clip_name1": p["_text_encoder"],
+                                                              "clip_name2": p["_clip_l"], "type": "flux"}},
+            "vae": {"class_type": "VAELoader", "inputs": {"vae_name": p["_vae"]}},
+        }
+        model, clip = ["unet", 0], ["te", 0]
+        for i, lora in enumerate(p["loras"]):
+            wf[f"lora{i}"] = {"class_type": "LoraLoader", "inputs": {
+                "model": model, "clip": clip, "lora_name": lora["name"],
+                "strength_model": lora["strength"], "strength_clip": lora["strength"]}}
+            model, clip = [f"lora{i}", 0], [f"lora{i}", 1]
+        wf.update({
+            "pos": {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": p.get("_prompt_text", p["prompt"])}},
+            "guide": {"class_type": "FluxGuidance", "inputs": {"conditioning": ["pos", 0], "guidance": p["cfg"]}},
+            "neg": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["pos", 0]}},
+            "latent": {"class_type": "EmptySD3LatentImage",
+                       "inputs": {"width": p["width"], "height": p["height"], "batch_size": 1}},
+            "sample": {"class_type": "KSampler", "inputs": {
+                "model": model, "positive": ["guide", 0], "negative": ["neg", 0], "latent_image": ["latent", 0],
+                "seed": p["seed"], "steps": p["steps"], "cfg": 1.0, "sampler_name": p.get("sampler", "euler"),
+                "scheduler": p.get("scheduler", "simple"), "denoise": 1.0}},
+            "decode": {"class_type": "VAEDecode", "inputs": {"samples": ["sample", 0], "vae": ["vae", 0]}},
+            "save": {"class_type": "SaveImage", "inputs": {"images": ["decode", 0], "filename_prefix": prefix}},
+        })
+        return wf
+
+    @staticmethod
     def _workflow(p, prefix):
         if p.get("_loader") == "unet":
+            if p.get("base") == "flux":
+                return ImageStudio._workflow_flux1(p, prefix)
             return ImageStudio._workflow_flux2(p, prefix)
         wf = {"ckpt": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": p["model"]}}}
         model, clip = ["ckpt", 0], ["ckpt", 1]

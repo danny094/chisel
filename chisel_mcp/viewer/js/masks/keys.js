@@ -3,7 +3,7 @@
 // ---- the keyboard, laid out like Blender so nobody has to search. The full list is in the README ("Tastenkürzel").
 import { AXES, snapView } from '../gizmo.js';
 import { frame, mk } from '../scene.js';
-import { cancelCreate, maskStatus, selectMask, updateMaskBar } from './bar.js';
+import { cancelCreate, maskStatus, selectMask, setSelMode, updateMaskBar } from './bar.js';
 import { fillHoleAt } from './fill.js';
 import { finishKnife, knifePreview, ringCutAt } from './knife.js';
 import { maskActive } from './input.js';
@@ -13,7 +13,7 @@ import { applyMaskVisibility, drawCreation } from './snap.js';
 import { maskById } from './state.js';
 import { clearSel, connectSelected, deleteSelected, frameSelection, mergeSelected, modalKey, selectAll, selectLinked,
   startBox, startCircle, startExtrudeSel, startGrab, startScale } from './select.js';
-import { setTool, TOOLS } from './tools.js';
+import { setTool } from './tools.js';
 
 const axis = (key) => AXES.find((a) => a.key === key).dir;
 const VIEWS = { Numpad1: ['-y', 'y'], Numpad3: ['x', '-x'], Numpad7: ['z', '-z'] };  // [plain, with Ctrl]
@@ -24,7 +24,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   if (e.target.closest?.('.side') && ['Delete', 'Enter', ' ', 'F2', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;  // the layer list has its own keys
   const ctrl = e.ctrlKey || e.metaKey;
-  // views work everywhere (numpad like Blender; the top row digits pick tools)
+  // views work everywhere (numpad like Blender; the top row digits 1 2 3 pick point / edge / face)
   if (VIEWS[e.code]) { e.preventDefault(); snapView(axis(VIEWS[e.code][ctrl ? 1 : 0])); return; }
   if (e.key === 'Home') { e.preventDefault(); frame(true); return; }
   if (!maskActive()) return;
@@ -45,7 +45,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && mk.knife) { e.preventDefault(); finishKnife(); return; }
   if (e.key === 'Escape') {
     if (mk.knife) { mk.knife = null; knifePreview(); updateMaskBar(); maskStatus('Schnitt abgebrochen.'); }
-    else if (mk.tool !== 'edit') setTool('edit');
+    else if (mk.tool !== 'edit' || mk.moveTool) setTool('edit');
     else if (mk.pick != null) { mk.pick = null; mk.dirty.add(mk.sel); updateMaskBar(); }
     else selectMask(null);
     return;
@@ -61,7 +61,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (ctrl || e.altKey) return;
-  if (/^Digit[1-5]$/.test(e.code)) { setTool(TOOLS[Number(e.code.slice(5)) - 1]); return; }
+  if (/^Digit[1-3]$/.test(e.code)) { setSelMode('vef'[Number(e.code.slice(5)) - 1]); return; }  // like Blender: point / edge / face
   if (e.key === 'Delete' || k === 'x') { e.preventDefault(); deleteSelected(pickVertex(mk.mouse, m)); return; }
   const act = {
     g: startGrab, s: startScale, e: startExtrudeSel, m: mergeSelected, j: connectSelected,

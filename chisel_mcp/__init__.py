@@ -8,7 +8,7 @@ from pathlib import Path
 import bpy
 from bpy.app.translations import pgettext_iface as iface_
 
-from . import dispatch
+from . import dispatch, session
 from .project import default_root
 
 _app = None
@@ -45,30 +45,15 @@ def start(context=None):
     if not bpy.app.timers.is_registered(_pump):
         bpy.app.timers.register(_pump, persistent=True)
     if not bpy.app.background:
-        bpy.app.timers.register(_resume_scene, first_interval=1.0)
+        session.register()  # autosave into the project's working.blend
+        bpy.app.timers.register(session.resume, first_interval=1.0)  # Chisel always shows its project
     print(f"Chisel MCP: {app.url}/mcp  viewer: {app.viewer_url()}")
     return app
 
 
-def _resume_scene():
-    """After a Blender restart, show the open project's last state instead of the startup cube.
-    Only when Blender sits on an untouched, unsaved startup scene: a file the user opened stays."""
-    if _app is None or bpy.data.filepath or bpy.data.is_dirty:
-        return None
-    try:
-        from . import blender_ops
-
-        if blender_ops.scene_file(_app.project) is not None:
-            blender_ops.open_project_scene(_app.project)
-            _app.events.publish("project", {"name": _app.project.name})
-            print(f"Chisel: Projekt '{_app.project.name}' geladen")
-    except Exception as error:  # never break Blender's start
-        print("Chisel: Projekt konnte nicht geladen werden:", error)
-    return None
-
-
 def stop():
     global _app
+    session.unregister()
     if _app is not None:
         _app.stop()
         _app = None
@@ -166,7 +151,10 @@ class CHISEL_OT_lock(bpy.types.Operator):
         if project.user_lock:
             project.set_user_lock(False)
             from . import blender_ops
-            blender_ops.checkpoint(project, "Edited by you", author="user")
+            try:
+                blender_ops.checkpoint(project, "Edited by you", author="user")
+            except blender_ops.ToolError as error:
+                self.report({"ERROR"}, str(error))
         else:
             project.set_user_lock(True)
         return {"FINISHED"}
@@ -179,8 +167,47 @@ class CHISEL_OT_checkpoint(bpy.types.Operator):
     def execute(self, context):
         if _app:
             from . import blender_ops
-            blender_ops.checkpoint(_app.project, "Saved by hand", author="user")
+            try:
+                blender_ops.checkpoint(_app.project, "Saved by hand", author="user")
+            except blender_ops.ToolError as error:
+                self.report({"ERROR"}, str(error))
+                return {"CANCELLED"}
         return {"FINISHED"}
+
+
+class CHISEL_OT_adopt_scene(bpy.types.Operator):
+    bl_idname = "chisel.adopt_scene"
+    bl_label = "Use this scene"
+    bl_description = "Saves the scene in Blender now as the project's next step (the older steps stay)"
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(self, event)
+
+    def execute(self, context):
+        if not _app:
+            return {"CANCELLED"}
+        from . import blender_ops
+        blender_ops.checkpoint(_app.project, "Scene taken over by you", author="user", claim=True)
+        return {"FINISHED"}
+
+
+def _draw_mismatch(layout):
+    """Blender does not hold the project's scene (startup scene after a restart, another file): say so
+    above everything else, as no step can be saved until the person decides."""
+    from . import blender_ops
+    try:
+        reason = blender_ops.scene_mismatch(_app.project)
+    except Exception:
+        return
+    if not reason:
+        return
+    box = layout.box()
+    box.alert = True
+    box.label(text="Not the project's scene", icon="ERROR")
+    box.label(text=iface_("Blender does not show '{}'.").format(_app.project.name), translate=False)
+    box.label(text="Steps are not saved until you choose:")
+    box.operator("chisel.load_project", icon="FILE_REFRESH")
+    box.operator("chisel.adopt_scene", icon="IMPORT")
 
 
 class CHISEL_PT_panel(bpy.types.Panel):
@@ -197,6 +224,7 @@ class CHISEL_PT_panel(bpy.types.Panel):
             return
         layout.label(text=iface_("Running on port {}").format(_app.port), icon="RADIOBUT_ON", translate=False)
         layout.label(text=iface_("Project: {}").format(_app.project.name), icon="FILE_FOLDER", translate=False)
+        _draw_mismatch(layout)
         layout.label(text=iface_("{} versions").format(len(_app.project.versions())), translate=False)
         layout.operator("chisel.open_viewer", icon="WORLD")
         locked = _app.project.user_lock is not None
@@ -230,11 +258,25 @@ _DE = {
     "Port {} is in use. Is another Chisel server running (e.g. run_headless.py)? Stop it or choose another port.":
         "Port {} ist belegt. Läuft schon ein anderer Chisel-Server (z. B. run_headless.py)? Beenden oder anderen Port wählen.",
     "Start failed: {}": "Start fehlgeschlagen: {}",
+    "Load project": "Projekt laden", "Use this scene": "Diese Szene übernehmen",
+    "Closes the scene in Blender and opens the project's last state":
+        "Schließt die Szene in Blender und öffnet den letzten Stand des Projekts",
+    "Current scene": "Aktuelle Szene", "Save it first": "Erst speichern", "Don't save": "Nicht speichern",
+    "Keeps the current scene as a .blend file": "Behält die aktuelle Szene als .blend-Datei",
+    "Its unsaved changes are lost": "Ihre ungespeicherten Änderungen gehen verloren",
+    "Chisel opens the project '{}'.": "Chisel öffnet das Projekt '{}'.",
+    "The scene in Blender has unsaved changes. Save it?": "Die Szene in Blender hat ungespeicherte Änderungen. Speichern?",
+    "Saved: {}": "Gespeichert: {}",
+    "Saves the scene in Blender now as the project's next step (the older steps stay)":
+        "Speichert die jetzige Szene als nächsten Schritt des Projekts (die älteren Schritte bleiben)",
+    "Not the project's scene": "Nicht die Szene des Projekts",
+    "Blender does not show '{}'.": "Blender zeigt nicht '{}'.",
+    "Steps are not saved until you choose:": "Bis du wählst, wird kein Schritt gespeichert:",
 }
 TRANSLATIONS = {"de_DE": {(ctx, k): v for k, v in _DE.items() for ctx in ("*", "Operator")}}
 
 CLASSES = (ChiselPreferences, CHISEL_OT_start, CHISEL_OT_stop, CHISEL_OT_viewer, CHISEL_OT_lock,
-           CHISEL_OT_checkpoint, CHISEL_PT_panel)
+           CHISEL_OT_checkpoint, *session.CLASSES, CHISEL_OT_adopt_scene, CHISEL_PT_panel)
 
 
 def _autostart():

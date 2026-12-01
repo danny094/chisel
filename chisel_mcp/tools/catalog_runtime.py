@@ -74,7 +74,8 @@ def tools(app, project, summary):
                                         "maxItems": 5, "description": "more views as project references"},
                 "name": {"type": "string", "default": "Generated"},
                 "height": {"type": "number", "exclusiveMinimum": 0},
-                "location": VEC3,
+                "location": dict(VEC3, description="ground point; without it the model is placed to the right (+X) "
+                                 "of what is already in the scene, never on top of it"),
                 "seed": {"type": "integer", "default": 0},
                 "colors": {"type": "boolean", "default": True,
                            "description": "false = shape only (texture later with texture_project)"},
@@ -89,7 +90,7 @@ def tools(app, project, summary):
             "image_models", "List image models",
             "Stable Diffusion models, LoRAs and embeddings for image_generate (through the person's local ComfyUI), "
             "each with its base (sdxl / sd15 / sd2: LoRAs and embeddings only work with a model of the same base), "
-            "license, LoRA trigger tags, each model's sampler preset (steps per quality, cfg, sampler: Lightning/"
+            "license, each LoRA's trigger_words (put them into the prompt when you use the LoRA; trigger_source says where they come from: own = typed by the person, civitai = the creator's official words, file, guess = read from the training captions, may be wrong) and common training tags, each model's sampler preset (steps per quality, cfg, sampler: Lightning/"
             "Turbo models need few steps and low cfg), the sizes per base, plus the person's last settings in the viewer's Image tab and the latest "
             "pictures of this project. `runtime` says where ComfyUI runs (wsl or windows), `address` where Chisel "
             "reaches it and why. If bound is false, ask the person to click 'Connect ComfyUI' there; without "

@@ -13,6 +13,7 @@ from .base import ToolError, get_object, mesh_arrays, mesh_objects, r3, scene, t
 def scene_inspect(project=None):
     from .. import mask_objects
     objects = []
+    hidden = set(project.hidden_objects()) if project is not None else set()
     for o in scene().objects:
         item = {
             "name": o.name,
@@ -28,6 +29,8 @@ def scene_inspect(project=None):
             item["group"] = groups[0]
         if o.parent:
             item["parent"] = o.parent.name
+        if o.name in hidden:
+            item["hidden_in_viewer"] = True
         if project is not None and mask_objects.is_mask(o):
             item.update(mask_objects.object_info(o, project) or {})
             item["group"] = (item.get("user_mask") or {}).get("folder") or item.get("group")
@@ -41,13 +44,20 @@ def scene_inspect(project=None):
             )
         objects.append(item)
     lo, hi = world_bbox(mesh_objects())
-    return {
+    result = {
         "objects": objects,
         "scene_bounds": {"min": r3(lo), "max": r3(hi), "size": r3(hi - lo)},
         "units": "meters, Z up, front view looks along +Y (front side is -Y)",
         "animations": [a.name for a in bpy.data.actions],
         "frame_range": [scene().frame_start, scene().frame_end],
     }
+    shown_hidden = sorted(hidden & {o["name"] for o in objects})
+    if shown_hidden:
+        result["hidden_in_viewer"] = {
+            "objects": shown_hidden,
+            "note": "The person hid these in the viewer to look at the rest. They still exist in Blender and in "
+                    "exports. Only the person can show them again; do not delete them unless asked."}
+    return result
 
 
 def _components(n, edges, used):

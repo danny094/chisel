@@ -89,6 +89,28 @@
     'Bitte einen Ordner oder eine .safetensors-Datei angeben.': 'Please give a folder or a .safetensors file.',
     'Keine LoRAs gefunden. Mit „+ LoRA hinzufügen“ einen Ordner angeben.': 'No LoRAs found. Use “+ Add LoRA” to add a folder.',
     'Embeddings': 'Embeddings', 'In den Prompt einfügen': 'Insert into the prompt',
+    'Anzeige': 'Display', 'Vor der Form': 'In front of the form', 'Abstand': 'Distance',
+    'Zieht das Netz zur Kamera hin, wie der Offset von Blenders Retopologie-Overlay: Größe und Umriss bleiben gleich, Beulen der Form verdecken es nicht mehr. 0 = anliegend.':
+      'Pulls the net toward the camera, like the offset of Blender’s Retopology overlay: size and outline stay the same, bumps of the form no longer cover it. 0 = lying on it.',
+    'Hebt das Netz zusätzlich entlang der Form an, wie eine Hülle (an dünnen Teilen steht es dann sichtbar ab). Nur Anzeige: die Punkte und das Netz für Blender ändern sich nicht.':
+      'Also lifts the net along the form, like a shell (on thin parts it then stands off visibly). Display only: the points and the net for Blender do not change.',
+    'Trigger abgleichen': 'Compare triggers', 'Gleiche ab …': 'Comparing …', 'Trigger:': 'Trigger:', 'Häufige Tags:': 'Common tags:',
+    'Sucht die offiziellen Triggerwörter deiner LoRAs auf Civitai. Dafür geht nur die Prüfsumme jeder Datei raus, nicht die Datei selbst; kein Konto nötig.':
+      'Looks up the official trigger words of your LoRAs on Civitai. Only each file’s checksum is sent, never the file itself; no account needed.',
+    'Triggerwort beim Einschalten in den Prompt': 'Put the trigger word into the prompt when switched on',
+    'Beim Einschalten einer LoRA ihr Triggerwort vorn in den Prompt setzen; beim Ausschalten wieder herausnehmen, wenn es noch unverändert dasteht.':
+      'When a LoRA is switched on, put its trigger word in front of the prompt; take it out again when switched off, if it is still unchanged.',
+    'unbekannt (nicht auf Civitai)': 'unknown (not on Civitai)', 'Vorn in den Prompt einfügen': 'Insert in front of the prompt',
+    'eigene': 'own', 'Civitai': 'Civitai', 'aus der Datei': 'from the file', 'vermutet': 'guessed',
+    'Von dir eingetragen': 'Typed by you', 'Offizielle Triggerwörter des Erstellers auf Civitai': 'The creator’s official trigger words on Civitai',
+    'Vom Trainer in die Datei geschrieben': 'Written into the file by its trainer',
+    'Aus den Trainings-Beschreibungen in der Datei geraten: kann falsch sein. Mit „Trigger abgleichen“ prüfen oder selbst eintragen.':
+      'Guessed from the training captions in the file: may be wrong. Check with “Compare triggers” or type your own.',
+    'Auf Civitai öffnen': 'Open on Civitai', 'Triggerwörter selbst eintragen': 'Type your own trigger words',
+    'Wort, zweites Wort': 'word, second word', 'Automatisch': 'Automatic',
+    'Eigene Wörter löschen und wieder Civitai, die Datei oder die Vermutung nehmen': 'Delete your own words and use Civitai, the file or the guess again',
+    'Prüfsummen der LoRAs werden berechnet und bei Civitai nachgeschlagen (nur die Prüfsumme geht raus) …':
+      'Computing the LoRAs’ checksums and looking them up on Civitai (only the checksum is sent) …',
     'Sampler': 'Sampler', 'Schritte': 'Steps', 'CFG': 'CFG', 'Clip Skip': 'Clip skip', 'Scheduler': 'Scheduler',
     'Gilt für dieses Modell in diesem Projekt.': 'Applies to this model in this project.', 'Vorgabe': 'Default',
     'Erzeugen': 'Generate', 'Noch kein Bild in diesem Projekt.': 'No picture in this project yet.',
@@ -98,6 +120,7 @@
     'Das Bild als Ansichtsblatt zerlegen und alle Ansichten an den Generator geben. Nur nutzen, wenn die Ansichten zusammenpassen (gleiche Teile, gleiche Anzahl): widersprechen sie sich, wird das Modell zerrissen. Dann ohne Haken nur mit der Frontansicht rechnen.':
       'Split the picture as a view sheet and give all views to the generator. Only when the views agree (same parts, same counts): if they contradict each other, the model tears. Then leave it unticked to use the front view only.',
     'Erzeugte Bilder': 'Pictures made', 'noch keine Vorlage': 'no template yet', '„Nicht im Bild“ wirkt erst ab CFG über 1': '“Not in the picture” only works with CFG above 1',
+    'CFG ist hier die FLUX-Guidance (3,5 üblich), „Nicht im Bild“ wirkt nicht': 'CFG is the FLUX guidance here (3.5 is usual), “Not in the picture” has no effect',
     'Kein nutzbares Bildmodell gefunden (SDXL, SD 1.5 oder SD 2 als .safetensors in ComfyUIs Ordner checkpoints).':
       'No usable image model found (SDXL, SD 1.5 or SD 2 as .safetensors in ComfyUI’s checkpoints folder).',
     'Fehlgeschlagen': 'Failed', 'Abgebrochen.': 'Cancelled.', 'Startet …': 'Starting …',
@@ -121,8 +144,9 @@
     'Origin ausblenden': 'Hide origin', 'Origin einblenden': 'Show origin', 'Origin löschen': 'Delete origin',
     'Rechtsklick auf das Modell →': 'Right-click the model →', 'legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt.': 'adds a folder. The view then turns around that point.',
     'Noch keine Ordner – Rechtsklick aufs Modell → Origin setzen.': 'No folders yet: right-click the model → Set origin.',
-    'am Ordner legt eine Maske an (4 Punkte klicken), ein Klick auf die Maske bearbeitet sie. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick benennt um.':
-      'on a folder adds a mask (click 4 points); clicking a mask edits it. The arrow folds, the eye hides, double-click renames.',
+    'am Ordner legt eine Maske an (4 Punkte klicken). Ein Klick wählt eine Maske (Umschalt/Strg+Klick mehrere), Tab bearbeitet sie, Tab wieder zurück. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick auf den Namen benennt um.':
+      'on a folder adds a mask (click 4 points). A click chooses a mask (Shift/Ctrl+click several), Tab edits it, Tab again goes back. The arrow folds, the eye hides, double-click on the name renames.',
+    'Klick wählt, Umschalt/Strg+Klick dazu, Tab oder Doppelklick neben den Namen bearbeitet': 'Click chooses, Shift/Ctrl+click adds, Tab or a double-click beside the name edits',
     'leer – + legt eine Maske an': 'empty: + adds a mask', 'Hauptnetz': 'Main mesh', 'Hauptnetz ein- oder ausblenden': 'Show or hide the main mesh',
     'Hauptnetz-Deckkraft': 'Main mesh opacity', 'Hauptnetz-Farbe': 'Main mesh color', 'Farbe des Hauptnetzes beim Bearbeiten': 'Main mesh color while editing',
     'Grau': 'Grey', 'Dunkel': 'Dark', 'Ton': 'Clay', 'Licht': 'Light',
@@ -137,6 +161,13 @@
     'Netz aufräumen': 'Clean up mesh', 'Netz erzeugen': 'Make mesh', 'Netz wird in Blender erzeugt …': 'Making the mesh in Blender …',
     'Für Blender': 'For Blender', 'Kante': 'Edge', 'Kante ab': 'Edge from', 'Punkte pro Ring': 'Points per ring', 'Punkte pro Ring (gerade Zahl)': 'Points per ring (even number)',
     'Rastet an andere Masken und eigene Punkte': 'Snaps to other masks and own points',
+    'Aktuellen Stand zeigen': 'Show current state',
+    'In Blender liegt gerade kein Modell. Masken brauchen das Modell, auf dem sie liegen.': 'There is no model in Blender right now. Masks need the model they lie on.',
+    'Objektmodus': 'Object Mode', 'Maske wählen': 'choose mask', 'Umschalt/Strg+Klick': 'Shift/Ctrl+click', 'dazu / ab': 'add / remove',
+    'alle': 'all', 'Tab / Doppelklick': 'Tab / double-click', 'bearbeiten': 'edit', 'Doppelklick': 'Double-click',
+    'Gewählte Masken': 'Chosen masks', 'Bearbeiten': 'Edit', 'Erst eine Maske anklicken, dann Tab.': 'Click a mask first, then Tab.',
+    'Klick wählt, Umschalt/Strg+Klick dazu, Doppelklick oder Tab bearbeitet': 'Click chooses, Shift/Ctrl+click adds, double-click or Tab edits',
+    'Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.': 'All chosen masks become ONE mesh: snapped points are welded, the borders stay.',
     'Halbe Schnitte zu Ende führen, Dreiecke zu Vierecken, winzige Kanten verschmelzen, leicht glätten – ein Rückgängig-Schritt':
       'Finish half cuts, triangles to quads, merge tiny edges, smooth lightly: one undo step',
     'Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst': 'Rebuilds the far side as a mirror image of the side you are looking at',
@@ -156,7 +187,7 @@
     'Umschalt+Klick': 'Shift+click', 'Umschalt+Ziehen': 'Shift+drag', 'Umschalt+Malen': 'Shift+paint', 'Alt+Klick': 'Alt+click',
     'Strg+Klick': 'Ctrl+click', 'Strg+R': 'Ctrl+R', 'Strg+Umschalt+Z': 'Ctrl+Shift+Z', 'Klick / Enter': 'Click / Enter',
     'Rechtsklick / Esc': 'Right-click / Esc', 'gesetzten Punkt verschieben': 'move the placed point', 'abbrechen': 'cancel',
-    'fertig': 'done', 'weiterer Punkt': 'next point', 'Linie zeichnen': 'draw a line', 'schneiden': 'cut', 'skalieren': 'scale',
+    'fertig': 'done', 'weiterer Punkt': 'next point', 'Linie zeichnen': 'draw a line', 'gerades Stück': 'straight piece', 'gerade Linie': 'straight line', 'schneiden': 'cut', 'skalieren': 'scale',
     'Randkante herausziehen': 'drag out border edge', 'bis zur Maus': 'up to the mouse', 'verbinden': 'connect',
     'verschieben (G G gleiten)': 'move (G G slides)', 'dazu': 'add', 'Punkt / Randkante': 'point / border edge',
     'Kantenschleife': 'edge loop', 'Ring-Schnitt': 'ring cut', 'wiederherstellen': 'redo',
@@ -208,8 +239,54 @@
     'von Hand gesetzt (comfy_host in imaging.json)': 'set by hand (comfy_host in imaging.json)',
     'localhostForwarding=false in .wslconfig: Chisel nutzt die Adresse der WSL-VM (nur dieser PC)':
       'localhostForwarding=false in .wslconfig: Chisel uses the address of the WSL VM (this PC only)',
+    // object list
+    'Du': 'You', 'Meilensteine': 'Milestones', 'Alle Schritte': 'All steps', 'Anzeigen': 'Show', 'Verbergen': 'Hide',
+    'Ansicht der Versionen': 'Version view', 'Aktueller Stand in Blender': 'Current state in Blender',
+    'Nur im Viewer ausblenden': 'Hide in the viewer only', 'Wieder einblenden': 'Show again',
+    'Aus dem aktuellen Stand löschen (neuer Schritt)': 'Delete from the current state (new step)',
+    'gelöscht': 'deleted', 'angelegt': 'added',
+    'Objekte': 'Objects', 'Keine Objekte in dieser Version.': 'No objects in this version.',
+    'Klick: Ansicht auf dieses Objekt': 'Click: focus the view on this object',
+    'Löschen geht nur im aktuellen Schritt (●) und nicht im Full-Modus.':
+      'Deleting works only in the current step (●) and not in Full mode.',
+    'Szene': 'Scene', 'Verlauf': 'History', 'In Blender laden': 'Load in Blender',
+    'Hilfslinie': 'Guide line', 'Hilfslinien': 'Guide lines', 'Neue Hilfslinie': 'New guide line',
+    'Hilfslinie (L)': 'Guide line (L)', 'Hilfslinien-Optionen': 'Guide line options', 'Verlauf der Linie': 'Line course',
+    'Auf Fläche': 'On surface', 'Frei im Raum': 'Free in space', 'Spiegeln X': 'Mirror X', 'global': 'global',
+    'Liegt wie ein Lineal auf den höchsten Stellen der Form und überbrückt Dellen': 'Rests like a ruler on the highest spots of the form and bridges dents',
+    'Gerade durch den Raum, wenn die Oberfläche dort falsch ist': 'Straight through space where the surface is wrong',
+    'L / Esc': 'L / Esc', 'Punkt': 'point', 'Kurve': 'curve', 'Umschalt': 'Shift', 'Klick auf Start': 'Click on start',
+    'schließen': 'close', 'Enter': 'Enter', 'neue Linie': 'new line', 'Punkt ziehen': 'Drag point', 'verschieben': 'move',
+    'Rechtsklick': 'Right click', 'Punkt löschen': 'delete point', 'Entf': 'Del', 'Linie löschen': 'delete line',
+    'Werkzeug aus': 'tool off', 'L oder + zeichnet eine Linie auf das Modell': 'L or + draws a line on the model',
+    'Entsperren': 'Unlock', 'Sperren (nicht verschiebbar)': 'Lock (cannot be moved)',
+    'Alle Hilfslinien einblenden': 'Show all guide lines', 'Alle Hilfslinien ausblenden': 'Hide all guide lines',
+    'Hilfslinien aufklappen': 'Expand guide lines', 'Hilfslinien zuklappen': 'Collapse guide lines',
+    'Neue Hilfslinie zeichnen (L)': 'Draw a new guide line (L)',
+    'Weniger Punkte geht nicht. Entf löscht die ganze Linie.': 'Cannot go below this. Del deletes the whole line.',
+    'Eine Linie braucht mindestens zwei Punkte.': 'A line needs at least two points.',
+    'Klick auf Punkt': 'Click on point', 'wählen': 'choose', 'verschieben, dann X Y Z': 'move, then X Y Z',
+    'Strg+Klick auf Punkt': 'Ctrl+click on point', 'Linie dort beginnen': 'start a line there',
+    'Kein Treffer auf dem Modell: dort setzt der Klick keinen Punkt.': 'Missed the model: no point set there.',
+    'Weniger Punkte geht nicht. Entf ohne gewählten Punkt löscht die ganze Linie.': 'Cannot go below this. Del without a chosen point deletes the whole line.',
+    'Die Linie ist gesperrt.': 'The line is locked.', 'Für einen genauen Weg zuerst X, Y oder Z drücken.': 'For an exact distance press X, Y or Z first.',
+    'G verschiebt den Punkt, danach X, Y oder Z für eine Achse und eine Zahl für den genauen Weg in m.':
+      'G moves the point, then X, Y or Z for an axis and a number for the exact distance in m.',
+    'Linie': 'Line', 'Winkel': 'Angles', 'Farbe': 'Colour', 'Eigene Farbe': 'Own colour', 'Name der Linie': 'Line name',
+    'Geschlossen': 'Closed', 'Gesperrt': 'Locked', 'Stück': 'Piece', 'Neigung': 'Tilt', 'Richtung': 'Direction',
+    'Einrasten:': 'Snap:', 'Winkel zum Einrasten in Grad': 'Snap angle in degrees', 'Winkel zum Einrasten in Grad (1 bis 90)': 'Snap angle in degrees (1 to 90)',
+    'Ein Stück rastet bei Vielfachen dieses Winkels ein (Neigung und Richtung, Blender-Achsen)': 'A piece snaps at multiples of this angle (tilt and direction, Blender axes)',
+    'Ein Punkt rastet auf andere Punkte von Hilfslinien ein, zum Verbinden': 'A point snaps onto other guide line points, to join lines',
+    'Länge': 'Length', 'Achse': 'Axis', 'X Y Z': 'X Y Z', 'Raster mit Umschalt': 'Grid with Shift',
+    'Neigung: 0° waagerecht, 90° senkrecht. Richtung von oben: 0° = +X, 90° = +Y. Ändern verschiebt den zweiten Punkt, die Länge bleibt.':
+      'Tilt: 0° level, 90° vertical. Direction from the top: 0° = +X, 90° = +Y. A change moves the second point, the length stays.',
+    'An den Rand klappen': 'Fold to the edge', 'Eingeklappte Karten': 'Folded cards',
   };
 
+  const snapEn = (s) => (s ? s.replace(' · eingerastet ', ' · snapped ')
+    .replace(/auf Punkt (\d+) von „(.+)“( gespiegelt)?$/, (m, n, g, mi) => `to point ${n} of “${g}”${mi ? ' (mirrored)' : ''}`)
+    .replace(/auf Punkt (\d+)$/, 'to point $1')
+    .replace('senkrecht', 'upright').replace('waagerecht', 'level').replace('Neigung', 'tilt').replace('Richtung', 'direction') : '');
   const PATTERNS = [
     [/^(\d+) × (\d+) quer$/, '$1 × $2 landscape'], [/^(\d+) × (\d+) hoch$/, '$1 × $2 portrait'],
     [/^(\d+) Meilensteine? · (\d+) Checkpoints?$/, (m, a, b) => `${a} milestone${a === '1' ? '' : 's'} · ${b} checkpoint${b === '1' ? '' : 's'}`],
@@ -240,6 +317,10 @@
     [/^Ebene „(.+)“ gelöscht$/, 'Layer “$1” deleted'],
     [/^Ebene „(.+)“ mit ([\d.,]+) Flächen löschen\?$/, 'Delete layer “$1” with $2 faces?'], [/^Ebene (.+) löschen$/, 'Delete layer $1'], [/^Ebene (.+)$/, 'Layer $1'],
     [/^Embedding (.+) an oder aus$/, 'Turn embedding $1 on or off'], [/^LoRA (.+) an oder aus$/, 'Turn LoRA $1 on or off'], [/^Stärke (.+)$/, 'Strength $1'],
+    [/^Triggerwörter für (.+) bearbeiten$/, 'Edit trigger words for $1'], [/^Triggerwörter für (.+), mit Komma getrennt$/, 'Trigger words for $1, separated by commas'],
+    [/^Auf Civitai öffnen: (.*)$/, 'Open on Civitai: $1'],
+    [/^Trigger abgeglichen: (\d+) auf Civitai gefunden(, (\d+) nicht dort)?(, (\d+) fehlgeschlagen \(([\s\S]*)\))?\.$/,
+      (m, f, _a, n, _b, x, why) => `Triggers compared: ${f} found on Civitai${n ? `, ${n} not there` : ''}${x ? `, ${x} failed (${why})` : ''}.`],
     [/^Erzeugtes Bild \((.+?)\): ([\s\S]*)$/, 'Generated picture ($1): $2'],
     [/^Farbe der Maske „(.+)“$/, 'Color of mask “$1”'], [/^Farbe von (.+)$/, 'Color of $1'],
     [/^Gegenseite neu als Spiegelbild der (linken|rechten) Modellseite aufgebaut([\s\S]*)$/, (m, s, rest) =>
@@ -254,6 +335,12 @@
     [/^Loch gefüllt: (\d+) Flächen \(gespiegelt auf beiden Seiten\)\.$/, 'Hole filled: $1 faces (mirrored on both sides).'], [/^Loch gefüllt: (\d+) Flächen\.$/, 'Hole filled: $1 faces.'],
     [/^Maske „(.+)“ ausblenden$/, 'Hide mask “$1”'], [/^Maske „(.+)“ einblenden$/, 'Show mask “$1”'], [/^Maske „(.+)“ umbenennen$/, 'Rename mask “$1”'],
     [/^Maske „(.+)“ löschen\? Das Objekt in Blender wird mit entfernt\.$/, 'Delete mask “$1”? Its object in Blender is removed too.'], [/^Maske „(.+)“ löschen$/, 'Delete mask “$1”'],
+    [/^Maske „(.+)“ löschen\? Die Objekte in Blender werden mit entfernt\.$/, 'Delete mask “$1”? Its object in Blender is removed too.'],
+    [/^(\d+) Masken \((.+)\) löschen\? Die Objekte in Blender werden mit entfernt\.$/, 'Delete $1 masks ($2)? Their objects in Blender are removed too.'],
+    [/^Du siehst (v\d+), Blender ist bei (v\d+)\. Masken gehören zum aktuellen Stand\.$/, 'You are looking at $1, Blender is at $2. Masks belong to the current state.'],
+    [/^„(.+)“ gewählt$/, '“$1” chosen'], [/^(\d+) Masken gewählt, aktiv: „(.+)“$/, '$1 masks chosen, active: “$2”'], [/^(\d+) Masken gewählt$/, '$1 masks chosen'],
+    [/^„(.+)“ in Blender \(Sammlung „Chisel Netze“\): ([\d.,]+) Flächen aus (\d+) Masken?\.(.*)$/, '“$1” in Blender (collection “Chisel Netze”): $2 faces from $3 mask(s).$4'],
+    [/^ ?(\d+) Randpunkte liegen dicht an einer Nachbarmaske, sind aber nicht eingerastet\.$/, ' $1 border points lie close to a neighbouring mask but are not snapped.'],
     [/^Neue Maske in „(.+)“$/, 'New mask in “$1”'], [/^Neuer Unterordner im rechts gewählten Ordner „(.+)“$/, 'New subfolder in the folder selected on the right, “$1”'],
     [/^Ordner „(.+)“ ausblenden$/, 'Hide folder “$1”'], [/^Ordner „(.+)“ einblenden$/, 'Show folder “$1”'], [/^Ordner „(.+)“ umbenennen$/, 'Rename folder “$1”'],
     [/^Ordner „(.+)“ löschen$/, 'Delete folder “$1”'],
@@ -270,6 +357,20 @@
       .replace(/(\d+) Schnitte weitergeführt/g, '$1 cuts continued').replace(/(\d+) lose Punkte gelöscht/g, '$1 loose points deleted').replace('Nicht-Vierecke', 'non-quads')
       .replace('(gelbe Punkte zeigen, wo)', '(yellow points show where)').replace('Strg+Z nimmt alles zurück.', 'Ctrl+Z undoes all of it.')],
     [/^(.+): ([\d.,]+) Flächen gefüllt$/, (m, l, n) => `${tr(l)}: ${n} faces filled`], [/^(.+): ([\d.,]+) Flächen$/, (m, l, n) => `${tr(l)}: ${n} faces`],
+    [/^(\d+) ausgeblendet$/, '$1 hidden'], [/^(\d+) Schritte (zuklappen|aufklappen)$/, (m, n, a) => `${a === 'zuklappen' ? 'Collapse' : 'Expand'} ${n} steps`],
+    [/^(\d+) Schritte$/, '$1 steps'], [/^Objekte von (v\d{4}) ausblenden$/, 'Hide objects of $1'], [/^Objekte von (v\d{4}) einblenden$/, 'Show objects of $1'],
+    [/^Objekte von (v\d{4}) löschen$/, 'Delete objects of $1'],
+    [/^Objekt „(.+)“ ausblenden$/, 'Hide object “$1”'], [/^Objekt „(.+)“ einblenden$/, 'Show object “$1”'], [/^Objekt „(.+)“ löschen$/, 'Delete object “$1”'],
+    [/^G · (?:Punkt (\d+)|Ganze Linie)( · Achse [XYZ])?( · .+ m)? · Weg ([\d.]+) m( · eingerastet .+)?$/, (m, n, ax, num, w, sn) => `G · ${n ? 'Point ' + n : 'Whole line'}${ax ? ax.replace('Achse', 'Axis') : ''}${num || ''} · distance ${w} m${snapEn(sn)}`],
+    [/^([XYZ]) von Punkt (\d+)$/, '$1 of point $2'], [/^Punkt (\d+)$/, 'Point $1'],
+    [/^Raster (\d+)°$/, 'grid $1°'], [/^Achse ([XYZ])$/, 'Axis $1'], [/^Farbe (#[0-9A-Fa-f]{6})$/, 'Colour $1'],
+    [/^(Achse [XYZ] · )?Neigung (.+) · Richtung (.+) · ([\d.]+) m( · eingerastet .+)?$/, (m, ax, t, d, l, sn) => `${ax ? ax.replace('Achse', 'Axis') : ''}tilt ${t} · direction ${d} · ${l} m${snapEn(sn)}`],
+    [/^Entlang der ([XYZ])-Achse ausrichten$/, 'Align along the $1 axis'], [/^(Neigung|Richtung) von Stück (\d+)$/, (m, w, n) => `${w === 'Neigung' ? 'Tilt' : 'Direction'} of piece ${n}`],
+    [/^(\d+) (Linie|Linien) · global$/, (m, n) => `${n} ${n === '1' ? 'line' : 'lines'} · global`], [/^(\d+) · global$/, '$1 · global'],
+    [/^Hilfslinie „(.+)“ ausblenden$/, 'Hide guide line “$1”'], [/^Hilfslinie „(.+)“ einblenden$/, 'Show guide line “$1”'],
+    [/^Hilfslinie „(.+)“ löschen\?$/, 'Delete guide line “$1”?'], [/^Hilfslinie „(.+)“ löschen$/, 'Delete guide line “$1”'],
+    [/^(.+): (\d+) Punkte(, frei im Raum)?(, gespiegelt)?$/, (m, n, c, f, g) => `${n}: ${c} points${f ? ', free in space' : ''}${g ? ', mirrored' : ''}`],
+    [/^(.+) an den Rand klappen$/, (m, l) => `Fold ${tr(l)} to the edge`],
     [/^(.+) einblenden$/, (m, l) => `Show ${tr(l)}`], [/^(.+) ausblenden$/, (m, l) => `Hide ${tr(l)}`],
     [/^(nicht angebunden|rechnet|ComfyUI läuft|bereit) · (.+)$/, (m, a, b) => `${tr(a)} · ${tr(b)}`],
     // version labels of projects made before 0.39 (the server wrote them in German)
@@ -288,12 +389,15 @@
     [/^Teile erkannt: ([\s\S]+)$/, 'Parts found: $1'], [/^(.+) kopiert$/, '$1 copied'], [/^Ausgeblendet: (.+)$/, 'Hidden: $1'],
     [/^Schritt (\d+)\/(\d+)([\s\S]*)$/, (m, a, b, rest) => `Step ${a}/${b}${rest.replace('RAM frei', 'free RAM')}`],
     [/^Starte ComfyUI([\s\S]*)$/, 'Starting ComfyUI$1'],
+    [/^„(.+)“ löschen\? Es entsteht ein neuer Schritt\. Über den vorigen Schritt kommt es zurück\.$/, 'Delete “$1”? This makes a new step. The step before brings it back.'],
     [/^([\s\S]*?) \((\d+) Schritte\)([\s\S]*)$/, (m, a, n, b) => `${a.replace(/Entwurf|Normal|Hoch/g, (q) => tr(q))} (${n} steps)${b}`],
   ];
 
   // The other direction: the server speaks English (agents read it too). In German these messages, names and
   // version labels are turned back into German.
   const DE_EXACT = {
+    'The line needs a name.': 'Die Linie braucht einen Namen.',
+    'A closed line needs at least 3 points.': 'Eine geschlossene Linie braucht mindestens 3 Punkte.',
     'Waiting for the GPU': 'Warte auf freie GPU', 'Starting model': 'Starte Modell', 'Starting': 'Starte', 'running': 'läuft',
     'Turning the front forward': 'Richte Vorderseite aus', 'Preparing the picture': 'Bereite Bild vor', 'Cutting out with BiRefNet': 'Stelle frei mit BiRefNet',
     'Computing the shape': 'Berechne Form', 'No object found in the picture.': 'Kein Objekt im Bild gefunden.', 'No object found in the sheet.': 'Kein Objekt im Blatt gefunden.',
@@ -394,10 +498,21 @@
     [/^(.+) rigged$/, '$1 geriggt'], [/^(.+) attached to (.+)$/, '$1 an $2 gehängt'], [/^Walk cycle (.+)$/, 'Laufanimation $1'],
     [/^Texture projected onto (.+)$/, 'Textur auf $1 projiziert'], [/^(.+) painted \((\d+) regions\)$/, '$1 bemalt ($2 Bereiche)'], [/^Texture of (.+) baked$/, 'Textur von $1 eingebrannt'],
     [/^Parts of (.+) found$/, 'Teile von $1 erkannt'], [/^Spot repainted \((.+)\)$/, (m, a) => `Stelle neu bemalt (${a === 'point' ? 'Punkt' : a})`],
+    [/^Deleted by you: ([\s\S]+)$/, 'Von dir gelöscht: $1'],
+    [/^Full mode is on: delete the object in Blender, then click Done\.$/, 'Full-Modus ist an: lösche das Objekt in Blender und klicke dann „Fertig“.'],
+    [/^This is not the current step\. Load it in Blender first, then delete\.$/, 'Das ist nicht der aktuelle Schritt. Lade ihn zuerst in Blender, dann löschen.'],
+    [/^No object '(.+)' in the scene \(it may be gone already, reload the viewer\)$/, "Kein Objekt '$1' in der Szene (vielleicht schon gelöscht, Viewer neu laden)"],
+    [/^'(.+)' is a mask: delete it in Full mode under Layers$/, "'$1' ist eine Maske: lösche sie im Full-Modus unter Ebenen"],
     [/^Normal map: (.+)$/, 'Normal-Map: $1'], [/^Retopology: (.+)$/, 'Retopologie: $1'], [/^Generated: ([\s\S]+)$/, 'Generiert: $1'],
     [/^([\s\S]+) \(partly\)$/, '$1 (teilweise)'], [/^([a-z_]+(?:, [a-z_]+)*) on (.+)$/, '$1 an $2'], [/^(.+) added$/, '$1 angelegt'],
     [/^(v\d{4}) · ([\s\S]+)$/, (m, v, l) => `${v} · ${tr(l)}`], [/^(v\d{4}): ([\s\S]+)$/, (m, v, l) => `${v}: ${tr(l)}`],
   ];
+
+  const more = window.chiselI18nMore;  // js/i18n_masks.js
+  if (more) {
+    Object.assign(EXACT, more.exact); PATTERNS.unshift(...more.patterns);
+    Object.assign(DE_EXACT, more.deExact); DE_PATTERNS.unshift(...more.dePatterns);
+  }
 
   function tr(text) {
     if (!text) return text;

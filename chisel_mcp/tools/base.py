@@ -121,6 +121,11 @@ def _switch(app, name, create):
         raise ToolError(str(error)) from None
 
 
+def _guides():
+    from .. import guides
+    return guides
+
+
 def _masks():
     from .. import mask_objects
     return mask_objects

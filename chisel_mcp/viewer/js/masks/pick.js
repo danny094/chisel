@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { faceTriangles } from './draw.js';
 import { inView } from './snap.js';
+import { surfaceHit } from './surface.js';
 import { ekey } from './state.js';
 import { camera, key, mk, renderer } from '../scene.js';
 
@@ -61,4 +63,33 @@ export function pickEdge(e, m) {
     }
   }
   return best;
+}
+
+// the face of mask m under the cursor (Flaeche mode), the one nearest the camera and not behind the model
+export function pickFace(e, m) {
+  if (!m) return -1;
+  const P = mk.views.get(m.id)?.userData.vpos;
+  if (!P || P.length !== m.v.length) return -1;
+  const S = P.map(screenOf);
+  let best = -1; let bd = Infinity;
+  m.faces.forEach((f, fi) => {
+    for (const [a, b, c] of faceTriangles(m, f)) {
+      if (S[a][2] > 1 || S[b][2] > 1 || S[c][2] > 1) continue;
+      const w = bary(e.clientX, e.clientY, S[a], S[b], S[c]);
+      if (!w) continue;
+      const d = camera.position.distanceTo(P[a].clone().multiplyScalar(w[0]).addScaledVector(P[b], w[1]).addScaledVector(P[c], w[2]));
+      if (d < bd) { bd = d; best = fi; }
+    }
+  });
+  if (best < 0) return -1;
+  const hit = surfaceHit(e);
+  return hit && bd > camera.position.distanceTo(hit.p) * 1.03 + 0.005 ? -1 : best;
+}
+function bary(x, y, a, b, c) {
+  const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+  if (Math.abs(d) < 1e-9) return null;
+  const u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d;
+  const v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d;
+  const w = 1 - u - v;
+  return u >= 0 && v >= 0 && w >= 0 ? [u, v, w] : null;
 }

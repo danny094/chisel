@@ -76,7 +76,6 @@ $('newProject').addEventListener('click', () => {
   const name = window.prompt('Name des neuen Projekts (z. B. „Stadthaus“):');
   if (name && name.trim()) switchProject(name.trim(), true);
 });
-$('showSteps').addEventListener('change', renderVersions);
 
 export function renderInfo() {
   const v = versionById(ui.viewing);

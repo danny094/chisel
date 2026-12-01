@@ -33,6 +33,13 @@ and the view turns around it, so you can look at a nose or a hand from every sid
 masks: simple quad shapes laid onto the surface. They are your plan for the agent; it can read them
 (`masks_list`) but never change them.
 
+**Guide lines where the model is washed out.** In Full mode, press `L` (or the curve button) and click points
+on the model, like the pen in Illustrator: a click sets a corner, dragging makes a curve, Shift keeps 45° steps,
+a click on the start closes the line, X / Y / Z lock a piece onto an axis. The properties of the selected
+line show the exact angle of every piece, so you can type 0° instead of trusting your hand. Afterwards click a
+point and move it like in Blender: G, then X / Y / Z, optionally a distance in metres. Pieces click in at clean angles (step in degrees, default 90°) and points click onto other guide points, so lines can be joined. Guide lines are global, not tied to a folder; they mark the intended edges
+and contours, optionally mirrored or straight through space. The agent reads them with `guides_list`.
+
 ![Set an origin on the nose, name the folder, the view now turns around that point](docs/readme/origins.gif)
 
 ![Draw a mask on the eyelid: click four points, drag edges out, it stays on the surface](docs/readme/masks.gif)
@@ -179,7 +186,7 @@ own API key.
 | Clean up | `part_retopo`, `normal_bake`, `remesh_local` |
 | Animate | `rig_biped`, `animate_walk`, `attach_to` |
 | Generate | `image_generate`, `asset_generate`, `models_scan` |
-| Your input | `annotations_list`, `references_list`, `masks_list` |
+| Your input | `annotations_list`, `references_list`, `masks_list`, `guides_list` |
 | History | `version_list`, `version_checkpoint`, `version_restore`, projects |
 
 The full reference is served by the add-on itself at `http://127.0.0.1:8765/llms.txt`.

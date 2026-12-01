@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import { snap } from '../gizmo.js';
-import { edgesOf, screenOf } from './pick.js';
-import { snapVertex } from './snap.js';
+import { edgesOf } from './pick.js';
+import { snapPoint } from './snap.js';
 import { ekey } from './state.js';
 import { isMid, mirrorX, onMiddle, surfSnap } from './surface.js';
 import { drop } from '../references.js';
@@ -152,33 +152,7 @@ export function mergeVertex(m, i, j, tidy = true) {  // i dropped onto j (tidy=f
   if (tidy) compact(m);
 }
 
-// a moving point of the mask itself near another of its own points (not one it is tied to): they will merge on drop
-export function ownTarget(m, k, skip) {
-  const view = mk.views.get(m.id);
-  const vpos = view?.userData.vpos; const vis = view?.userData.vis;
-  if (!vpos || vpos.length !== m.v.length) return null;
-  const [x, y, z] = screenOf(m.v[k]);
-  if (z > 1) return null;
-  let best = null; let bd = 11;
-  vpos.forEach((q, i) => {
-    if (skip.has(i) || (vis && !vis[i])) return;
-    const [sx, sy, sz] = screenOf(q);
-    if (sz > 1) return;
-    const d = Math.hypot(sx - x, sy - y);
-    if (d < bd) { bd = d; best = i; }
-  });
-  return best == null ? null : { own: true, k, i: best, m, p: m.v[best].clone() };
-}
-export function snapOwnOrOther(m, k, skip) {  // own points first (merge), then other masks (shared border)
-  const own = ownTarget(m, k, skip);
-  if (own) {
-    m.v[k].copy(own.p);
-    const j = m.mir[k]; const ti = m.mir[own.i];
-    if (m.mirror && j !== k && !skip.has(j)) m.v[j].copy(m.v[ti]);
-    return own;
-  }
-  return snapVertex(m, k);
-}
+export const snapOwnOrOther = (m, k, skip) => snapPoint(m, k, skip);  // own points (merge) and other masks alike
 export function mergeOwn(m, snaps) {  // drop: merge every own snap (indices stay valid until the single compact)
   const todo = snaps.filter((sn) => sn && sn.own && sn.k !== sn.i);
   if (!todo.length) return false;

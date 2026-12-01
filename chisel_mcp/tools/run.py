@@ -61,6 +61,8 @@ def call(app, name, arguments):
         ops = _ops()
         if job is not None and tool.write and app.project.user_lock:
             raise ToolError(LOCKED)
+        if tool.write and name not in ("version_restore", "project_new", "project_open"):
+            ops.require_scene(app.project)  # before changing anything: Blender may hold a foreign scene
         if name == "render_preview":
             info, image = ops.render_preview(app.project, **arguments)
             return info, image

@@ -32,16 +32,29 @@ def _world_points(obj):
 
 
 def _distances(low, high, count=20000):
-    """how far the source surface lies from the light mesh (world units): sets the ray reach of the bake"""
+    """how far the source surface lies from the light mesh (world units): sets the ray reach of the bake.
+    A light mesh that covers only part of the source (a net from one mask) has an open border: source points whose
+    nearest spot is a face on that border lie beyond it and do not count (else the rest of the model sets the reach).
+    For such a net only source points near it count at all (8 edge lengths, at least 1 cm): on a curved net (a roof)
+    the parts below it lie straight under inner faces, not beyond the border, yet they are not its details."""
+    edge_mm = low.get("chisel_net_edge_mm")
+    cap = max(8 * float(edge_mm) / 1000, 0.01) if edge_mm else None
     PL = _world_points(low)
-    bvh = BVHTree.FromPolygons([Vector(p) for p in PL], [tuple(p.vertices) for p in low.data.polygons])
+    polys = low.data.polygons
+    bvh = BVHTree.FromPolygons([Vector(p) for p in PL], [tuple(p.vertices) for p in polys])
+    count_e = {}
+    for p in polys:
+        for e in p.edge_keys:
+            count_e[e] = count_e.get(e, 0) + 1
+    open_e = {e for e, c in count_e.items() if c == 1}
+    border = {p.index for p in polys if open_e and any(e in open_e for e in p.edge_keys)}
     PH = _world_points(high)
     rng = np.random.default_rng(0)
     pick = rng.choice(len(PH), size=min(count, len(PH)), replace=False)
     d = []
     for p in PH[pick]:
-        hit = bvh.find_nearest(Vector(p))
-        if hit[0] is not None:
+        hit = bvh.find_nearest(Vector(p)) if cap is None else bvh.find_nearest(Vector(p), cap)
+        if hit[0] is not None and hit[2] not in border:
             d.append(hit[3])
     return np.array(d)
 
@@ -139,7 +152,7 @@ def run_bake(state, timeout=600, cancel=None, progress=None):
     return out
 
 
-def finish(state, png, textures_dir, strength=1.0, hide_source=True):
+def finish(state, png, textures_dir, strength=1.0, hide_source=None):
     """normal map into the light mesh's material(s)"""
     low = bpy.data.objects.get(state["low"])
     if low is None:
@@ -203,6 +216,8 @@ def finish(state, png, textures_dir, strength=1.0, hide_source=True):
            "hint": "Check one close render with style final: Workbench (studio) does not show normal maps."}
     if "ram_peak_gb" in state:
         out["ram_peak_gb"] = state["ram_peak_gb"]
+    if hide_source is None:  # a net from masks covers only part of the source: hiding it would hide the rest
+        hide_source = "chisel_from_mask" not in low.keys()
     if hide_source and high is not None:  # both lie on top of each other: show only the light mesh
         high.hide_set(True)
         high.hide_render = True
@@ -221,7 +236,8 @@ def resolve(object, source=None):
     low = get_object(object, mesh=True)
     name = source or low.get("chisel_retopo_source")
     if not name:
-        raise ToolError("Give `source`: the detailed object to take the details from (part_retopo results know it)")
+        raise ToolError("Give `source`: the detailed object to take the details from (part_retopo and mask_densify "
+                        "results know it)")
     high = get_object(name, mesh=True)
     if high is low:
         raise ToolError("source and object must be different objects")
@@ -229,7 +245,7 @@ def resolve(object, source=None):
 
 
 def normal_bake(project, object, source=None, size=2048, margin=16, extrusion=None, strength=1.0, timeout=600,
-                hide_source=True):
+                hide_source=None):
     """All steps in one go (headless tests; the tool runs them as a job)."""
     low, high = resolve(object, source)
     state = prepare(low, high, size, margin, extrusion)

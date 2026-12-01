@@ -3,6 +3,7 @@
 import { $, fmtTime } from './core.js';
 import { stepFolderAnim } from './folders.js';
 import { stepSnap, updateGizmo } from './gizmo.js';
+import { stepMoveGizmo } from './masks/movegizmo.js';
 import { stepMasks } from './masks/snap.js';
 import { followLight } from './look.js';
 import { updateRefPlanes } from './references.js';
@@ -33,6 +34,7 @@ export function tick() {
   }
   stepFolderAnim();
   stepMasks();
+  stepMoveGizmo();
   controls.update();
   followLight();
   renderer.render(scene, camera);

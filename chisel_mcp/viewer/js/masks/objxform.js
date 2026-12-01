@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 danny and Chisel contributors
+// ---- Object Mode actions on whole masks, like Blender: G move, R rotate, S scale (X / Y / Z lock an axis),
+// Shift+D duplicate, Ctrl+M mirror across X, Ctrl+J join into the active mask, M move to a folder, Ctrl+Z undo.
+// A mask lies on the form: after a transform every point goes back onto the surface (like a Shrinkwrap modifier).
+// As in Blender, separate masks are separate objects: moving one does not drag a neighbour along, a shared seam
+// opens (keep it by moving its points in Edit Mode).
+import * as THREE from 'three';
+import { $, api, showError } from '../core.js';
+import { fold, mk, camera, controls, toBlender, vp } from '../scene.js';
+import { folderById, renderFolders } from '../folders.js';
+import { maskStatus, updateMaskBar } from './bar.js';
+import { pkey } from './draw.js';
+import { AXIS, axisMove } from './axis.js';
+import { autoPair, restore, snapshot } from './edit.js';
+import { screenOf } from './pick.js';
+import { saveMask } from './save.js';
+import { fromServer, maskById } from './state.js';
+import { ensureSurface, mirrorX, onMiddle, rayFrom, surfSnap } from './surface.js';
+import { raycaster } from '../notes.js';
+
+mk.objModal = null;
+mk.objUndo = [];
+const chosenMasks = () => [...mk.objSel].map(maskById).filter(Boolean);
+const NAME = { grab: 'Verschieben', rotate: 'Drehen', scale: 'Skalieren' };
+
+function remember(step) { mk.objUndo.push(step); if (mk.objUndo.length > 50) mk.objUndo.shift(); }
+function planeHit(ev, c) {
+  rayFrom(ev);
+  const n = camera.getWorldDirection(new THREE.Vector3());
+  return raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, c), new THREE.Vector3()) || c.clone();
+}
+// new positions onto the form; a mirrored mask stays mirrored: the right half leads, the left half follows
+function lay(m, pts) {
+  if (!m.mirror) { m.v = pts.map((p) => surfSnap(p).p); return; }
+  const v = pts.map((p) => p.clone());
+  m.mir.forEach((j, i) => {
+    if (j === i) v[i] = onMiddle(pts[i]);
+    else if (pts[i].x >= pts[j].x) { v[i] = surfSnap(pts[i]).p; v[j] = surfSnap(mirrorX(v[i])).p; }
+  });
+  m.v = v;
+}
+
+// ---------------------------------------------------------------------------------------- G / R / S
+export function startObjTransform(kind, axis = null, fromDrag = false) {  // the last two: a gizmo arrow / ring drag
+  const ms = chosenMasks();
+  if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
+  if (!ensureSurface()) return;
+  const c = new THREE.Vector3(); let n = 0;
+  for (const m of ms) for (const p of m.v) { c.add(p); n++; }
+  c.multiplyScalar(1 / Math.max(n, 1));
+  const [cx, cy] = screenOf(c);
+  const ev = mk.mouse;
+  mk.objModal = { kind, axis, fromDrag, c, cx, cy, start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
+    a0: Math.atan2(ev.clientY - cy, ev.clientX - cx), d0: Math.max(Math.hypot(ev.clientX - cx, ev.clientY - cy), 12),
+    items: ms.map((m) => ({ m, before: snapshot(m), orig: m.v.map((p) => p.clone()) })) };
+  controls.enabled = false;
+  vp.classList.add('obj-modal');
+  maskStatus(`${NAME[kind]}: Maus bewegen, X / Y / Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab.`);
+  updateMaskBar();
+}
+export function objModalMove(ev) {
+  const md = mk.objModal;
+  if (!md) return;
+  let f;
+  if (md.kind === 'grab') {
+    const d = md.axis ? axisMove(ev, md.m0, md.c, md.axis) : planeHit(ev, md.c).sub(md.start);  // an axis: where the mouse ray passes it
+    f = (p) => p.clone().add(d);
+  } else if (md.kind === 'rotate') {
+    const a = Math.atan2(ev.clientY - md.cy, ev.clientX - md.cx) - md.a0;
+    const ax = md.axis ? AXIS[md.axis].clone().multiplyScalar(AXIS[md.axis].dot(camera.getWorldDirection(new THREE.Vector3())) < 0 ? -1 : 1)
+      : camera.getWorldDirection(new THREE.Vector3());
+    const q = new THREE.Quaternion().setFromAxisAngle(ax, a);
+    f = (p) => p.clone().sub(md.c).applyQuaternion(q).add(md.c);
+    maskStatus(`Drehen: ${Math.round(THREE.MathUtils.radToDeg(a))}°${md.axis ? ` um ${md.axis.toUpperCase()}` : ''}`);
+  } else {
+    const s = Math.hypot(ev.clientX - md.cx, ev.clientY - md.cy) / md.d0;
+    f = (p) => {
+      const r = p.clone().sub(md.c);
+      if (md.axis) { const ax = AXIS[md.axis]; r.addScaledVector(ax, r.dot(ax) * (s - 1)); } else r.multiplyScalar(s);
+      return r.add(md.c);
+    };
+    maskStatus(`Skalieren: ${s.toFixed(2)}×${md.axis ? ` entlang ${md.axis.toUpperCase()}` : ''}`);
+  }
+  for (const it of md.items) { lay(it.m, it.orig.map(f)); mk.dirty.add(it.m.id); }
+}
+function endModal() { mk.objModal = null; controls.enabled = true; vp.classList.remove('obj-modal'); }
+export function confirmObjModal() {
+  const md = mk.objModal;
+  if (!md) return;
+  endModal();
+  for (const it of md.items) saveMask(it.m);
+  remember({ kind: 'net', items: md.items.map((it) => [it.m.id, it.before]) });
+  maskStatus(`${NAME[md.kind]}: ${md.items.length === 1 ? `„${md.items[0].m.name}“` : `${md.items.length} Masken`}. Strg+Z macht es rückgängig.`);
+  updateMaskBar();
+}
+export function cancelObjModal() {
+  const md = mk.objModal;
+  if (!md) return false;
+  endModal();
+  for (const it of md.items) { restore(it.m, it.before); mk.dirty.add(it.m.id); }
+  maskStatus('Abgebrochen.');
+  updateMaskBar();
+  return true;
+}
+export function objModalKey(e) {  // true = handled
+  const md = mk.objModal;
+  if (!md) return false;
+  const k = e.key.toLowerCase();
+  if (e.key === 'Escape') cancelObjModal();
+  else if (e.key === 'Enter') confirmObjModal();
+  else if (k === 'x' || k === 'y' || k === 'z') { md.axis = md.axis === k ? null : k; objModalMove(mk.mouse); }
+  else if ((k === 'g' || k === 'r' || k === 's') && !e.ctrlKey && !e.altKey) {  // switch the action, as in Blender
+    const items = md.items;
+    for (const it of items) restore(it.m, it.before);
+    endModal();
+    startObjTransform({ g: 'grab', r: 'rotate', s: 'scale' }[k]);
+    mk.objModal.items.forEach((it, i) => { it.before = items[i].before; });
+  }
+  return true;
+}
+
+// ------------------------------------------------------------------------------------- mirror across X
+export function mirrorChosen() {
+  const ms = chosenMasks();
+  if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
+  if (!ensureSurface()) return;
+  const items = [];
+  for (const m of ms) {
+    if (m.mirror) continue;  // a mirrored mask is its own mirror image already
+    items.push([m.id, snapshot(m)]);
+    m.v = m.v.map((p) => surfSnap(mirrorX(p)).p);
+    m.faces = m.faces.map((f) => f.slice().reverse());  // the faces keep looking outward
+    mk.dirty.add(m.id);
+    saveMask(m);
+  }
+  if (!items.length) { maskStatus('Diese Maske ist schon gespiegelt (Spiegeln an).'); return; }
+  remember({ kind: 'net', items });
+  maskStatus(`An X gespiegelt: ${items.length === 1 ? `„${maskById(items[0][0]).name}“` : `${items.length} Masken`}.`);
+}
+
+// ------------------------------------------------------------------------------------------ duplicate
+async function createLike(m, extra = {}) {
+  const body = { folder: m.folder, name: suggestCopyName(m), color: m.color, mirror: m.mirror,
+    verts: m.v.map(toBlender), faces: m.faces, mir: m.mir, ...extra };
+  const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
+  const out = fromServer(res);
+  mk.list.push(out);
+  mk.dirty.add(out.id);
+  if (res.blender_warning) showError(res.blender_warning);
+  return out;
+}
+function suggestCopyName(m, folder = m.folder) {
+  const taken = new Set(mk.list.filter((x) => x.folder === folder).map((x) => x.name.toLowerCase()));
+  if (!taken.has(m.name.toLowerCase())) return m.name;
+  const base = m.name.replace(/\.\d{3}$/, '');
+  for (let k = 1; ; k++) { const n = `${base}.${String(k).padStart(3, '0')}`; if (!taken.has(n.toLowerCase())) return n; }
+}
+export async function duplicateChosen() {
+  const ms = chosenMasks();
+  if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
+  try {
+    await mk.saving;
+    const copies = [];
+    for (const m of ms) copies.push(await createLike(m));
+    mk.objSel = new Set(copies.map((c) => c.id));
+    mk.active = copies[copies.length - 1].id;
+    for (const m of mk.list) mk.dirty.add(m.id);
+    remember({ kind: 'created', ids: copies.map((c) => c.id) });
+    renderFolders();
+    startObjTransform('grab');  // Blender moves the copy right away; Esc leaves it where the original is
+  } catch (err) { maskStatus(err.message, true); }
+}
+
+// --------------------------------------------------------------------------------- join (Ctrl+J)
+async function dropMask(m) {  // delete without asking (the step can be undone with Ctrl+Z)
+  await api(`/api/masks/${m.id}`, { method: 'DELETE' });
+  mk.list = mk.list.filter((x) => x.id !== m.id);
+  mk.objSel.delete(m.id);
+  if (mk.active === m.id) mk.active = null;
+  mk.history.delete(m.id);
+  mk.dirty.add(m.id);
+}
+export async function joinChosen() {
+  const ms = chosenMasks();
+  const into = maskById(mk.active) || ms[0];
+  if (ms.length < 2 || !into) { maskStatus('Strg+J verbindet mindestens zwei gewählte Masken (Umschalt+Klick wählt dazu).', true); return; }
+  const others = ms.filter((m) => m.id !== into.id);
+  const step = { kind: 'join', into: [into.id, snapshot(into)], gone: others.map((m) => ({ ...m, v: m.v.map((p) => p.clone()) })) };
+  const at = new Map(into.v.map((p, i) => [pkey(p), i]));  // points snapped together become one point
+  let welded = 0;
+  for (const o of others) {
+    const map = o.v.map((p) => {
+      const key = pkey(p);
+      if (at.has(key)) { welded++; return at.get(key); }
+      into.v.push(p.clone());
+      into.mir.push(into.v.length - 1);
+      at.set(key, into.v.length - 1);
+      return into.v.length - 1;
+    });
+    for (const f of o.faces) into.faces.push(f.map((i) => map[i]));
+  }
+  if (into.mirror) autoPair(into);
+  mk.dirty.add(into.id);
+  saveMask(into);
+  try {
+    await mk.saving;
+    for (const o of others) await dropMask(o);
+  } catch (err) { showError(err.message); }
+  mk.objSel = new Set([into.id]);
+  mk.active = into.id;
+  for (const m of mk.list) mk.dirty.add(m.id);
+  remember(step);
+  renderFolders();
+  updateMaskBar();
+  maskStatus(`${others.length + 1} Masken zu „${into.name}“ verbunden${welded ? `, ${welded} eingerastete Punkte zusammengelegt` : ''}.`);
+}
+
+// --------------------------------------------------------------------------------- M: move to a folder
+export function openFolderMenu() {
+  const ms = chosenMasks();
+  const menu = $('maskFolderMenu');
+  if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
+  if (!menu.hidden) { menu.hidden = true; return; }
+  const head = document.createElement('div');
+  head.className = 'fmhead';
+  head.textContent = ms.length === 1 ? `„${ms[0].name}“ verschieben nach` : `${ms.length} Masken verschieben nach`;
+  const path = (f) => { const out = []; for (let x = f; x; x = folderById(x.parent)) out.unshift(x.name); return out.join(' / '); };
+  const items = fold.list.map((f) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = path(f);
+    b.addEventListener('click', () => { menu.hidden = true; moveToFolder(ms, f.id); });
+    return b;
+  });
+  menu.replaceChildren(head, ...items);
+  const btn = $('objFolder').getBoundingClientRect();
+  const box = vp.getBoundingClientRect();
+  menu.style.left = `${btn.left - box.left}px`;
+  menu.style.top = `${btn.bottom - box.top + 6}px`;
+  menu.hidden = false;
+  items[0]?.focus();
+}
+async function moveToFolder(ms, fid, record = true) {
+  const back = [];
+  for (const m of ms) {
+    if (m.folder === fid) continue;
+    try {
+      const res = await api(`/api/masks/${m.id}`, { method: 'POST', body: JSON.stringify({ folder: fid, name: suggestCopyName(m, fid) }) });
+      back.push([m.id, m.folder, m.name]);
+      Object.assign(m, { folder: res.folder, name: res.name, changed: res.changed });
+      fold.collapsed.delete(fid);
+      if (res.blender_warning) showError(res.blender_warning);
+    } catch (err) { showError(err.message); }
+  }
+  if (record && back.length) remember({ kind: 'folder', back });
+  renderFolders();
+  updateMaskBar();
+  if (record && back.length) maskStatus(`Nach „${folderById(fid)?.name}“ verschoben.`);
+}
+document.addEventListener('pointerdown', (e) => {
+  const menu = $('maskFolderMenu');
+  if (!menu.hidden && !menu.contains(e.target) && e.target !== $('objFolder')) menu.hidden = true;
+}, true);
+$('maskFolderMenu').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.stopPropagation(); $('maskFolderMenu').hidden = true; }
+});
+
+// ------------------------------------------------------------------------------------- Ctrl+Z here
+export async function undoObj() {
+  const step = mk.objUndo.pop();
+  if (!step) { maskStatus('Nichts mehr rückgängig zu machen.'); return; }
+  try {
+    if (step.kind === 'net') {
+      for (const [id, snap] of step.items) { const m = maskById(id); if (m) { restore(m, snap); mk.dirty.add(id); saveMask(m); } }
+    } else if (step.kind === 'created') {
+      await mk.saving;
+      for (const id of step.ids) { const m = maskById(id); if (m) await dropMask(m); }
+    } else if (step.kind === 'folder') {
+      for (const [id, folder, name] of step.back) {
+        const m = maskById(id);
+        if (!m) continue;
+        const res = await api(`/api/masks/${id}`, { method: 'POST', body: JSON.stringify({ folder, name }) });
+        Object.assign(m, { folder: res.folder, name: res.name, changed: res.changed });
+      }
+    } else if (step.kind === 'join') {
+      const m = maskById(step.into[0]);
+      if (m) { restore(m, step.into[1]); mk.dirty.add(m.id); saveMask(m); }
+      await mk.saving;
+      const back = [];
+      for (const g of step.gone) back.push((await createLike(g, { name: g.name, folder: g.folder })).id);
+      mk.objSel = new Set([...(m ? [m.id] : []), ...back]);
+    }
+  } catch (err) { showError(err.message); }
+  for (const m of mk.list) mk.dirty.add(m.id);
+  renderFolders();
+  updateMaskBar();
+  maskStatus('Rückgängig gemacht.');
+}
