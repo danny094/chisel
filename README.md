@@ -1,3 +1,9 @@
+# news you can always find it here
+
+https://github.com/danny094/chisel/discussions/categories/announcements
+
+
+
 # Chisel
 
 **Your AI agent builds 3D models in Blender. You watch, point at things, and go back to any step.**
