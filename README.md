@@ -1,12 +1,8 @@
-# news you can always find it here
-
-https://github.com/danny094/chisel/discussions/categories/announcements
-
-
-
 # Chisel
 
 **Your AI agent builds 3D models in Blender. You watch, point at things, and go back to any step.**
+
+📣 [News & announcements](https://github.com/danny094/chisel/discussions/categories/announcements) · ❤️ [Sponsor Chisel](https://github.com/sponsors/danny094) · ⬇️ [Download the latest release](https://github.com/danny094/chisel/releases/latest)
 
 ![An agent builds a house in four steps; every step is a version](docs/readme/build.gif)
 
@@ -221,6 +217,12 @@ python tests/smoke_test.py http://127.0.0.1:8766
 The first line makes the installable zip in `dist/` (create that folder first). The other two start Chisel without a window and run a short
 test of the main tools against it (any Python 3 works for the test, Blender's own included).
 
-you can support development via GitHub Sponsors.
+## Support Chisel
 
-Contact: trlon.devs.dk@gmail.com
+Chisel is free and built by a solo developer. If it saves you work, you can keep it going on
+**[GitHub Sponsors](https://github.com/sponsors/danny094)** ❤️. Every sponsor helps, and so does a ⭐ on the repository
+or telling others about it.
+
+- 📣 New versions and plans: [Announcements](https://github.com/danny094/chisel/discussions/categories/announcements)
+- 🐞 Bugs and wishes: [Issues](https://github.com/danny094/chisel/issues)
+- ✉️ Contact: [trlon.devs.dk@gmail.com](mailto:trlon.devs.dk@gmail.com)
