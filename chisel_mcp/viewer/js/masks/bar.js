@@ -69,6 +69,8 @@ function keysFor(c) {
   const md = mk.modal;
   if (md) {
     const done = [['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
+    if (md.kind === 'bevel') return [['Maus', 'weg von der Mitte = breiter'], ['Rad', 'Segmente'], ['1–9  + −', 'Segmente'], ['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
+    if (md.kind === 'loopcut') return [['Rad', 'Anzahl der Schnitte'], ['1–9  + −', 'Anzahl'], ['Klick / Enter', 'schneiden'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
     if (md.kind === 'grab') return [['Maus', 'verschieben, rastet an Punkten und Kanten ein'], ['X Y Z', 'Achse sperren'], ['Strg', 'ohne Einrasten'], ['G', 'entlang der Kanten gleiten'], ...done];
     if (md.kind === 'slide') return [['Maus', 'entlang der Kanten gleiten'], ...done];
     if (md.kind === 'scale') return [['Maus', 'weg von der Mitte = größer'], ...done];

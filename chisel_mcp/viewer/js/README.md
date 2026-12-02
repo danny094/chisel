@@ -28,10 +28,14 @@ from the import map in `index.html`.
 | `guides/` | guide lines (Full Mode), global per project: `state.js` (data, server calls), `draw.js` (curve, mirror), `rest.js` (rests like a ruler on the high spots), `angles.js` (tilt, direction, axis lock), `props.js` (properties card under the layers), `grab.js` (G with X / Y / Z and typed distance, like Blender), `pick.js` (point or line under the mouse), `snap.js` (a point clicks onto another point or a clean angle), `snapui.js` (the snap switches in head bar and properties), `input.js` (mouse like the Illustrator pen), `tool.js` (button, head bar, keys), `panel.js` ("Hilfslinien" group above the folders) |
 
 `masks/`: `state.js` (list, load, show/hide), `surface.js` (rest-pose copy of the model with a BVH: hits, closest
-points), `draw.js` (net on the form, anchor points), `skin.js` (only the points lie on the form; faces and edges a smooth skin between them, cached projections), `offset.js` (display offset: pull toward the camera like Blender's Retopology overlay, extra lift in mm), `snap.js` (snapping to other masks, render step),
+points), `draw.js` (net on the form, anchor points), `skin.js` (faces and edges between the stored points, flat like Blender), `offset.js` (display offset: pull toward the camera like Blender's Retopology overlay, extra lift in mm), `snap.js` (snapping to other masks, render step),
 `pick.js` (screen-space picking), `edit.js` (net operations: move, insert, extrude, split, merge, delete),
-`save.js`, `bar.js` (the bar over the model, select, create), `knife.js` (knife and ring cut), `cleanup.js`
-("Netz aufräumen"), `fill.js` (fill a hole), `mesh.js` ("Netz erzeugen" -> server tool `mask_densify`),
+`save.js`, `bar.js` (the bar over the model, select, create), `knife.js` (knife and ring cut), `loopcut.js` (Ctrl+R loop cut with preview and cut count), `skinline.js` (lines on the drawn net's skin, for previews), `triangulate.js` (n-gons into triangles exactly like Blender's polyfill), `parity.js` (`?check=parity`: the drawing compared with Blender), `bevelmodal.js` (Ctrl+B bevel: width, segments) with
+`bevel.js` (the strips), `bevelfan.js` (the copies around one point) and `formpath.js` (lengths along the form), `cleanup.js`
+("Netz aufräumen"), `quads.js` (shared quad helpers: angles, slivers, poles, joining triangles), `quadrangulate.js`
+("Vierecke bilden", like Maya's Quadrangulate) with `ngonfill.js` (fills one n-gon), the "Prüfen" panel
+(like Maya's Cleanup): `checks.js` (the checks), `checkfix.js` (repairs), `checkview.js` (red marks in the net),
+`checkpanel.js` (ticks, counts, buttons), `fill.js` (fill a hole), `mesh.js` ("Netz erzeugen" -> server tool `mask_densify`),
 `relax.js` (smoothing brush), `input.js` (mouse and keys of the editor), `rows.js` (mask rows in the layer tree).
 
 ## Rules that keep the modules working

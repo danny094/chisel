@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
+import { drawChecks } from './checkview.js';
+import { blenderPolyfill } from './triangulate.js';
 import { dotMaterial } from './dots.js';
 import { snap } from '../gizmo.js';
-import { isSliver, polesOf } from './cleanup.js';
+import { isSliver, polesOf } from './quads.js';
 import { maskVisible, pointVis } from './snap.js';
 import { ekey } from './state.js';
 import { extraLift, withPull } from './offset.js';
 import { drawSelection } from './selview.js';
-import { anchors, skinPoint } from './skin.js';
+import { skinPoint } from './skin.js';
 import { surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
 import { key, maskGroup, mk } from '../scene.js';
@@ -33,40 +35,51 @@ export function faceNewell(m, f) {
   }
   return n;
 }
-// a face as triangles that do not overlap, also when it is dented (a point added on an edge makes a 5-gon until
-// it is connected): ear clipping in the face's own plane. A fan from the first corner overlapped there.
+// a face as triangles exactly as Blender splits it, so the drawn surface is Blender's (tests/mask_parity_test.py):
+// a quad along 0-2 or 1-3, larger faces with Blender's polyfill (triangulate.js).
 export function faceTriangles(m, f) {
   if (f.length === 3) return [[f[0], f[1], f[2]]];
-  const n = faceNewell(m, f);
-  if (n.lengthSq() < 1e-16) return f.slice(1, -1).map((_, t) => [f[0], f[t + 1], f[t + 2]]);
-  n.normalize();
-  const u = new THREE.Vector3().subVectors(m.v[f[1]], m.v[f[0]]).projectOnPlane(n).normalize();
-  const w = n.clone().cross(u);
-  const o = m.v[f[0]];
-  const pts = f.map((i) => { const d = m.v[i].clone().sub(o); return new THREE.Vector2(d.dot(u), d.dot(w)); });
-  const tris = THREE.ShapeUtils.triangulateShape(pts, []);
-  if (!tris.length) return f.slice(1, -1).map((_, t) => [f[0], f[t + 1], f[t + 2]]);
-  return tris.map(([a, b, c]) => [f[a], f[b], f[c]]);
+  if (f.length === 4) {  // exactly as Blender splits a quad: along 0-2, or 1-3 when 1 and 3 lie on the same side of 0-2
+    const [a, b, c, d] = f.map((i) => m.v[i]);
+    const ac = c.clone().sub(a);
+    const flip = b.clone().sub(a).cross(ac).dot(d.clone().sub(a).cross(ac)) > 0;
+    return flip ? [[f[0], f[1], f[3]], [f[1], f[2], f[3]]] : [[f[0], f[1], f[2]], [f[0], f[2], f[3]]];
+  }
+  // larger faces exactly as Blender splits them (triangulate.js), in Blender's coordinates
+  return blenderPolyfill(f.map((i) => [m.v[i].x, -m.v[i].z, m.v[i].y])).map(([a, b, c]) => [f[a], f[b], f[c]]);
 }
 export function maskNormals(m) {
+  // one side for the whole net (per connected piece): the faces' own normals keep the net's winding, and the model
+  // only decides once which side is outside, by a vote of all faces. Deciding per face from the model flipped faces
+  // on a rounded edge (a roof rim), so neighbouring points got normals up to 173 degrees apart.
   const vn = m.v.map(() => new THREE.Vector3());
   const sn = [];  // the surface normal under each point, asked once per point (not once per face corner)
   const surfN = (i) => { if (sn[i] === undefined) sn[i] = surfSnap(m.v[i]).n; return sn[i]; };
-  for (const f of m.faces) {
-    const n = faceNewell(m, f);
-    const out = new THREE.Vector3();  // the surface says which side is outside (the winding should agree)
+  const root = m.v.map((_, i) => i);
+  const find = (i) => { while (root[i] !== i) { root[i] = root[root[i]]; i = root[i]; } return i; };
+  for (const f of m.faces) for (const i of f) root[find(i)] = find(f[0]);
+  const fn = m.faces.map((f) => faceNewell(m, f));
+  const vote = new Map();
+  m.faces.forEach((f, k) => {
+    const out = new THREE.Vector3();
     for (const i of f) { const s = surfN(i); if (s) out.add(s); }
-    if (out.lengthSq() > 0 && n.dot(out) < 0) n.negate();
+    const r = find(f[0]);
+    vote.set(r, (vote.get(r) || 0) + fn[k].dot(out));
+  });
+  m.faces.forEach((f, k) => {
+    const n = fn[k];
+    if ((vote.get(find(f[0])) || 0) < 0) n.negate();
     n.normalize();
     for (const i of f) vn[i].add(n);
-  }
+  });
   vn.forEach((n, i) => { if (n.lengthSq() < 1e-12) n.copy(surfN(i) || new THREE.Vector3(0, 1, 0)); n.normalize(); });
   let len = 0; let cnt = 0;
   for (const f of m.faces) for (let k = 0; k < f.length; k++) { len += m.v[f[k]].distanceTo(m.v[f[(k + 1) % f.length]]); cnt++; }
   const edge = cnt ? len / cnt : mk.surface.r * 0.02;
-  // how far the drawing floats over the surface: a small share of the net's own mesh size. A fixed share of the
-  // model size (3 mm on a figure) made fine nets at an eyelid look shifted along the tilted normal.
-  const lift = Math.min(mk.surface.lift, Math.max(edge * 0.03, mk.surface.r * 0.0003)) + extraLift();
+  // the net is drawn where Blender has it: no lift along the normals (that moved neighbouring points apart where the
+  // normals differ); "Vor der Form" keeps it in front along the view rays, which changes no shape. Only the person's
+  // own "Abstand" (a shell offset) still lifts it.
+  const lift = extraLift();
   return { vn, reach: Math.max(edge * 0.6, mk.surface.r * 0.01), lift };
 }
 // Every sample of the net is laid onto the original ALONG the net's own smooth normal (a shrinkwrap in project
@@ -103,7 +116,7 @@ export function draped(p) {  // a point on the surface, lifted a little (creatio
 // borders overlapped. A shared point now uses what does not depend on the mask: the model's closest point, the
 // model's normal there and one common lift. Edges between two shared points then run the same way in both masks.
 export const pkey = (v) => `${v.x.toFixed(6)},${v.y.toFixed(6)},${v.z.toFixed(6)}`;
-export function sharedLift() { return Math.min(mk.surface.lift, mk.surface.r * 0.002) + extraLift(); }
+export function sharedLift() { return extraLift(); }  // the same as every other point (maskNormals)
 function sharedBorder(m, P, vn, lift) {
   const other = new Set();
   for (const o of mk.list) if (o.id !== m.id) for (const q of o.v) other.add(pkey(q));
@@ -114,7 +127,7 @@ function sharedBorder(m, P, vn, lift) {
     const s = surfSnap(p);
     if (!s.n) return;
     vn[i] = s.n.clone().normalize();
-    P[i] = s.p.addScaledVector(vn[i], common - lift);  // drawn at P + vn * lift = surface + normal * common
+    P[i] = p.clone().addScaledVector(vn[i], common - lift);  // drawn at P + vn * lift = the point + normal * common
   });
 }
 
@@ -153,14 +166,15 @@ export function buildMaskView(m) {
   const sel = m.id === mk.sel;
   const picked = !mk.sel && mk.objSel.has(m.id);  // Object Mode: chosen = orange outline, the active one lighter
   const color = new THREE.Color(m.color);
-  const { vn, reach, lift } = maskNormals(m);
-  // only the points lie on the form (one query each, cached); faces and edges are a smooth skin between them
-  const P = anchors(m, vn, (p, n) => projectAlong(p, n, reach, 0)).slice();
+  const { vn, lift } = maskNormals(m);
+  // the points exactly as stored (and as Blender builds the mask object), faces flat between them (skin.js ALPHA)
+  const P = m.v.map((p) => p.clone());
   sharedBorder(m, P, vn, lift);
   const tris = m.faces.flatMap((f) => faceTriangles(m, f));
   const N = Math.max(2, Math.min(6, Math.floor(Math.sqrt(40000 / Math.max(tris.length, 1) / 2))));
   const at = (A, B, C, a, b, c) => skinPoint(P[A], P[B], P[C], vn[A], vn[B], vn[C], a, b, c, lift);
   const on = (i) => P[i].clone().addScaledVector(vn[i], lift);  // a point of the net as drawn
+  group.userData.skin = { P, vn, lift };  // for previews that have to lie exactly on the drawn net (skinline.js)
   const skin = skinGeometry(tris, N, at);
   const dim = !!mk.sel && !sel;  // Edit Mode: the other masks step back (Blender's "Fade Inactive Geometry")
   if (skin) {
@@ -255,6 +269,7 @@ export function buildMaskView(m) {
         group.add(pts);
       }
     }
+    drawChecks(group, m, on);  // hits of the "Prüfen" panel
   }
   group.traverse((o) => { o.raycast = () => {}; });
   group.visible = maskVisible(m);

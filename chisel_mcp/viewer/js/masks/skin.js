@@ -2,32 +2,13 @@
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
 
-// ---- the drawn net as a smooth skin: only the person's points lie on the form, everything between them is a
-// gently curved patch through those points (Phong tessellation with the net's own normals). Projecting every sample
-// onto the original made lines and fill follow each dent of a generated model (TRELLIS bumps) and cost thousands of
-// surface queries per redraw, so editing got slower with every face. Now: one query per point, cached while the
-// point and its normal stay the same (dragging one point re-projects only it and its neighbours).
+// ---- the drawn net between its points: faces and edges sampled from the triangles of each face (skinPoint),
+// lifted a little along the points' normals so the net stays over the model. ALPHA below sets how round it is.
 
-const cache = new WeakMap();  // mask -> Map(key -> projected point)
-const k6 = (v) => `${v.x.toFixed(6)},${v.y.toFixed(6)},${v.z.toFixed(6)}`;
-
-/** The net's points on the form, re-projected only where position or normal changed. */
-export function anchors(m, vn, project) {
-  let old = cache.get(m);
-  const next = new Map();
-  const out = m.v.map((p, i) => {
-    const key = `${k6(p)}|${vn[i].x.toFixed(4)},${vn[i].y.toFixed(4)},${vn[i].z.toFixed(4)}`;
-    let q = old?.get(key) || next.get(key);
-    if (!q) q = project(p, vn[i]);
-    next.set(key, q);
-    return q;
-  });
-  cache.set(m, next);
-  old = null;
-  return out;
-}
-
-const ALPHA = 0.75;  // how round the skin is between the points (0 = flat faces, 1 = full Phong curve)
+// how round the skin is between the points (0 = flat faces, 1 = full Phong curve). Flat, like Blender shows the mask
+// object: a curve through the points' normals bent straight edges into arcs where the normals differ (the round
+// edge of a roof) and dipped the net under the model; what the viewer shows should be what Blender gets.
+const ALPHA = 0;
 const _p = new THREE.Vector3(); const _t = new THREE.Vector3(); const _s = new THREE.Vector3(); const _u = new THREE.Vector3();
 
 /** A point of triangle (A, B, C) with normals (nA, nB, nC) at barycentric (a, b, c), lifted along the normal. */

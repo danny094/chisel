@@ -2,6 +2,10 @@
 // Copyright (C) 2026 danny and Chisel contributors
 // English for the mask editor's Object Mode, gizmo and key line (dev.20 and later), folders and a few panels.
 // Loaded before i18n.js, which merges it into its tables: exact strings, then patterns (tried before the old ones).
+const CHECK_EN = {  // the check names of the "Prüfen" panel, also used inside the repair message
+  'N-Ecke': 'N-gons', 'Dreiecke': 'Triangles', 'Eingedellte Flächen': 'Dented faces', 'Flächen ohne Fläche': 'Faces without area',
+  'Winzige Kanten': 'Tiny edges', 'Sehr schmale Vierecke': 'Very thin quads', 'Pole': 'Poles', 'Kanten mit 3+ Flächen': 'Edges with 3+ faces',
+};
 window.chiselI18nMore = {
   exact: {
     // tool strip, mode menu and buttons
@@ -39,9 +43,44 @@ window.chiselI18nMore = {
     'Bitte einen eigenen Namen vergeben, z. B. „Kopf“.': 'Please give it a name of its own, e.g. “Head”.', 'Doppelklick zum Umbenennen': 'Double-click to rename', 'Neuer Name': 'New name',
     'Name des neuen Projekts (z. B. „Stadthaus“):': 'Name of the new project (e.g. “Townhouse”):', 'Offene Kanten': 'Open edges', 'Nicht-manifold': 'Non-manifold', 'Symmetrie X': 'Symmetry X',
     'vom Agenten': 'by the agent', 'Einstellungen': 'Settings', 'Hilfsmodell': 'helper model', 'Einblenden': 'Show', 'Scannt …': 'Scanning …', 'Speichert …': 'Saving …',
+    'Anzahl der Schnitte': 'number of cuts', 'Anzahl': 'number',
+    'Loop Cut: mit der Maus auf eine Kante der markierten Flächen zeigen.': 'Loop cut: point at an edge of the marked faces.',
+    'Loop Cut: mit der Maus auf eine Kante zeigen.': 'Loop cut: point at an edge.', 'Kein Schnitt: die Maus war auf keiner Kante.': 'No cut: the mouse was not on an edge.',
     'Linke Maus entfernt Markierungen.': 'Left mouse removes marks.', 'Erst Full Mode beenden': 'Leave Full mode first',
+    'Vierecke bilden': 'Quadrangulate', 'Knick': 'Fold',
+    'Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter.':
+      'Like Quadrangulate in Maya: n-gons and triangle pairs become quads; an odd number of corners leaves one triangle. With marked points only there (and at the n-gons right next to them). Never runs a cut on.',
+    'Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden': 'How far two triangles may be folded and still become one quad',
+    ...CHECK_EN,
+    'Prüfen': 'Check', 'Reparieren': 'Repair', '(nur anzeigen)': '(show only)', 'Treffer im Netz zeigen': 'Show hits in the net',
+    'Wie Cleanup in Maya. Mit Markierung nur dort.': 'Like Cleanup in Maya. With marked points only there.',
+    'Repariert die angehakten Prüfungen, die sich reparieren lassen – ein Rückgängig-Schritt': 'Repairs the ticked checks that can be repaired – one undo step',
+    'Flächen mit mehr als 4 Ecken': 'Faces with more than 4 corners', 'Zwei passende Dreiecke werden ein Viereck': 'Two fitting triangles become one quad',
+    'Eine Ecke zeigt nach innen': 'A corner points inwards', 'Plattgedrückt oder doppelt über denselben Punkten': 'Squashed flat, or twice over the same points',
+    'Viel kürzer als die Kanten daneben: doppelte Punkte': 'Much shorter than the edges next to it: double points', 'Eine Ecke fast gerade': 'One corner almost straight',
+    'Innere Punkte ohne 4 Kanten: oft gewollt (Nasenflügel)': 'Inner points without 4 edges: often wanted (nose wing)', 'Das Netz ist dort keine Fläche mehr': 'The net is no longer a surface there',
+    'Reparieren: keine reparierbare Prüfung angehakt.': 'Repair: no repairable check ticked.',
+    'weg von der Mitte = breiter': 'away from the middle = wider', 'Segmente': 'segments',
+    'Bevel: erst Kanten markieren (beide Punkte einer Kante).': 'Bevel: mark edges first (both points of an edge).',
+    'Bevel: Randkanten (nur eine Fläche) lassen sich wie in Blender nicht beveln.': 'Bevel: border edges (one face) cannot be bevelled, as in Blender.',
+    'Bevel: an einem Punkt treffen sich mehr als zwei markierte Kanten – das geht noch nicht.': 'Bevel: more than two marked edges meet at a point – not possible yet.',
+    'Bevel: an einem Punkt hängen mehr als zwei Flächen an einer Kante – hier geht es nicht.': 'Bevel: an edge at a point has more than two faces – not possible here.',
   },
   patterns: [
+    [/^Bevel: Breite ([\d.]+) mm, (\d+) Segmente?\. Maus: Breite, Mausrad: Segmente, Klick: übernehmen\.$/,
+      (m, w, n) => `Bevel: width ${w} mm, ${n} segment${n === '1' ? '' : 's'}. Mouse: width, wheel: segments, click: apply.`],
+    [/^Bevel: (\d+) neue Flächen, (\d+) Segmente?\.$/, (m, f, n) => `Bevel: ${f} new faces, ${n} segment${n === '1' ? '' : 's'}.`],
+    [/^Reparieren fehlgeschlagen: ([\s\S]*)$/, (m, e) => `Repair failed: ${e}`],
+    [/^Reparieren: nichts zu tun( \(nur markierte\))?\.$/, (m, only) => `Repair: nothing to do${only ? ' (marked only)' : ''}.`],
+    [/^Repariert( \(nur markierte\))?: (.*)\. Strg\+Z nimmt alles zurück\.$/, (m, only, rest) => `Repaired${only ? ' (marked only)' : ''}: `
+      + rest.split(', ').map((p) => { const x = p.match(/^(.*) (\d+)$/); return x ? `${CHECK_EN[x[1]] || x[1]} ${x[2]}` : p; }).join(', ') + '. Ctrl+Z undoes it all.'],
+    [/^Vierecke bilden fehlgeschlagen: ([\s\S]*)$/, (m, e) => `Quadrangulate failed: ${e}`],
+    [/^Vierecke bilden: nichts zu tun( \(nur markierte\))?\.$/, (m, only) => `Quadrangulate: nothing to do${only ? ' (marked only)' : ''}.`],
+    [/^Vierecke gebildet( \(nur markierte\))?: N-Ecke (\d+) → (\d+), Dreiecke (\d+) → (\d+)( \(gelbe Punkte zeigen, wo\))?\. Strg\+Z nimmt es zurück\.$/,
+      (m, only, a, b, c, d, dots) => `Quadrangulated${only ? ' (marked only)' : ''}: n-gons ${a} → ${b}, triangles ${c} → ${d}${dots ? ' (yellow dots show where)' : ''}. Ctrl+Z undoes it.`],
+    [/^Loop Cut: (\d+) Schnitte? durch (\d+) Flächen?( \(nur markierte\))?\. Mausrad: mehr \/ weniger, Klick: schneiden\.$/,
+      (m, n, f, only) => `Loop cut: ${n} cut${n === '1' ? '' : 's'} through ${f} face${f === '1' ? '' : 's'}${only ? ' (marked only)' : ''}. Wheel: more / fewer, click: cut.`],
+    [/^Loop Cut: (\d+) Schnitte?, (\d+) Flächen geteilt\.$/, (m, n, f) => `Loop cut: ${n} cut${n === '1' ? '' : 's'}, ${f} faces split.`],
     [/^(\d+) Punkte gewählt$/, '$1 points selected'], [/^(Punkt|Kante|Fläche) (wählen|verschieben)$/, (m, w, a) => `${a === 'wählen' ? 'select' : 'move'} ${{ Punkt: 'point', Kante: 'edge', Fläche: 'face' }[w]}`],
     [/^(\d+) (Fläche|Flächen) gelöscht\.$/, (m, n) => `${n} ${n === '1' ? 'face' : 'faces'} deleted.`],
     [/^(Verschieben|Drehen|Skalieren): Maus bewegen, X \/ Y \/ Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab\.$/,

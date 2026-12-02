@@ -139,7 +139,14 @@ class Project:
     def _save(self):
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.state_file)
+        for attempt in range(20):  # Windows refuses the swap while another program (indexer, virus scan,
+            try:                   # a reader) has the file open for a moment: try again briefly, then give up
+                os.replace(tmp, self.state_file)
+                return
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
 
     # --------------------------------------------------------------- versions
     def reserve_version(self):

@@ -25,7 +25,7 @@ from .project import (NOTE_ID, VERSION_ID, EventHub, Project, last_current, list
                       safe_project_name)
 
 SERVER_NAME = "chisel-blender"
-SERVER_VERSION = "0.40.0"
+SERVER_VERSION = "0.41.0"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"}
 VIEWER_DIR = Path(__file__).parent / "viewer"
@@ -424,6 +424,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"folders": self.app.project.folders()})
         if path == "/api/masks":
             return self._send(200, {"masks": self.app.project.masks()})
+        if path == "/api/check/parity":  # the last report of the viewer's ?check=parity (tests/mask_parity_test.py)
+            return self._send(200, getattr(self.app, "parity_report", None) or {})
+        if path == "/api/masks/blender":  # the mask objects as Blender has them (reference for the viewer, read only)
+            from . import mask_objects
+            try:
+                return self._send(200, {"masks": dispatch.call(mask_objects.geometry, timeout=30)})
+            except Exception as error:
+                return self._error(409, str(error))
         if path.startswith("/api/guides"):
             from . import guides
             if guides.route(self, "GET", path):
@@ -483,6 +491,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, _rpc_error(None, -32700, "Parse error") if path == "/mcp" else {"error": "Bad JSON"})
         if path == "/mcp":
             return self._mcp(body)
+        if path == "/api/check/parity":  # the viewer reports its drawing-vs-Blender check; kept in memory only
+            if not isinstance(body, dict) or len(json.dumps(body)) > 2_000_000:
+                return self._error(400, "Body must be a JSON object (the report)")
+            self.app.parity_report = body
+            return self._send(200, {"ok": True})
         match = re.fullmatch(r"/api/tools/([a-z_]+)", path)
         if match:
             if match.group(1) not in self.app.tools_by_name:

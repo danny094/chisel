@@ -447,3 +447,23 @@ def hidden_masks():
                 obj.hide_set(False)
             except (RuntimeError, ReferenceError):
                 pass
+
+
+def geometry():
+    """every mask object as Blender has it (main thread): world-space points, edges, faces and Blender's own
+    triangles (loop_triangles). Read only; the reference for the viewer's drawing (tests/mask_parity_test.py)."""
+    out = []
+    for obj in bpy.data.objects:
+        if not is_mask(obj) or obj.type != "MESH":
+            continue
+        mesh = obj.data
+        mesh.calc_loop_triangles()
+        mw = obj.matrix_world
+        out.append({
+            "id": obj[MASK_KEY], "name": obj.name, "modifiers": [m.type for m in obj.modifiers],
+            "verts": [list(mw @ v.co) for v in mesh.vertices],
+            "edges": [list(e.vertices) for e in mesh.edges],
+            "faces": [list(poly.vertices) for poly in mesh.polygons],
+            "tris": [list(t.vertices) for t in mesh.loop_triangles],
+        })
+    return out

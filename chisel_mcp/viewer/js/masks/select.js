@@ -12,6 +12,8 @@ import { edgesOf, screenOf } from './pick.js';
 import { saveMask } from './save.js';
 import { ekey, maskById } from './state.js';
 import { axisMove } from './axis.js';
+import { bevelCancel, bevelConfirm, bevelKey, bevelMove } from './bevelmodal.js';
+import { loopCancel, loopConfirm, loopKey, loopMove } from './loopcut.js';
 import { dropSnaps, extrudeSnaps, snapField, snapGroup, snapMark } from './snap.js';
 import { isMid, onMiddle, rayFrom, surfSnap, surfaceHit } from './surface.js';
 import { raycaster } from '../notes.js';
@@ -204,6 +206,8 @@ function toSlide(md) {  // G pressed again: each point glides along one of its e
 export function modalMove(ev) {
   const md = mk.modal;
   if (!md) return;
+  if (md.kind === 'loopcut') { loopMove(ev); return; }
+  if (md.kind === 'bevel') { bevelMove(ev); return; }
   if (md.kind === 'circle') { circleCursor(ev); if (ev.buttons & 1) paintCircle(ev, ev.shiftKey); return; }
   if (md.kind === 'box') { if (md.x0 != null) boxRect(md, ev); return; }
   const m = md.m;
@@ -246,6 +250,8 @@ export function confirmModal() {
   mk.modal = null;
   controls.enabled = true;
   if (md.kind === 'box' || md.kind === 'circle') { hideOverlays(); updateMaskBar(); return; }
+  if (md.kind === 'loopcut') { loopConfirm(md); return; }
+  if (md.kind === 'bevel') { bevelConfirm(md); return; }
   const m = md.m;
   if (md.kind === 'extrude') { mk.selPts = new Set([md.ex.a2, md.ex.b2]); }
   const snaps = md.kind === 'grab' ? [md.snap] : md.kind === 'extrude' ? md.snaps || [] : [];
@@ -260,6 +266,8 @@ export function cancelModal() {
   mk.modal = null;
   controls.enabled = true;
   hideOverlays();
+  if (md.kind === 'loopcut') loopCancel(md);
+  if (md.kind === 'bevel') bevelCancel(md);
   snapMark(null);
   if (md.before) { restore(md.m, md.before); redraw(md.m); if (md.kind === 'extrude') mk.selPts = new Set(md.sel); }
   updateMaskBar();
@@ -271,6 +279,8 @@ export function modalKey(e) {  // keys while an action runs; true = handled
   if (!md) return false;
   if (e.key === 'Escape') { cancelModal(); return true; }
   if (e.key === 'Enter') { confirmModal(); return true; }
+  if (md.kind === 'loopcut' && loopKey(e)) return true;
+  if (md.kind === 'bevel' && bevelKey(e)) return true;
   if (md.kind === 'grab' && e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.altKey) { toSlide(md); return true; }
   const k = e.key.toLowerCase();
   if (md.kind === 'grab' && (k === 'x' || k === 'y' || k === 'z') && !e.ctrlKey && !e.altKey) {  // lock an axis, again = free

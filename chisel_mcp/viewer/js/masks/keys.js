@@ -5,7 +5,9 @@ import { AXES, snapView } from '../gizmo.js';
 import { frame, mk } from '../scene.js';
 import { cancelCreate, maskStatus, selectMask, setSelMode, updateMaskBar } from './bar.js';
 import { fillHoleAt } from './fill.js';
-import { finishKnife, knifePreview, ringCutAt } from './knife.js';
+import { finishKnife, knifePreview } from './knife.js';
+import { startBevel } from './bevelmodal.js';
+import { startLoopCut } from './loopcut.js';
 import { maskActive } from './input.js';
 import { pickEdge, pickVertex } from './pick.js';
 import { redoMask, undoMask } from './save.js';
@@ -20,8 +22,16 @@ const VIEWS = { Numpad1: ['-y', 'y'], Numpad3: ['x', '-x'], Numpad7: ['z', '-z']
 
 function allMasks() { for (const m of mk.list) mk.dirty.add(m.id); }
 
+// where keys are typing: text fields, not a ticked box or a button that merely has the focus after a click
+const TYPING = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])';
+// Ctrl+B is bevel here, never the browser's bookmarks (Firefox, Edge): caught first, wherever the focus is
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyB') e.preventDefault();
+}, { capture: true });
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.closest?.(TYPING)) return;
+  if (e.target.closest?.('input') && (e.key === ' ' || e.key === 'Enter')) return;  // a focused tick keeps Space / Enter
   if (e.target.closest?.('.side') && ['Delete', 'Enter', ' ', 'F2', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;  // the layer list has its own keys
   const ctrl = e.ctrlKey || e.metaKey;
   // views work everywhere (numpad like Blender; the top row digits 1 2 3 pick point / edge / face)
@@ -40,7 +50,8 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') cancelCreate();
     return;
   }
-  if (ctrl && k === 'r') { e.preventDefault(); ringCutAt(mk.mouse); return; }  // never reloads the page here
+  if (ctrl && k === 'r') { e.preventDefault(); startLoopCut(); return; }  // Blender's loop cut; never reloads the page here
+  if (ctrl && k === 'b') { e.preventDefault(); startBevel(); return; }  // Blender's edge bevel
   if (ctrl && k === 'i') { e.preventDefault(); selectAll('invert'); return; }
   if (e.key === 'Enter' && mk.knife) { e.preventDefault(); finishKnife(); return; }
   if (e.key === 'Escape') {

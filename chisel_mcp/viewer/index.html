@@ -267,8 +267,18 @@
           <div class="pbody">
             <button type="button" class="btn btn-small" id="cleanRun" title="Halbe Schnitte zu Ende führen, Dreiecke zu Vierecken, winzige Kanten verschmelzen, leicht glätten – ein Rückgängig-Schritt">Netz aufräumen</button>
             <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
+            <button type="button" class="btn btn-small" id="quadRun" title="Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter.">Vierecke bilden</button>
+            <label class="mini-slider" title="Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden">Knick <input type="number" id="quadWarp" min="0" max="90" step="5" value="30" style="width:56px"> °</label>
             <button type="button" class="btn btn-small" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst">Gegenseite angleichen</button>
             <label class="check"><input type="checkbox" id="cleanPoles"> Pole zeigen</label>
+          </div>
+        </details>
+        <details class="psec" id="checkSec"><summary>Prüfen</summary>
+          <div class="pbody">
+            <p class="muted tip">Wie Cleanup in Maya. Mit Markierung nur dort.</p>
+            <div id="checkList"></div>
+            <label class="check"><input type="checkbox" id="checkShow"> Treffer im Netz zeigen</label>
+            <button type="button" class="btn btn-small" id="checkFix" title="Repariert die angehakten Prüfungen, die sich reparieren lassen – ein Rückgängig-Schritt">Reparieren</button>
           </div>
         </details>
         <details class="psec" open><summary>Anzeige</summary>

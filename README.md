@@ -27,7 +27,8 @@ fixes exactly that spot and ticks the note off. You can also paint parts of a mo
 In Full mode, right-click the model and set an origin: Chisel makes a folder for that spot ("face", "nose")
 and the view turns around it, so you can look at a nose or a hand from every side. Inside a folder you draw
 masks: simple quad shapes laid onto the surface. They are your plan for the agent; it can read them
-(`masks_list`) but never change them.
+(`masks_list`) but never change them. Edit them like in Blender: loop cut (Ctrl+R), bevel (Ctrl+B), knife, extrude;
+Quadrangulate and a Check panel tidy the net, and the viewer shows exactly what Blender gets.
 
 **Guide lines where the model is washed out.** In Full mode, press `L` (or the curve button) and click points
 on the model, like the pen in Illustrator: a click sets a corner, dragging makes a curve, Shift keeps 45° steps,
@@ -212,10 +213,12 @@ keep their own licenses. The viewer loads three.js and three-mesh-bvh (MIT) from
 blender --factory-startup --command extension build --source-dir chisel_mcp --output-dir dist
 blender -b --factory-startup --python run_headless.py -- --port 8766 --project <empty folder> --fresh
 python tests/smoke_test.py http://127.0.0.1:8766
+python tests/mask_parity_test.py http://127.0.0.1:8766
 ```
 
 The first line makes the installable zip in `dist/` (create that folder first). The other two start Chisel without a window and run a short
-test of the main tools against it (any Python 3 works for the test, Blender's own included).
+test of the main tools against it (any Python 3 works for the tests, Blender's own included). The last line checks
+that the viewer draws masks exactly as Blender has them (it opens the viewer in a headless Edge or Chrome).
 
 ## Support Chisel
 

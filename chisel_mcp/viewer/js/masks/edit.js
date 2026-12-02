@@ -126,6 +126,18 @@ export function compact(m) {
   m.v = v;
   m.mir = mir;
 }
+export function compactKeep(m, ...sets) {  // compact, and carry the given Sets of point indices over the renumbering
+  const used = new Set(m.faces.flat());
+  const rank = new Map();
+  m.v.forEach((_, i) => { if (used.has(i)) rank.set(i, rank.size); });
+  for (const set of sets) {
+    if (!set) continue;
+    const kept = [...set].filter((i) => rank.has(i)).map((i) => rank.get(i));
+    set.clear();
+    kept.forEach((i) => set.add(i));
+  }
+  compact(m);
+}
 export function cleanFaces(m) {
   m.faces = m.faces.map((f) => {
     const out = [];

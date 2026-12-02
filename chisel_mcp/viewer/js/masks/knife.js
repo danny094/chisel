@@ -5,10 +5,12 @@ import { dotMaterial } from './dots.js';
 import { $ } from '../core.js';
 import { renderFolders } from '../folders.js';
 import { maskStatus, updateMaskBar } from './bar.js';
-import { draped, maskNormals, projectAlong } from './draw.js';
+import { maskNormals, projectAlong } from './draw.js';
 import { addOnEdge, hasEdge, pushHistory, restore, snapshot, splitFace } from './edit.js';
+import { withPull } from './offset.js';
 import { edgesOf, pickEdge, pickVertex, screenOf } from './pick.js';
 import { saveMask } from './save.js';
+import { skinEdge, skinPath } from './skinline.js';
 import { ekey, maskById } from './state.js';
 import { onMiddle, surfSnap, surfaceHit } from './surface.js';
 import { key, maskGroup, mk } from '../scene.js';
@@ -56,7 +58,9 @@ export function cutCrossings(m, seq) {  // knife nodes -> ordered crossings with
   return out.filter((c, i) => i === 0 || !same(c, out[i - 1]));
 }
 
-export function ringCrossings(m, a0, b0, t0) {  // the ring of quads across edge a0-b0, cut at the same relative place
+// the ring of quads across edge a0-b0, cut at the same relative place. allowed (a Set of face indices) keeps the
+// ring inside those faces, e.g. the marked ones; null = the whole ring, as far as it runs through quads.
+export function ringCrossings(m, a0, b0, t0, allowed = null) {
   const edges = edgesOf(m);
   const walk = (a, b, t, fromFace) => {
     const res = [];
@@ -64,7 +68,7 @@ export function ringCrossings(m, a0, b0, t0) {  // the ring of quads across edge
     const seen = new Set([ekey(a, b)]);
     for (;;) {
       const fi = (edges.get(ekey(cur.a, cur.b)) || []).find((x) => x !== from);
-      if (fi == null) break;
+      if (fi == null || (allowed && !allowed.has(fi))) break;
       const f = m.faces[fi];
       if (f.length !== 4) break;  // a ring only runs through quads
       const p = f.indexOf(cur.a); const q = f.indexOf(cur.b);
@@ -162,17 +166,18 @@ export function knifePreview() {
   const m = maskById(mk.sel);
   if (!kn || !kn.nodes.length || !m) return;
   const g = new THREE.Group();
-  const line = kn.nodes.flatMap((n) => draped(n.p).toArray());
+  // on the net's own skin (skinline.js), pulled like the net: not on the model underneath
+  const line = skinPath(m, kn.nodes.map((n) => n.p)).flatMap((p) => p.toArray());
   const lg = new THREE.BufferGeometry();
   lg.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
-  g.add(kn.nodes.length > 1 ? new THREE.Line(lg, new THREE.LineBasicMaterial({ color: 0xf2c94c, depthTest: false }))
-    : new THREE.Points(lg, dotMaterial(0xf2c94c, 8)));
+  g.add(kn.nodes.length > 1 ? new THREE.Line(lg, withPull(new THREE.LineBasicMaterial({ color: 0xf2c94c, depthTest: false })))
+    : new THREE.Points(lg, withPull(dotMaterial(0xf2c94c, 8))));
   // where new points will appear
   const cr = cutCrossings(m, kn.nodes).filter((c) => c.v == null);
   if (cr.length) {
     const pg = new THREE.BufferGeometry();
-    pg.setAttribute('position', new THREE.Float32BufferAttribute(cr.flatMap((c) => draped(m.v[c.a].clone().lerp(m.v[c.b], c.t)).toArray()), 3));
-    g.add(new THREE.Points(pg, dotMaterial(0xf2c94c, 7)));
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(cr.flatMap((c) => skinEdge(m, c.a, c.b, c.t).toArray()), 3));
+    g.add(new THREE.Points(pg, withPull(dotMaterial(0xf2c94c, 7))));
   }
   g.traverse((o) => { o.renderOrder = 10; o.raycast = () => {}; });
   maskGroup.add(g);
@@ -212,10 +217,3 @@ export function finishKnife() {
   updateMaskBar();
 }
 window.addEventListener('blur', () => { if (mk.knife) { mk.knife = null; knifePreview(); updateMaskBar(); } });
-export function ringCutAt(e) {  // Ctrl+R (Blender's loop cut): the ring of quads across the edge under the mouse
-  const m = maskById(mk.sel);
-  const ed = m && pickEdge(e, m);
-  if (!ed) { maskStatus('Strg+R: mit der Maus auf eine Kante zeigen, dann Strg+R.', true); return; }
-  mk.knife = { nodes: [{ p: ed.p, edge: ed }] };
-  finishKnife();
-}
