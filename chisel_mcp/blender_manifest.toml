@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "chisel_mcp"
-version = "0.41.0"
+version = "0.42.0"
 name = "Chisel MCP"
 tagline = "Local MCP server and live viewer for AI agents in Blender"
 maintainer = "danny"

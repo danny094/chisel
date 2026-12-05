@@ -11,6 +11,7 @@ import { camera, maskGroup, mk, renderer, vp } from '../scene.js';
 import { AXIS, AXIS_COLOR } from './axis.js';
 import { chosen, objectMode, updateObjBar } from './objmode.js';
 import { startObjTransform } from './objxform.js';
+import { editableSelection, evaluated, previewOn } from './modview.js';
 import { startGrab } from './select.js';
 import { maskById } from './state.js';
 
@@ -41,7 +42,11 @@ function begin(e, axis) {
   e.preventDefault();
   e.stopPropagation();
   mk.mouse = { clientX: e.clientX, clientY: e.clientY };
-  if (mode === 'edit') startGrab(true, axis);
+  if (mode === 'edit') {
+    const m = maskById(mk.sel);
+    if (previewOn(m) && !editableSelection(m)) return;
+    startGrab(true, axis);
+  }
   else startObjTransform('grab', axis, true);
 }
 
@@ -49,7 +54,9 @@ function begin(e, axis) {
 function target() {
   if (ui.mode !== 'full' || !maskGroup.visible || !mk.moveTool || mk.drag || mk.modal || mk.objModal || mk.creating) return null;
   const m = maskById(mk.sel);
-  const pts = m ? (mk.tool === 'edit' ? [...mk.selPts].map((i) => m.v[i]).filter(Boolean) : [])
+  const mesh = evaluated(m);
+  if (previewOn(m) && (!mesh || [...mk.selPts].some(i => mesh.vmap[i] == null))) return null;
+  const pts = m ? (mk.tool === 'edit' ? [...mk.selPts].map(i => mesh ? mesh.v[mesh.vmap[i]] : m.v[i]).filter(Boolean) : [])
     : objectMode() ? chosen().flatMap((om) => om.v) : [];
   if (!pts.length) return null;
   const c = new THREE.Vector3();
@@ -86,7 +93,7 @@ function syncButtons() {  // the tool strips show which tool is on
 export function stepMoveGizmo() {
   syncButtons();
   const r = renderer.domElement.getBoundingClientRect();
-  const md = mk.modal?.kind === 'grab' ? mk.modal : mk.objModal?.kind === 'grab' ? mk.objModal : null;
+  const md = ['grab', 'extrude'].includes(mk.modal?.kind) ? mk.modal : mk.objModal?.kind === 'grab' ? mk.objModal : null;
   if (md?.axis) {  // the locked axis as a long line through where the move started
     const a = screenAxis(md.c, md.axis, r);
     if (a.behind || a.len < 1) hide(axisLine);

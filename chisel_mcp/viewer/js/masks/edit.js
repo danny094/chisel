@@ -1,16 +1,32 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { trackRules } from './ruletracking.js';
+import { trackMods } from './modifiers.js';
+import { rulePosition } from './formrules.js';
 import { snap } from '../gizmo.js';
 import { edgesOf } from './pick.js';
 import { snapPoint } from './snap.js';
 import { ekey } from './state.js';
+import { planeOf, toPlane } from './rigid.js';
 import { isMid, mirrorX, onMiddle, surfSnap } from './surface.js';
 import { drop } from '../references.js';
 import { mk } from '../scene.js';
 
 // ---- edits (all keep the mirror partners in step when "Spiegeln" is on)
-export const snapshot = (m) => ({ v: m.v.map((p) => p.clone()), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice() });
-export function restore(m, s) { m.v = s.v.map((p) => p.clone()); m.faces = s.faces.map((f) => f.slice()); m.mir = s.mir.slice(); }
+export const snapshot = (m) => ({ form_rules: structuredClone(m.form_rules || null), v: m.v.map((p) => p.clone()), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice(), cutVerts: [...(m.cutVerts || [])],
+  rigid: m.rigid ? m.rigid.slice() : null, planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })),
+  modifiers: structuredClone(m.modifiers || []), straight: m.straight || null, smooth: structuredClone(m.smooth || null), space: !!m.space });
+export function restore(m, s) {
+  m.form_rules = structuredClone(s.form_rules || null);
+  m.v = s.v.map((p) => p.clone()); m.faces = s.faces.map((f) => f.slice()); m.mir = s.mir.slice(); m.cutVerts = new Set(s.cutVerts);
+  m.rigid = s.rigid ? s.rigid.slice() : null; m.planes = (s.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() }));
+  if (s.modifiers) m.modifiers = structuredClone(s.modifiers);
+  if ('straight' in s) m.straight = s.straight;
+  if ('smooth' in s) m.smooth = structuredClone(s.smooth);
+  if ('space' in s) m.space = s.space;
+  trackMods(m);
+  trackRules(m,s);
+}
 export function pushHistory(m, snap) {
   const h = mk.history.get(m.id) || [];
   h.push(snap);
@@ -22,8 +38,11 @@ export function pushHistory(m, snap) {
 export function moveVertex(m, i, p) {
   const j = m.mir[i];
   if (m.mirror && isMid(m, i)) { m.v[i].copy(onMiddle(p)); return; }
-  m.v[i].copy(p);
-  if (m.mirror && j !== i) m.v[j].copy(surfSnap(mirrorX(p)).p);
+  m.v[i].copy(rulePosition(m,i,p) || p);
+  if (m.mirror && j !== i) {
+    const twin = mirrorX(m.v[i]);
+    m.v[j].copy(rulePosition(m,j,twin) || (planeOf(m,j) ? toPlane(planeOf(m,j),twin) : surfSnap(twin).p));
+  }  // a rigid partner stays on its plane
 }
 
 export function hasEdge(m, a, b) {
@@ -33,6 +52,7 @@ export function addOnEdge(m, a, b, p) {
   const k = m.v.length;
   m.v.push(p);
   m.mir.push(k);
+  if (m.cutVerts?.has(a) && m.cutVerts.has(b) && edgesOf(m).get(ekey(a, b))?.length === 1) m.cutVerts.add(k);
   for (const f of m.faces) {
     for (let q = 0; q < f.length; q++) {
       const x = f[q]; const y = f[(q + 1) % f.length];
@@ -115,14 +135,19 @@ export function connectPoints(m, i, j) {
   return true;
 }
 
-export function compact(m) {
-  const used = new Set(m.faces.flat());
+export function compact(m, used = new Set(m.faces.flat())) {
   const map = new Map();
   const v = [];
   m.v.forEach((p, i) => { if (used.has(i)) { map.set(i, v.length); v.push(p); } });
   const mir = [];
   m.v.forEach((_, i) => { if (map.has(i)) mir[map.get(i)] = map.has(m.mir[i]) ? map.get(m.mir[i]) : map.get(i); });
   m.faces = m.faces.map((f) => f.map((i) => map.get(i)));
+  if (m.rigid) {  // rigid points keep their plane over the renumbering
+    const r = [];
+    m.v.forEach((_, i) => { if (map.has(i)) r[map.get(i)] = m.rigid[i] ?? null; });
+    m.rigid = r;
+  }
+  if (m.cutVerts?.size) m.cutVerts = new Set([...m.cutVerts].filter(i => map.has(i)).map(i => map.get(i)));
   m.v = v;
   m.mir = mir;
 }
@@ -155,6 +180,7 @@ export function deleteVertex(m, i) {
 export function mergeVertex(m, i, j, tidy = true) {  // i dropped onto j (tidy=false: several merges, compact once after)
   const pi = m.mir[i]; const pj = m.mir[j];
   const swap = (from, to) => { m.faces = m.faces.map((f) => f.map((x) => (x === from ? to : x))); };
+  if (m.cutVerts?.has(i)) m.cutVerts.add(j);  // an explicit merge carries the surviving point's protection
   swap(i, j);
   if (m.mirror && pi === j && pj === i) {  // two partners merged: one point on the middle
     m.v[j].copy(onMiddle(m.v[j]));
@@ -166,7 +192,7 @@ export function mergeVertex(m, i, j, tidy = true) {  // i dropped onto j (tidy=f
 
 export const snapOwnOrOther = (m, k, skip) => snapPoint(m, k, skip);  // own points (merge) and other masks alike
 export function mergeOwn(m, snaps) {  // drop: merge every own snap (indices stay valid until the single compact)
-  const todo = snaps.filter((sn) => sn && sn.own && sn.k !== sn.i);
+  const todo = snaps.filter((sn) => sn && sn.own && sn.k !== sn.i && !m.cutVerts?.has(sn.k) && !m.cutVerts?.has(sn.i));
   if (!todo.length) return false;
   for (const sn of todo) mergeVertex(m, sn.k, sn.i, false);
   compact(m);

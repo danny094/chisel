@@ -1,34 +1,85 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { previewOn } from './modview.js';
+import { previewClick, previewHover } from './modinput.js';
+import { rulePosition } from './formrules.js';
+import { planeHit } from './select.js';
+import { planeOf, rayOnPlane } from './rigid.js';
 import { $, ui } from '../core.js';
 import { closeCtx, renderFolders } from '../folders.js';
 import { snap } from '../gizmo.js';
 import { cancelCreate, finishCreate, maskStatus, selectMask, updateMaskBar } from './bar.js';
 import { autoPair, dragExtrude, insertOnEdge, moveVertex, pushHistory, snapOwnOrOther, snapshot, startExtrude } from './edit.js';
 import { fillHoleAt } from './fill.js';
-import { edgePoint, finishKnife, knifeNode, knifePreview } from './knife.js';
+import { edgePoint } from './draw.js';
+import { finishKnife, knifeNode, knifePreview } from './knife.js';
 import { pickEdge, pickFace, pickVertex, screenOf } from './pick.js';
 import { relax, relaxAt, relaxCursor, relaxStart } from './relax.js';
 import { finishStroke, ring, strokePreview } from './rings.js';
-import { clearSel, extrudeToCursor, modalDown, modalMove, modalUp, cancelModal, selectEdge, selectFace, selectLoop, selectPoint, startGrab } from './select.js';
+import { clearSel, extrudeToCursor, modalDown, modalMove, modalUp, cancelModal, selectEdge, selectFace, selectLoop, selectPoint, startGrab, updateSelection } from './select.js';
+import { pathGesture, pathTo, selectionFor, setElements } from './selection.js';
+import { refreshSelection } from './selview.js';
 import { saveMask, undoMask } from './save.js';
 import { drawCreation, dropSnaps, extrudeSnaps, snapMark, snapTarget } from './snap.js';
-import { maskById } from './state.js';
+import { ekey, maskById } from './state.js';
 import { surfaceHit } from './surface.js';
 import { paint } from '../paint.js';
 import { controls, maskGroup, mk, renderer, root, vp } from '../scene.js';
 
 // ---- mouse: a capture listener on the viewport runs before the orbit controls and takes the gesture over
 export function maskActive() { return ui.mode === 'full' && !!root && !paint.on && (!!mk.creating || !!maskById(mk.sel)); }
+
+function elementAt(e, m) {
+  if (mk.selMode === 'e') {
+    const edge = pickEdge(e, m);
+    return edge ? ekey(edge.a, edge.b) : null;
+  }
+  const id = mk.selMode === 'f' ? pickFace(e, m) : pickVertex(e, m);
+  return id < 0 ? null : id;
+}
+
+function updatePathPreview(e, m) {
+  // Pointer move supplies fresh coordinates. Key events also update a stationary cursor.
+  const active = m && !previewOn(m) && maskActive() && !mk.modal && !mk.drag && !ring.on && mk.tool === 'edit';
+  const hitCanvas = active && document.elementFromPoint(mk.mouse.clientX, mk.mouse.clientY) === renderer.domElement;
+  const candidate = hitCanvas && pathGesture(e) ? elementAt(mk.mouse, m) : null;
+  const ids = candidate == null ? null : pathTo(m, candidate);
+  const previous = mk.pathPreview;
+  if (!previous && !ids) return;
+  if (previous?.mask === m && ids && ids.length === previous.ids.length && ids.every((id, i) => id === previous.ids[i])) return;
+  mk.pathPreview = ids ? { mask: m, ids } : null;
+  if (m) refreshSelection(m);
+}
+for (const event of ['keydown', 'keyup']) window.addEventListener(event, e => {
+  if (e.key === 'Control' && ['grab','extrude'].includes(mk.modal?.kind)) {
+    mk.mouse.ctrlKey = e.ctrlKey;
+    modalMove(mk.mouse);
+    return;
+  }
+  if (['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) updatePathPreview(e, maskById(mk.sel));
+});
+function clearPreview() {
+  if (!mk.pathPreview) return;
+  mk.pathPreview = null;
+  const m = maskById(mk.sel);
+  if (m) refreshSelection(m);
+}
+window.addEventListener('blur', clearPreview);
+renderer.domElement.addEventListener('pointerleave', clearPreview);
 vp.addEventListener('pointerdown', (e) => {
   if (e.target !== renderer.domElement || !maskActive()) return;
   closeCtx();
-  mk.mouse = { clientX: e.clientX, clientY: e.clientY };
+  mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
   if (mk.modal) {  // a running action (G, S, E, B, C): left button confirms or works, right button cancels
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.button === 2) { cancelModal(); mk.eatMenu = true; }
     else if (e.button === 0) modalDown(e);
+    return;
+  }
+  const preview = !mk.creating && maskById(mk.sel);
+  if (previewOn(preview) && (e.button === 0 || (e.button === 2 && (e.ctrlKey || e.metaKey)))) {
+    if (previewClick(e,preview) !== false) { e.preventDefault(); e.stopImmediatePropagation(); }
     return;
   }
   if (e.button === 2 && (e.ctrlKey || e.metaKey) && mk.tool === 'edit' && !mk.creating && maskById(mk.sel)) {
@@ -40,6 +91,7 @@ vp.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.button !== 0) return;
+  if (mk.creating?.saving) return;
   const base = { x: e.clientX, y: e.clientY };
   if (ring.on) {  // ring mode: the left button draws a stroke across a limb (middle mouse still turns the view)
     controls.enabled = false;
@@ -59,6 +111,13 @@ vp.addEventListener('pointerdown', (e) => {
   const m = maskById(mk.sel);
   const take = () => { controls.enabled = false; try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* lost */ } };
   const tool = mk.tool;
+  selectionFor(m);
+  if (tool === 'edit' && pathGesture(e)) {
+    take();
+    mk.drag = { kind: 'path', m, mode: mk.selMode, ...base };
+    return;
+  }
+  clearPreview();
   if (e.altKey && tool !== 'fill') {  // Alt+click: the edge loop (Shift+Alt adds it)
     const ed = pickEdge(e, m);
     mk.drag = { kind: 'none', ...base };
@@ -107,7 +166,7 @@ vp.addEventListener('pointerdown', (e) => {
 export let maskMove = null;
 window.addEventListener('pointermove', (e) => {
   if (!maskGroup.visible) return;
-  mk.mouse = { clientX: e.clientX, clientY: e.clientY };
+  mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
   const queued = !!maskMove;
   maskMove = e;
   if (queued) return;
@@ -125,6 +184,10 @@ window.addEventListener('pointermove', (e) => {
       if (sn) hit = { p: sn.p, n: hit.n, snap: sn };
       snapMark(sn);
       if (hit) { mk.creating.pts[d.k] = hit; d.moved = true; drawCreation(); }
+      return;
+    }
+    if (!d && previewOn(m) && !mk.creating && ev.target === renderer.domElement && !ev.buttons) {
+      previewHover(ev,m);
       return;
     }
     relaxCursor(ev);
@@ -145,8 +208,8 @@ window.addEventListener('pointermove', (e) => {
     }
     if (d && d.kind === 'part') {  // dragging an edge or face moves it (and the rest of the selection when it is chosen)
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 4) return;
-      const f = d.fi >= 0 ? d.m.faces[d.fi] : null;
-      const inSel = d.ed ? mk.selPts.has(d.ed.a) && mk.selPts.has(d.ed.b) : f && f.every((i) => mk.selPts.has(i));
+      const selected = selectionFor(d.m)?.selected;
+      const inSel = selected?.has(d.ed ? ekey(d.ed.a, d.ed.b) : d.fi);
       if (!inSel) { if (d.ed) selectEdge(d.ed, false); else selectFace(d.fi, false); }
       mk.drag = null;
       startGrab(true);
@@ -154,8 +217,10 @@ window.addEventListener('pointermove', (e) => {
     }
     if (d && (d.kind === 'vertex' || d.kind === 'edge')) {
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 4 && !d.moved) return;
-      const hit = surfaceHit(ev);
-      if (!hit) return;
+      const q = d.kind === 'vertex' ? planeOf(d.m, d.i) : null;  // a rigid point slides in its plane
+      const point = d.kind === 'vertex' && d.m.v[d.i];
+      const hit = q ? { p: rayOnPlane(ev,q) } : point && rulePosition(d.m,d.i,point) ? { p: planeHit(ev,d.before.v[d.i]) } : surfaceHit(ev);
+      if (!hit?.p) return;
       d.moved = true;
       if (d.kind === 'vertex') {
         moveVertex(d.m, d.i, hit.p);
@@ -180,11 +245,13 @@ window.addEventListener('pointermove', (e) => {
       const fi = sm === 'f' ? pickFace(ev, m) : -1;
       const hov = i >= 0 ? { i } : ed ? { edge: ed } : fi >= 0 ? { face: fi } : null;
       const id = (h) => (!h ? '' : h.i != null ? `v${h.i}` : h.edge ? `e${h.edge.a},${h.edge.b}` : `f${h.face}`);
-      if (sm === 'v' ? (hov?.i ?? -1) !== (mk.hover?.i ?? -1) : id(hov) !== id(mk.hover)) mk.dirty.add(m.id);
+      const changed = id(hov) !== id(mk.hover);
       mk.hover = hov;
+      if (changed) refreshSelection(m);
       vp.classList.toggle('on-point', i >= 0);
       vp.classList.toggle('on-edge', !!ed || fi >= 0);
     }
+    updatePathPreview(ev, m);
   });
 });
 
@@ -199,6 +266,19 @@ window.addEventListener('pointerup', (e) => {
   if (d.kind === 'ring') { finishStroke(d.x, d.y, e.clientX, e.clientY); return; }
   if (d.kind === 'cpoint') return;
   if (d.kind === 'none') return;
+  if (d.kind === 'path') {
+    clearPreview();
+    if (!click || maskById(mk.sel) !== d.m || mk.selMode !== d.mode) return;
+    const target = elementAt(e, d.m);
+    if (target == null) return;
+    const start = selectionFor(d.m)?.anchor;
+    const path = start == null ? [target] : pathTo(d.m, target);
+    if (!path) { maskStatus('Kein zusammenhängender Pfad zum Ziel.', true); return; }
+    setElements(d.m, path, start ?? target);
+    updateSelection(d.m);
+    maskStatus('');
+    return;
+  }
   if (d.kind === 'relax') {
     if (!d.go && d.pt >= 0) { selectPoint(d.pt, true); return; }  // Shift+click on a point, edge or face
     if (!d.go && d.ed) { selectEdge(d.ed, true); return; }
@@ -210,7 +290,7 @@ window.addEventListener('pointerup', (e) => {
     return;  // Enter cuts
   }
   if (d.kind === 'click') {
-    if (!click || !mk.creating) return;
+    if (!click || !mk.creating || mk.creating.saving || mk.creating.pts.length === 4) return;
     let hit = surfaceHit(e);
     if (!hit) { maskStatus('Direkt auf das Modell klicken.', true); return; }
     const sn = snapTarget(hit.p, null);
@@ -218,7 +298,6 @@ window.addEventListener('pointerup', (e) => {
     mk.creating.pts.push(hit);
     drawCreation();
     updateMaskBar();
-    if (mk.creating.pts.length === 4) finishCreate();
     return;
   }
   if (d.kind === 'part') {  // a click on an edge or face chooses it
@@ -265,9 +344,15 @@ vp.addEventListener('contextmenu', (e) => {
 }, true);
 
 $('maskMirror').addEventListener('change', (e) => {
-  mk.mirror = e.target.checked;
+  if (mk.creating) {
+    if (mk.creating.saving) return;
+    mk.creating.mirror = e.target.checked;
+    drawCreation();
+    updateMaskBar();
+    return;
+  }
   const m = maskById(mk.sel);
-  if (!m) { updateMaskBar(); return; }
+  if (!m) return;
   pushHistory(m, snapshot(m));
   m.mirror = e.target.checked;
   if (m.mirror) autoPair(m);
@@ -275,4 +360,5 @@ $('maskMirror').addEventListener('change', (e) => {
   saveMask(m);
 });
 $('maskUndo').addEventListener('click', undoMask);
-$('maskDone').addEventListener('click', () => { if (mk.creating) cancelCreate(); else selectMask(null); });
+$('maskCancelCreate').addEventListener('click', cancelCreate);
+$('maskDone').addEventListener('click', () => { if (mk.creating) finishCreate(); else selectMask(null); });

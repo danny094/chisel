@@ -21,6 +21,7 @@ export function ensureSurface() {
   refreshSkinBounds();
   mk.posed = true;
   const parts = [];
+  const partEnds = [];
   let total = 0;
   root.traverse((o) => { if (o.isMesh) { parts.push(o); total += o.geometry.attributes.position.count; } });
   const pos = new Float32Array(total * 3);
@@ -40,6 +41,7 @@ export function ensureSurface() {
     if (g.index) for (let q = 0; q < g.index.count; q++) idx[k++] = off + g.index.getX(q);
     else for (let q = 0; q < p.count; q++) idx[k++] = off + q;
     off += p.count;
+    partEnds.push(off);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -55,7 +57,7 @@ export function ensureSurface() {
   mesh.updateMatrixWorld(true);
   const r = Math.max(geo.boundingSphere?.radius || 1, 0.01);
   // lift: the drawn net floats this far over the surface; mid: points closer to X = 0 count as "on the middle"
-  mk.surface = { geo, mesh, r, lift: r * 0.003, mid: r * 0.005 };
+  mk.surface = { geo, mesh, partEnds, r, lift: r * 0.003, mid: r * 0.005 };
   return mk.surface;
 }
 
@@ -70,8 +72,17 @@ export function faceNormal(fi) {
   return _fb.sub(_fa).cross(_fc.sub(_fa)).normalize().clone();
 }
 
-// closest point of the original (and its normal); without the BVH library the point stays where it is
+// closest point of the original (and its normal); without the BVH library the point stays where it is.
+// While a mask "Frei im Raum" (m.space) is edited, its tools keep their points where they are: the point stays,
+// only the model's normal there is given (the net still knows its outside).
+const spaceEdit = () => !!mk.sel && !!mk.list.find((x) => x.id === mk.sel)?.space;
 export function surfSnap(p) {
+  const r = modelSnap(p);
+  if (spaceEdit()) r.p = p.clone();
+  return r;
+}
+/** the model's closest point, also for a mask "Frei im Raum" */
+export function modelSnap(p) {
   const s = mk.surface;
   if (!s || !s.geo.boundsTree) return { p: p.clone(), n: null };
   const t = s.geo.boundsTree.closestPointToPoint(p, {});

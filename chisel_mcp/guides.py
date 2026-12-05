@@ -9,6 +9,10 @@ runs through its points and over the high spots of the form between them (dents 
 line is meant on both sides of X = 0. Nothing is created in Blender; agents read them with guides_list.
 """
 
+from copy import deepcopy
+
+from .guide_nodes import connect_start, update_points
+
 import math
 import re
 import time
@@ -74,17 +78,33 @@ def all_guides(project):
         return [dict(g) for g in project.state.get("guides", [])]
 
 
+def _commit(project, guides, next_id=None):
+    state = project.state
+    old_guides = state.get("guides", [])
+    old_id = state.get("next_guide", 1)
+    state["guides"] = guides
+    if next_id is not None:
+        state["next_guide"] = next_id
+    try:
+        project._save()
+    except Exception:
+        state.update(guides=old_guides, next_guide=old_id)
+        raise
+
+
 def add(project, data):
     with project._lock:
-        guides = project.state.setdefault("guides", [])
+        guides = deepcopy(project.state.get("guides", []))
         if len(guides) >= MAX_GUIDES:
             raise ValueError(f"At most {MAX_GUIDES} lines per project.")
         guide = _clean(data)
-        guide["id"] = "g%04d" % project.state.setdefault("next_guide", 1)
+        next_id = project.state.get("next_guide", 1)
+        guide["id"] = "g%04d" % next_id
         guide["created"] = _now()
-        project.state["next_guide"] += 1
+        if "anchor" in data:
+            connect_start(guides, guide, data["anchor"])
         guides.append(guide)
-        project._save()
+        _commit(project, guides, next_id + 1)
     project.events.publish("guides", {"id": guide["id"]})
     return dict(guide)
 
@@ -93,12 +113,16 @@ def update(project, gid, changes):
     if not isinstance(changes, dict):
         raise ValueError("Body must be a JSON object")
     with project._lock:
-        guide = next((g for g in project.state.get("guides", []) if g["id"] == gid), None)
+        guides = deepcopy(project.state.get("guides", []))
+        guide = next((g for g in guides if g["id"] == gid), None)
         if guide is None:
             return None
-        guide.update(_clean(changes, guide))
+        new = _clean(changes, guide)
+        if "points" in changes:
+            update_points(guides, guide, new, changes)
+        guide.update(new)
         guide["changed"] = _now()
-        project._save()
+        _commit(project, guides)
     project.events.publish("guides", {"id": gid})
     return dict(guide)
 

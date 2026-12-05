@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 danny and Chisel contributors
+// English for the transform feedback, Bevel / Inset / Loop Cut status, shape rules, Modifier panel, Straight box and
+// a few older texts that still showed in German (dev.46). Loaded after i18n_masks.js and before i18n.js: it adds
+// to the same tables. A text joined with " · " that has no entry of its own is translated part by part (i18n.js).
+(() => {
+  const more = window.chiselI18nMore;
+  const tr = (s) => (window.chiselT ? window.chiselT(s) : s);
+  const n1 = (n, one, many) => `${n} ${n === '1' ? one : many}`;
+  const mmEn = (s) => s.replace(/(\d),(\d)/g, '$1.$2');
+  const width = (w) => mmEn(w).replace('Maximum; angefordert', 'maximum; requested');
+  Object.assign(more.exact, {
+    // transform feedback and key line (G / E)
+    'Magnet an': 'Magnet on', 'Magnet aus': 'Magnet off', 'Magnet pausiert': 'Magnet paused', 'Bewegung gesperrt': 'Move blocked',
+    'Eigener Bezug': 'Own base', 'In dieser Ebene': 'In this plane', '90° zur Kante': '90° to the edge',
+    'Der Oberfläche folgen': 'Follow the surface', 'Bezugspunkt wählen': 'Pick a base point', 'Zugrichtung': 'Pull direction',
+    'zur exakten Bewegung': 'back to the exact move', 'Magnet umkehren': 'Invert magnet', 'Kantengleiten': 'Edge slide',
+    'Zugrichtung X/Y/Z wählen': 'Choose the pull direction X/Y/Z', 'Maus ↑/↓': 'Mouse ↑/↓', 'Herausziehen': 'Extrude',
+    'Referenz mit Klick / Enter wählen': 'pick the reference with click / Enter', 'Auf eine plane Gitterfläche zeigen': 'Point at a flat cage face',
+    'Auf eine Gitterkante zeigen': 'Point at a cage edge', 'Referenzkante hat keine messbare Länge': 'The reference edge has no measurable length',
+    'Mehrere Kanten am Zeiger': 'Several edges at the pointer', 'eine Kantenmitte wählen': 'pick an edge middle',
+    'Referenzkante kippt aus der Ebene': 'The reference edge tilts out of the plane',
+    'Spiegelmitte': 'mirror middle', 'geschützte gerade Kante': 'protected straight edge', 'geschützte Ebene': 'protected plane', 'Spiegelung': 'mirroring',
+    'Vorlage hier nicht eindeutig': 'The surface is ambiguous here', 'In dieser Zugrichtung endet die Oberfläche': 'The surface ends in this pull direction',
+    'Startpunkt liegt außerhalb der Vorlage': 'The start point lies outside the surface', 'Kein eindeutiger zusammenhängender Oberflächenweg': 'No unique connected path over the surface',
+    'Die neue Kante zuerst verschieben oder mit Esc abbrechen.': 'Move the new edge first, or cancel with Esc.',
+    'Neue Maske im Ordner': 'New mask in folder', 'Zum Starten im Ordner auf + klicken': 'Click + in a folder to start',
+    // Bevel, Inset, Loop Cut, Modifier panel
+    'Bevel: erst Kanten markieren.': 'Bevel: mark edges first.', 'Links/rechts: Breite': 'Left/right: width', 'Links/rechts: Offset': 'Left/right: offset',
+    'Shift: fein': 'Shift: fine', 'B: mm-Eingabe': 'B: type mm', 'B: zurück zur Maus': 'B: back to the mouse', 'Zahl: mm': 'number: mm',
+    'Rad/±: Segmente': 'Wheel/±: segments', 'Enter: übernehmen': 'Enter: confirm',
+    'Für dieses Werkzeug den Bevel anwenden oder das Vorschauauge schließen.': 'For this tool, apply the bevel or close the preview eye.',
+    'Bevel-Vorschau wird berechnet.': 'Computing the bevel preview.', 'Basiselement gewählt · G zum Verschieben.': 'Base element selected · G to move.',
+    'Dieses Element entsteht durch den Bevel. Zum Bearbeiten zuerst den Modifier anwenden.': 'This element is made by the bevel. Apply the modifier first to edit it.',
+    'Zum Anwenden den Bevel einblenden und die Vorschau abwarten.': 'To apply, show the bevel and wait for its preview.',
+    'Die Maske hat sich inzwischen geändert. Bitte noch einmal anwenden.': 'The mask has changed in the meantime. Please apply again.',
+    'Eine spätere Bevel-Kante würde ihre Zuordnung verlieren. Zuerst den Stapel anpassen.': 'A later bevel edge would lose its assignment. Adjust the stack first.',
+    'Einzelnes Anwenden würde das sichtbare Stapelergebnis ändern.': 'Applying this one alone would change the visible stack result.',
+    'Vorschau einschalten': 'Show preview', 'Vorschau ausschalten (auch „Netz erzeugen“ lässt ihn dann weg)': 'Hide preview (“Make mesh” then leaves it out too)',
+    'Vorschau: Basiselement anklicken und mit G verschieben. Neue Bevel-Elemente nach Anwenden bearbeiten.': 'Preview: click a base element and move it with G. Edit new bevel elements after applying.',
+    // shape rules and binding
+    'Konflikt mit einer geschützten Ebene.': 'Conflicts with a protected plane.', 'Konflikt mit einer geraden Kantenkette.': 'Conflicts with a straight edge chain.',
+    'Eine offene, unverzweigte Kette wählen.': 'Choose an open, unbranched chain.', 'Nur eine zusammenhängende Kette wählen.': 'Choose only one connected chain.',
+    'Erst die Kanten der Kette wählen.': 'Choose the edges of the chain first.', 'Erst die Flächen des Bereichs wählen.': 'Choose the faces of the region first.',
+    'Einen zusammenhängenden Bereich wählen.': 'Choose one connected region.', 'Gespiegelte Kante fehlt.': 'The mirrored edge is missing.',
+    'Gespiegelte Fläche fehlt.': 'The mirrored face is missing.', 'Spiegelseiten einzeln oder vollständig wählen.': 'Choose the mirror sides separately or completely.',
+    'Widersprüchliche Ziele am Spiegelrand.': 'Conflicting targets at the mirror border.', 'Konflikt mit der Spiegelmitte.': 'Conflicts with the mirror middle.',
+    'Konflikt mit einer vorhandenen Ebene.': 'Conflicts with an existing plane.', 'Der Bereich ist gekrümmt. Zuerst gezielt planarisieren.': 'The region is curved. Planarize it first.',
+    'Bereich überschneidet eine geschützte Ebene.': 'The region overlaps a protected plane.', 'Die Ziele der Spiegelpartner widersprechen sich.': 'The targets of the mirror partners contradict each other.',
+    'Die alte Punktebene ist rundum geteilt. Angrenzende Flächen mit auswählen.': 'The old point plane is split all around. Select the adjacent faces too.',
+    'Auswahl hat keine eindeutige Ebene.': 'The selection has no unique plane.', 'Die Endpunkte fallen zusammen.': 'The end points coincide.',
+    'Bearbeitung ersetzt ein geregeltes Element. Zuerst seine Bindung oder Formregel lösen.': 'This edit replaces a ruled element. Release its binding or shape rule first.',
+    'Maske geändert. Auswahl erneut prüfen.': 'Mask changed. Check the selection again.', 'Flächenauswahl übernommen.': 'Face selection taken over.',
+    'Ausgewählt:': 'Selected:', 'Keine ausdrückliche Auswahl.': 'No explicit selection.', '(mit Spiegelgegenstück)': '(with mirror counterpart)',
+    'Kanten': 'Edges', '· Bewegte Punkte:': '· Moved points:', '· Maximaler Versatz:': '· Maximum offset:',
+    'Keine (weiteren) flachen Bereiche gefunden: das Modell unter den Flächen ist nicht eben genug.': 'No (further) flat regions found: the model under the faces is not flat enough.',
+    'Maske geändert. „Gerade“ bitte noch einmal einschalten.': 'Mask changed. Please switch “Straight” on again.',
+    // failures, panels, page
+    'Reparieren fehlgeschlagen:': 'Repair failed:', 'Vierecke bilden fehlgeschlagen:': 'Quadrangulate failed:', 'Export fehlgeschlagen:': 'Export failed:',
+    'Abwickeln fehlgeschlagen:': 'Unwrap failed:', '(nur markierte)': '(marked only)', 'Ganze Linie': 'Whole line',
+    'Bestätigen': 'Confirm', 'Vorschau': 'Preview', 'Snap-Ziel für E und G': 'Snap target for E and G', 'Vier Punkte setzen': 'Place four points',
+    'Zwei Ringe zeichnen': 'Draw two rings', 'Nur PNG, JPEG oder WebP': 'Only PNG, JPEG or WebP', 'Generiert': 'Generated', 'erledigt': 'done', 'gesperrt': 'locked',
+    'waagerecht': 'horizontal', 'senkrecht (Z)': 'vertical (Z)', 'waagerecht (X)': 'horizontal (X)', 'waagerecht (Y)': 'horizontal (Y)',
+    'Wie stark sich das Modell unter einem Bereich insgesamt biegen darf, um noch als eben zu gelten. Klein halten: Rundungen und Zylinder bleiben dann rund.': 'How much the model under a region may bend overall and still count as flat. Keep it small: roundings and cylinders then stay round.',
+    'Wie weit das Modell unter einer Ebene davon abweichen darf': 'How far the model under a plane may deviate from it',
+  });
+  more.patterns.push(
+    [/^Abstand zum Ziel: ([\d.,]+) mm$/, (m, d) => `Distance to target: ${mmEn(d)} mm`],
+    [/^Zugrichtung ([XYZ])$/, 'Pull direction $1'],
+    [/^(Verschieben|Herausziehen) entlang ([XYZ])$/, (m, w, a) => `${w === 'Verschieben' ? 'Move' : 'Extrude'} along ${a}`],
+    [/^(Verschieben|Herausziehen) frei$/, (m, w) => `${w === 'Verschieben' ? 'Move' : 'Extrude'} freely`],
+    [/^(Punkt|Kante|Fläche) (wählen|verschieben)$/, (m, w, v) => `${v === 'wählen' ? 'select' : 'move'} ${{ Punkt: 'point', Kante: 'edge', 'Fläche': 'face' }[w]}`],
+    [/^(\d+) Flächen?$/, (m, n) => n1(n, 'face', 'faces')], [/^(\d+) Randkanten?$/, (m, n) => n1(n, 'border edge', 'border edges')],
+    [/^Eingabe: (.*) mm$/, 'Input: $1 mm'], [/^Maske (\d+)$/, 'Mask $1'], [/^Maske „(.+)“$/, 'Mask “$1”'], [/^(\d+) Masken \((.+)\)$/, '$1 masks ($2)'],
+    [/^Bevel-Modifier (.+) · (\d+) Seg\. \(Vorschau von Blender\) · (.+) · Rad\/±: Segmente · Enter: übernehmen$/,
+      (m, w, n, input) => `Bevel modifier ${width(w)} · ${n} seg. (preview by Blender) · ${input.split(' · ').map(tr).join(' · ')} · Wheel/±: segments · Enter: confirm`],
+    [/^Offset ([\d.]+) mm(.*?) · (\d+) Seg\. · (.+) · Rad\/±: Segmente · Enter: übernehmen$/,
+      (m, w, rest, n, input) => `Offset ${w} mm${width(rest)} · ${n} seg. · ${input.split(' · ').map(tr).join(' · ')} · Wheel/±: segments · Enter: confirm`],
+    [/^Bevel-Modifier: (\d+) Kanten?, (.+), (\d+) Segmente?\. Echt erst bei „Netz erzeugen“ oder „Anwenden“\.$/,
+      (m, e, w, s) => `Bevel modifier: ${n1(e, 'edge', 'edges')}, ${width(w)}, ${n1(s, 'segment', 'segments')}. Real only at “Make mesh” or “Apply”.`],
+    [/^Loop Cut: (\d+) Schnitte? durch (\d+) Flächen?( \(nur markierte\))?\. Mausrad: mehr \/ weniger, Klick: schneiden\.$/,
+      (m, c, f, only) => `Loop cut: ${n1(c, 'cut', 'cuts')} through ${n1(f, 'face', 'faces')}${only ? ' (marked only)' : ''}. Wheel: more / fewer, click: cut.`],
+    [/^Reparieren: nichts zu tun( \(nur markierte\))?\.$/, (m, only) => `Repair: nothing to do${only ? ' (marked only)' : ''}.`],
+    [/^Repariert( \(nur markierte\))?: (.+)\. Strg\+Z nimmt alles zurück\.$/, (m, only, parts) => `Repaired${only ? ' (marked only)' : ''}: ${parts}. Ctrl+Z undoes it all.`],
+    [/^Bevel anwenden \((\d+) Kanten?, ([\d.,]+) mm\)\?\n\nDie Rundung wird echte Geometrie im Gitter\. Zurück geht es danach nur mit Rückgängig\.$/,
+      (m, e, w) => `Apply the bevel (${n1(e, 'edge', 'edges')}, ${mmEn(w)} mm)?\n\nThe rounding becomes real geometry in the cage. Afterwards only Undo goes back.`],
+    [/^Bevel angewendet: (\d+) neue Flächen im Gitter \(frei, sie behalten ihre Rundung\)\.$/, 'Bevel applied: $1 new faces in the cage (free, they keep their rounding).'],
+    [/^Bevel · (\d+) Kanten?$/, (m, e) => `Bevel · ${n1(e, 'edge', 'edges')}`],
+    [/^, aktiv: „(.+)“$/, ', active: “$1”'],
+    [/^(.+): Maus bewegen, X \/ Y \/ Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab\.$/, (m, a) => `${tr(a)}: move the mouse, X / Y / Z locks an axis, click or Enter confirms, Esc cancels.`],
+    [/^(.+?): (.+)\. Strg\+Z macht es rückgängig\.$/, (m, a, b) => `${tr(a)}: ${tr(b)}. Ctrl+Z undoes it.`],
+    [/^Drehen: (.+)$/, 'Rotate: $1'], [/^Skalieren: (.+)$/, 'Scale: $1'],
+    [/^Glatt: (\d+) Flächen liegen auf der geglätteten Form \(Unebenheiten bis ([\d.,]+) mm\)\.$/, (m, n, mm) => `Smooth: ${n} faces lie on the smoothed form (bumps up to ${mmEn(mm)} mm).`],
+    [/^Exakt: (\d+) Flächen liegen genau auf dem Modell\.$/, 'Exact: $1 faces lie exactly on the model.'],
+    [/^Frei: (\d+) Flächen dürfen jetzt vom Modell abstehen\. Sie bleiben beim Verschieben, wo du sie hinlegst\.$/, 'Free: $1 faces may now stand off the model. They stay where you put them when you move them.'],
+    [/^(.+) löschen\? Die Objekte in Blender werden mit entfernt\.$/, (m, w) => `Delete ${tr(w)}? Its objects in Blender are removed too.`],
+    [/^Gerade: (\d+) neue Flächen? eingeordnet\.$/, (m, n) => `Straight: ${n1(n, 'new face', 'new faces')} sorted in.`],
+    [/^(\d+) Ebenen? aus (\d+) von (\d+) Flächen \(türkis\) · bewegte Punkte: (\d+) · größter Versatz: ([\d.,]+) mm \(rote Linien\)\. Der Rest bleibt organisch\.$/,
+      (m, p, a, b, n, d) => `${n1(p, 'plane', 'planes')} from ${a} of ${b} faces (turquoise) · moved points: ${n} · largest offset: ${mmEn(d)} mm (red lines). The rest stays organic.`],
+    [/^Gerade: (\d+) geschützte Ebenen?\. Ausschalten macht sie wieder organisch\.$/, (m, n) => `Straight: ${n1(n, 'protected plane', 'protected planes')}. Switching it off makes them organic again.`],
+    [/^Gegenseite neu als Spiegelbild der (linken|rechten) Modellseite aufgebaut \((\d+) Punkte ohne Partner vorher\)\.(?: (\d+) Flächen über der Mitte ließen sich nicht zuordnen und fielen weg\.)? Strg\+Z nimmt es zurück\.$/,
+      (m, side, u, lost) => `Other side rebuilt as the mirror image of the ${side === 'linken' ? 'left' : 'right'} side of the model (${u} points without a partner before).${lost ? ` ${lost} faces across the middle could not be matched and were dropped.` : ''} Ctrl+Z undoes it.`],
+    [/^Vierecke gebildet( \(nur markierte\))?: N-Ecke (\d+) → (\d+), Dreiecke (\d+) → (\d+)$/, (m, only, a, b, c, d) => `Quadrangulated${only ? ' (marked only)' : ''}: n-gons ${a} → ${b}, triangles ${c} → ${d}`],
+    [/^Du siehst (.+), Blender ist bei (.+)\. Masken gehören zum aktuellen Stand\.$/, 'You are looking at $1, Blender is at $2. Masks belong to the current state.'],
+    [/^Gespeichert als (.+): (.+)\. Der Agent findet die Ebenen mit parts_list\.$/, 'Saved as $1: $2. The agent finds the layers with parts_list.'],
+    [/^Referenz (.+) groß öffnen$/, 'Open reference $1 large'], [/^Referenz (.+) löschen$/, 'Delete reference $1'], [/^Objekte von (.+) löschen$/, 'Delete the objects of $1'],
+    [/^Bild (.+) löschen\? Das lässt sich nicht rückgängig machen\.$/, 'Delete image $1? This cannot be undone.'],
+    [/^(.+) auf Civitai gefunden$/, '$1 found on Civitai'], [/^(.+) nicht dort$/, '$1 not there'],
+    [/^Entlang der ([XYZ])-Achse ausrichten$/, 'Align along the $1 axis'], [/^(.+) von Punkt (\d+)$/, '$1 of point $2'],
+    [/^Punkt (\d+) von „(.+)“( gespiegelt)?$/, (m, n, l, mir) => `Point ${n} of “${l}”${mir ? ' mirrored' : ''}`],
+    // guide lines (their angle line is joined with " · ", see i18n.js)
+    [/^Achse ([XYZ])$/, 'Axis $1'], [/^Punkt (\d+)$/, 'Point $1'], [/^Weg (.+)$/, 'Distance $1'], [/^Farbe (\d+)$/, 'Colour $1'],
+    [/^Neigung (.+)$/, 'Slope $1'], [/^Richtung (.+)$/, 'Direction $1'], [/^eingerastet (.+)$/, (m, l) => `snapped ${tr(l)}`],
+    [/^auf (.+)$/, (m, l) => `on ${tr(l)}`], [/^(.+), (Neigung|Richtung) (.+)$/, (m, a, w, d) => `${tr(a)}, ${w === 'Neigung' ? 'slope' : 'direction'} ${d}`],
+    [/^Referenz (\d+)$/, 'Reference $1'],
+    [/^Trigger abgeglichen: (.+)\.$/, (m, l) => `Triggers matched: ${l.split(', ').map((x) => x.replace(/^(\d+) auf Civitai gefunden$/, '$1 found on Civitai')
+      .replace(/^(\d+) nicht dort$/, '$1 not there').replace(/^(\d+) fehlgeschlagen \((.*)\)$/, '$1 failed ($2)')).join(', ')}.`],
+  );
+  Object.assign(more.exact, { 'angepasst': 'adjusted' });
+})();

@@ -72,6 +72,7 @@ export function mirrorSides(m, sign) {  // keep the side with x * sign > 0 and t
     if (mf.some((x, k) => mf.indexOf(x) !== k)) continue;  // a face lying on the middle: only once
     if (f.some((i) => Math.abs(m.v[i].x) > MID)) faces.push(mf);
   }
+  if (m.cutVerts?.size) m.cutVerts = new Set([...m.cutVerts].filter(i => map.has(i)).flatMap(i => [map.get(i), twin.get(i)]));
   m.v = v; m.faces = faces; m.mir = mir;
   return { lost };
 }

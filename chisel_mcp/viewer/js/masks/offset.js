@@ -14,6 +14,9 @@ const PULL_STEP = 0.002;  // one step = 0.2 % of the camera distance (1 mm at 50
 export const offset = { pull: 3, mm: 0 };
 try { Object.assign(offset, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* storage blocked */ }
 export const pullUniform = { value: offset.pull * PULL_STEP };
+let pullScale = 1;  // smaller in an orthographic axis view (viewortho.js): the camera is much farther away there
+/** the pull as a share of the camera distance, times `k` (so it stays the same in millimetres) */
+export function setPullScale(k) { pullScale = k; pullUniform.value = offset.pull * PULL_STEP * pullScale; }
 
 /** Let a material of the drawn net use the pull toward the camera. */
 export function withPull(material) {
@@ -41,7 +44,7 @@ function show() {
 
 $('maskPull').addEventListener('input', (e) => {
   offset.pull = Number(e.target.value);
-  pullUniform.value = offset.pull * PULL_STEP;
+  pullUniform.value = offset.pull * PULL_STEP * pullScale;
   $('maskPullVal').textContent = String(offset.pull);
   save();
 });

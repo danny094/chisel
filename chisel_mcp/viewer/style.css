@@ -373,9 +373,13 @@ body.full-ui .player{display:none}
 .maskhead .check,#maskProps .check{display:flex;gap:6px;align-items:center;color:var(--text-2)}
 .maskhead .check input,#maskProps .check input{width:16px;height:16px;accent-color:var(--mint)}
 .mini-slider{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted-2)}
+.mod-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:2px 0}
+.mod-row .mod-name{flex:1 1 auto;text-align:left}
+.mod-row input[type=number]{padding:2px 4px}
 .mini-slider input[type=range]{width:90px;accent-color:var(--mint)}
 .masktools{top:60px;left:10px;display:flex;flex-direction:column;gap:3px;padding:4px;border-radius:9px;background:rgba(20,21,24,.94);border:1px solid rgba(255,255,255,.09);z-index:5}
 .masktools .mtool{width:34px;height:34px;display:flex;align-items:center;justify-content:center;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--text-2)}
+#maskCreateTools .mtool{width:auto;justify-content:flex-start;gap:5px;padding:0 7px}
 .masktools .mtool:hover{background:#2a2c31}
 .masktools .mtool[aria-pressed="true"]{background:rgba(20,38,34,.9);border-color:rgba(125,227,194,.5);color:#cfeee3}
 .maskfoot{left:0;right:0;bottom:0;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:6px 12px;background:rgba(16,17,20,.92);border-top:1px solid rgba(255,255,255,.08);font-size:11.5px;color:var(--muted-2);z-index:5}
@@ -511,6 +515,7 @@ body.ws-image .layout,body.ws-image #bannerWatch{display:none}
   body:not(.ws-image) .app{height:100vh;min-height:0;overflow:hidden}
   .layout{flex-wrap:nowrap;min-height:0;padding-bottom:16px}
   .main{min-height:0}
+  .vprow{flex:1;min-height:0}
   .vp{flex:1;height:auto;min-height:0}
   .vcol{min-height:0}
   #versionsCard{flex:1;height:auto;min-height:0}
@@ -535,3 +540,52 @@ body.ws-image .layout,body.ws-image #bannerWatch{display:none}
 .movegizmo .mg-ring{fill:transparent;stroke:#fff;stroke-width:2;pointer-events:all;cursor:grab;opacity:.9}
 .movegizmo .mg-ring:hover{stroke-width:3.5;opacity:1}
 .movegizmo .mg-axisline{stroke-width:1.5;opacity:.85}
+/* the UV view next to the 3D view (Full mode, masks/uvpane.js) */
+.vprow{display:flex;gap:12px;min-width:0}
+.vprow > .vp{flex:1 1 auto;min-width:0}
+.uvpane{flex:0 0 min(44%,880px);height:clamp(480px,80vh,880px);display:flex;flex-direction:column;border-radius:var(--r);overflow:hidden;border:1px solid rgba(255,255,255,.08);background:#121316}
+.uvpane[hidden]{display:none}
+.uvhead{display:flex;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,.08);color:var(--bone);font-size:13px}
+.uvhead .grow{flex:1}
+.uvhead select{height:32px;border-radius:8px;background:#1b1c20;color:var(--bone);border:1px solid rgba(255,255,255,.12);padding:0 6px}
+.uvhead .icon-btn{width:32px;height:32px}
+.uvcanvas{flex:1;min-height:0;position:relative}
+.uvcanvas canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}  /* its pixel size never feeds back into the layout */
+.uvfoot{padding:6px 10px;border-top:1px solid rgba(255,255,255,.08);color:var(--text-2);font-size:12px;min-height:30px}
+.uvfoot a{color:#7de3c2;margin-right:10px}
+body:not(.full-ui) #uvToggle,body:not(.full-ui) .uvpane{display:none}
+
+#rulePreview { position: fixed; margin: auto 1rem 1rem auto; max-width: 24rem; color: var(--text); background: var(--panel, #272a30); border: 1px solid #777; border-radius: .4rem; padding: 1rem; }
+#rulePreview::backdrop { background: transparent; }
+#ruleConflict:not([hidden]) { display: block; margin-bottom: .6rem; }
+
+/* icons (icons.js): clay icons in the mask head bar, tool shelf and panel */
+.ico{display:inline-flex;flex:none;line-height:0}
+.ico svg{width:100%;height:100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.masktools .mtool .ico,.guidetool .mtool .ico{width:26px;height:26px}
+.maskhead .selmode button{display:flex;align-items:center;padding:0 7px}
+.maskhead .selmode .ico{width:20px;height:20px}
+.itog{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:28px;border-radius:7px;border:1px solid #33353b;background:#24262b;cursor:pointer}
+.itog input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.itog .ico{width:21px;height:21px}
+.itog:hover{background:#2a2c31}
+.itog:has(input:checked){background:rgba(20,38,34,.9);border-color:rgba(125,227,194,.55)}
+.itog:has(input:focus-visible){outline:2px solid var(--mint);outline-offset:1px}
+.itog:has(input:disabled){opacity:.45;cursor:default}
+.btn-ico{display:inline-flex;align-items:center;justify-content:center;padding:2px 5px}
+.btn-ico .ico{width:18px;height:18px}
+#maskProps summary .ico,#maskObjCard summary .ico{width:16px;height:16px;vertical-align:-3px;margin-right:7px}
+#maskProps .plabel{font-size:11px;color:var(--muted-2);margin-top:2px}
+#maskProps .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(82px,1fr));gap:6px;width:100%}
+#maskProps .tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 4px 6px;border-radius:8px;border:1px solid #33353b;background:#24262b;color:var(--text-2);font:inherit;font-size:11px;line-height:1.25;text-align:center;cursor:pointer}
+#maskProps .tile:hover{background:#2a2c31}
+#maskProps .tile .ico{width:28px;height:28px}
+#maskProps .tile:disabled{opacity:.45;cursor:default}
+#maskProps label.tile input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+#maskProps label.tile:has(input:checked){background:rgba(20,38,34,.9);border-color:rgba(125,227,194,.55);color:#cfeee3}
+#maskProps .tile:focus-visible,#maskProps label.tile:has(input:focus-visible){outline:2px solid var(--mint);outline-offset:1px}
+#maskProps .ico-inline{width:18px;height:18px;vertical-align:-4px;margin-right:4px}
+#maskProps .adv{width:100%}
+#maskProps .adv>summary{font-size:11.5px;color:var(--muted-2);cursor:pointer}
+.mod-row .btn-ico{padding:1px 3px}

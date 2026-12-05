@@ -13,6 +13,21 @@
   document.documentElement.lang = lang;
 
   const EXACT = {
+    'Vier Punkte setzen, dann bestätigen': 'Place four points, then confirm',
+    'Zwei Ringe zeichnen, dann bestätigen': 'Draw two rings, then confirm',
+    'Ring zeichnen': 'draw a ring', 'Fertig / Enter': 'Done / Enter',
+    'Zwei Ringe gesetzt. Mit Fertig oder Enter bestätigen.': 'Two rings placed. Confirm with Done or Enter.',
+    'An gewählten Kanten trennen': 'Split selected edges',
+    'Zum Trennen eine ungespiegelte Maske wählen.': 'Choose an unmirrored mask to split.',
+    'Zuerst einen Kantenpfad auswählen.': 'Select an edge path first.',
+    'Jede Schnittkante muss genau zwei Flächen verbinden.': 'Each cut edge must connect exactly two faces.',
+    'Eine offene, zusammenhängende Kette ohne Verzweigung wählen.': 'Choose one continuous open chain without branches.',
+    'Der Schnitt überschreitet die Punktgrenze der Maske.': 'The cut exceeds the mask vertex limit.',
+    'Nur die beiden Endpunkte dürfen am Rand liegen und müssen ihn erreichen.': 'Only the two endpoints may touch the boundary, and both must reach it.',
+    'Der Schnitt berührt eine nichtmannigfaltige Stelle.': 'The cut touches non-manifold geometry.',
+    'Der Schnitt berührt einen mit einer anderen Maske verschweißten Punkt.': 'The cut touches a point welded to another mask.',
+    'Der Pfad muss das Gebiet in genau zwei Seiten teilen.': 'The path must divide the region into exactly two sides.',
+    'Kanten getrennt. Beide Schnittufer lassen sich unabhängig verschieben.': 'Edges split. The two banks can now move independently.',
     // top bar, modes, connection
     'Verbinde …': 'Connecting …', 'Blender verbunden': 'Blender connected', 'Getrennt, verbinde neu …': 'Disconnected, reconnecting …',
     'Zuschauen': 'Watch', 'Light': 'Light', 'Full': 'Full', 'Projekt': 'Project', 'Projekt wählen': 'Choose project',
@@ -157,10 +172,17 @@
     'Masken-Werkzeuge': 'Mask tools', 'Werkzeug-Optionen': 'Tool options',
     'Punkte': 'Points', 'Punkte (1)': 'Points (1)', 'Ringe': 'Rings', 'Ringe (2)': 'Rings (2)', 'Messer': 'Knife', 'Messer (3)': 'Knife (3)',
     'Glätten': 'Smooth', 'Glätten (4)': 'Smooth (4)', 'Loch füllen': 'Fill hole', 'Loch füllen (5)': 'Fill hole (5)',
+    'Gerade': 'Straight', 'Modifier': 'Modifiers', 'Anwenden': 'Apply', 'Übernehmen': 'Apply', 'Kästchen „Gerade“': '“Straight” box',
+    'Knick': 'Bend', 'Abweichung': 'Deviation', 'Seg.': 'seg.', 'Gerade: Vorschau': 'Straight: preview',
+    'Bevel entfernt.': 'Bevel removed.', 'Kanten dieses Bevels markieren': 'Select the edges of this bevel',
+    'Die Rundung wird echte Geometrie im Gitter': 'The rounding becomes real geometry of the cage',
+    'Bevel entfernen, die Kanten werden wieder scharf': 'Remove the bevel, the edges become sharp again',
+    'Keine. Kanten wählen, Strg+B: Bevel als Modifier (Strg+Umschalt+B: Bevel direkt auf der Form).': 'None. Select edges, Ctrl+B: bevel as a modifier (Ctrl+Shift+B: bevel directly on the form).',
+    'Gerade aus: die Ebenen sind wieder organisch und liegen auf dem Modell.': 'Straight off: the planes are organic again and lie on the model.',
     'Spiegeln': 'Mirror', 'Rand fest': 'Keep border', 'Pole zeigen': 'Show poles', 'lose Punkte löschen': 'delete loose points',
     'Netz aufräumen': 'Clean up mesh', 'Netz erzeugen': 'Make mesh', 'Netz wird in Blender erzeugt …': 'Making the mesh in Blender …',
     'Für Blender': 'For Blender', 'Kante': 'Edge', 'Kante ab': 'Edge from', 'Punkte pro Ring': 'Points per ring', 'Punkte pro Ring (gerade Zahl)': 'Points per ring (even number)',
-    'Rastet an andere Masken und eigene Punkte': 'Snaps to other masks and own points',
+    'Rastet an andere Masken, eigene Punkte und Hilfslinien': 'Snaps to other masks, own points and guide lines',
     'Aktuellen Stand zeigen': 'Show current state',
     'In Blender liegt gerade kein Modell. Masken brauchen das Modell, auf dem sie liegen.': 'There is no model in Blender right now. Masks need the model they lie on.',
     'Objektmodus': 'Object Mode', 'Maske wählen': 'choose mask', 'Umschalt/Strg+Klick': 'Shift/Ctrl+click', 'dazu / ab': 'add / remove',
@@ -168,8 +190,7 @@
     'Gewählte Masken': 'Chosen masks', 'Bearbeiten': 'Edit', 'Erst eine Maske anklicken, dann Tab.': 'Click a mask first, then Tab.',
     'Klick wählt, Umschalt/Strg+Klick dazu, Doppelklick oder Tab bearbeitet': 'Click chooses, Shift/Ctrl+click adds, double-click or Tab edits',
     'Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.': 'All chosen masks become ONE mesh: snapped points are welded, the borders stay.',
-    'Halbe Schnitte zu Ende führen, Dreiecke zu Vierecken, winzige Kanten verschmelzen, leicht glätten – ein Rückgängig-Schritt':
-      'Finish half cuts, triangles to quads, merge tiny edges, smooth lightly: one undo step',
+    'Positionsgleiche Punkte verbinden und doppelte oder entartete Flächen entfernen. Glätten separat mit Umschalt+Ziehen.': 'Merge coincident points and remove duplicate or degenerate faces. Smooth separately with Shift-drag.',
     'Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst': 'Rebuilds the far side as a mirror image of the side you are looking at',
     'Gegenseite angleichen': 'Match other side',
     'Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.': 'Subdivided and laid onto the shape, as an object of its own. The mask stays.',
@@ -190,6 +211,8 @@
     'fertig': 'done', 'weiterer Punkt': 'next point', 'Linie zeichnen': 'draw a line', 'gerades Stück': 'straight piece', 'gerade Linie': 'straight line', 'schneiden': 'cut', 'skalieren': 'scale',
     'Randkante herausziehen': 'drag out border edge', 'bis zur Maus': 'up to the mouse', 'verbinden': 'connect',
     'verschieben (G G gleiten)': 'move (G G slides)', 'dazu': 'add', 'Punkt / Randkante': 'point / border edge',
+    'Strg+Umschalt+Klick': 'Ctrl+Shift+click', 'kürzesten Pfad zum Ziel wählen': 'select shortest path to target',
+    'Kein zusammenhängender Pfad zum Ziel.': 'No connected path to the target.',
     'Kantenschleife': 'edge loop', 'Ring-Schnitt': 'ring cut', 'wiederherstellen': 'redo',
     'Keine Vierecke': 'Non-quads', 'Ohne Spiegelpartner': 'Without mirror partner', 'an': 'on',
     'Abgebrochen.': 'Cancelled.', 'Schnitt abgebrochen.': 'Cut cancelled.', 'Verbunden.': 'Connected.', 'Nichts wiederherzustellen.': 'Nothing to redo.',
@@ -267,6 +290,7 @@
     'Eine Linie braucht mindestens zwei Punkte.': 'A line needs at least two points.',
     'Klick auf Punkt': 'Click on point', 'wählen': 'choose', 'verschieben, dann X Y Z': 'move, then X Y Z',
     'Strg+Klick auf Punkt': 'Ctrl+click on point', 'Linie dort beginnen': 'start a line there',
+    'Endpunkt verbinden': 'connect endpoint', 'Verschiebung zurücknehmen': 'undo move',
     'Kein Treffer auf dem Modell: dort setzt der Klick keinen Punkt.': 'Missed the model: no point set there.',
     'Weniger Punkte geht nicht. Entf ohne gewählten Punkt löscht die ganze Linie.': 'Cannot go below this. Del without a chosen point deletes the whole line.',
     'Die Linie ist gesperrt.': 'The line is locked.', 'Für einen genauen Weg zuerst X, Y oder Z drücken.': 'For an exact distance press X, Y or Z first.',
@@ -525,6 +549,11 @@
       for (const [re, rep] of patterns) {
         if (re.test(key)) { out = key.replace(re, rep); break; }
       }
+    }
+    if (out === undefined && key.includes(' · ')) {  // a status joined from parts: translate the parts
+      const parts = key.split(' · ');
+      const done = parts.map((p) => tr(p));
+      if (done.some((t, k) => t !== parts[k])) out = done.join(' · ');
     }
     if (out === undefined || out === key) return raw;
     const lead = raw.match(/^\s*/)[0];

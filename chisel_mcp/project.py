@@ -8,7 +8,12 @@ import queue
 import re
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
+
+from .mask_bevel import checked_modifiers
+from .mask_rules import checked_rules
+from .mask_smooth import checked_smooth
 
 VERSION_ID = re.compile(r"^v\d{4}$")
 NOTE_ID = re.compile(r"^n\d{4}$")
@@ -347,8 +352,40 @@ class Project:
                 raise ValueError("mir: for every point the index of its mirror partner")
         return clean_v, clean_f, (list(mir) if mir is not None else None)
 
-    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False):
+    @staticmethod
+    def _check_rigid(rigid, planes, n):
+        """rigid: per point the index of its plane, or -1 / None (on the form); planes: [{o: [x,y,z], n: [x,y,z]}].
+        Nothing rigid -> (None, None)."""
+        if rigid is None:
+            return None, None
+        if not (isinstance(planes, list) and all(
+                isinstance(p, dict) and all(isinstance(p.get(k), list) and len(p[k]) == 3
+                                            and all(isinstance(c, (int, float)) for c in p[k]) for k in ("o", "n"))
+                for p in planes)):
+            raise ValueError("planes: a list of {o: [x, y, z], n: [x, y, z]}")
+        if not (isinstance(rigid, list) and len(rigid) == n and all(
+                r is None or (isinstance(r, int) and -1 <= r < len(planes)) for r in rigid)):
+            raise ValueError("rigid: for every point the index of its plane, or -1")
+        rigid = [-1 if r is None else r for r in rigid]
+        if all(r < 0 for r in rigid):
+            return None, None
+        return rigid, [{"o": [float(c) for c in p["o"]], "n": [float(c) for c in p["n"]]} for p in planes]
+
+    @staticmethod
+    def _cut_vertices(indices, n):
+        if indices is None:
+            return []
+        if not isinstance(indices, list) or any(type(i) is not int or not 0 <= i < n for i in indices):
+            raise ValueError("cut_verts: expected valid vertex indices")
+        return sorted(set(indices))
+
+    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False, rigid=None, planes=None, cut_verts=None, form_rules=None, modifiers=None, smooth=None, space=False):
         verts, faces, mir = self._check_net(verts, faces, mir)
+        smooth = checked_smooth(smooth, len(verts))
+        modifiers = checked_modifiers(modifiers, faces)
+        rigid, planes = self._check_rigid(rigid, planes, len(verts))
+        cut_verts = self._cut_vertices(cut_verts, len(verts))
+        rules = checked_rules(form_rules, faces)
         if not faces:
             raise ValueError("Eine neue Maske braucht mindestens ein Viereck.")
         with self._lock:
@@ -359,6 +396,18 @@ class Project:
             self.state["next_mask"] += 1
             mask = {"id": mid, "folder": folder, "name": name, "color": _color(color), "mirror": bool(mirror),
                     "verts": verts, "faces": faces, "mir": mir, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            if rules:
+                mask["form_rules"] = rules
+            if cut_verts:
+                mask["cut_verts"] = cut_verts
+            if modifiers:  # a copy keeps its bevels
+                mask["modifiers"] = modifiers
+            if smooth:  # and its binding "Glatt" (mask_smooth.py)
+                mask["smooth"] = smooth
+            if space is True:  # "Frei im Raum": no point lies on the model, the net keeps the shape
+                mask["space"] = True
+            if rigid is not None:  # a copy keeps its rigid faces
+                mask["rigid"], mask["planes"] = rigid, planes
             self.state["masks"].append(mask)
             self._save()
         self.events.publish("masks", {"id": mid})
@@ -384,8 +433,48 @@ class Project:
                 new["verts"], new["faces"], new["mir"] = self._check_net(
                     changes.get("verts", mask["verts"]), changes.get("faces", mask["faces"]),
                     changes.get("mir", mask.get("mir")))
+                if "form_rules" in changes or mask.get("form_rules"):
+                    new["form_rules"] = checked_rules(changes.get("form_rules", mask.get("form_rules")), new["faces"])
+                if "cut_verts" in changes or mask.get("cut_verts"):
+                    new["cut_verts"] = self._cut_vertices(changes.get("cut_verts", mask.get("cut_verts")), len(new["verts"]))
+                # rigid points (hard surface): each point's plane, or none; a net without them drops them
+                rigid, planes = self._check_rigid(changes.get("rigid"), changes.get("planes"), len(new["verts"]))
+                new.pop("rigid", None); new.pop("planes", None)
+                if rigid is not None:
+                    new["rigid"], new["planes"] = rigid, planes
+            if "straight" in changes:  # the "Gerade" box: {angle (deg), dev (mm)} or off
+                new.pop("straight", None)
+                s = changes["straight"]
+                if s is not None:
+                    if not (isinstance(s, dict) and s.keys() <= {"angle", "dev"} and
+                            all(isinstance(s.get(k), (int, float)) for k in ("angle", "dev")) and
+                            0.5 <= s["angle"] <= 45 and 0.01 <= s["dev"] <= 5):
+                        raise ValueError("straight: {angle: 0.5..45, dev: 0.01..5} or null")
+                    new["straight"] = {"angle": float(s["angle"]), "dev": float(s["dev"])}
+            if "space" in changes:  # "Frei im Raum" (viewer spacepanel.js)
+                if not isinstance(changes["space"], bool):
+                    raise ValueError("space: true or false")
+                new.pop("space", None)
+                if changes["space"]:
+                    new["space"] = True
+            if "smooth" in changes or ("verts" in changes and mask.get("smooth")):  # binding "Glatt" (mask_smooth.py)
+                sm = changes.get("smooth", mask.get("smooth"))
+                if "smooth" not in changes and sm:  # a net without the field keeps the points that still exist
+                    sm = dict(sm, points=[i for i in sm["points"] if i < len(new["verts"])])
+                new.pop("smooth", None)
+                sm = checked_smooth(sm, len(new["verts"]))
+                if sm:
+                    new["smooth"] = sm
+            if "modifiers" in changes or ("faces" in changes and mask.get("modifiers")):
+                # bevel modifiers (mask_bevel.py): the cage stays sharp, they name its edges
+                mods = checked_modifiers(changes.get("modifiers", mask.get("modifiers")), new["faces"])
+                new.pop("modifiers", None)
+                if mods:
+                    new["modifiers"] = mods
+            mask.clear()
             mask.update(new)
-            mask["changed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            # The viewer and Blender use this stamp to distinguish consecutive mask edits.
+            mask["changed"] = datetime.now().isoformat(timespec="microseconds")
             self._save()
         self.events.publish("masks", {"id": mid})
         return dict(mask)

@@ -4,6 +4,7 @@
 // and where along an axis line the mouse points (dragging a gizmo arrow, or G with X / Y / Z locked).
 import * as THREE from 'three';
 import { raycaster } from '../notes.js';
+import { camera } from '../scene.js';
 import { rayFrom } from './surface.js';
 
 export const AXIS = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 0, -1), z: new THREE.Vector3(0, 1, 0) };
@@ -17,6 +18,17 @@ export function axisParam(ev, c, a) {
   const A = a.dot(b); const D = a.dot(w); const E = b.dot(w);
   const den = 1 - A * A;
   return den < 1e-6 ? 0 : (A * E - D) / den;
+}
+// An end-on axis has no usable projected direction. For keyboard G use a
+// vertical depth gesture, measured in the view plane at the selected point.
+export function depthAxis(c, k) {
+  const direction = camera.position.clone().sub(c).normalize();
+  return Math.abs(direction.dot(AXIS[k])) > Math.cos(5 * Math.PI / 180);
+}
+export function depthMove(viewDelta, k) {
+  const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).normalize();
+  const vertical = viewDelta.dot(up);
+  return AXIS[k].clone().multiplyScalar(-4 * vertical * Math.abs(vertical));
 }
 // the move along an axis between where the drag started (m0) and the mouse now
 export function axisMove(ev, m0, c, k) {

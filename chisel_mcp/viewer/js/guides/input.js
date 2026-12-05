@@ -80,7 +80,11 @@ vp.addEventListener('pointerdown', (e) => {
     return;
   }
   take(e);
-  if (!gl.draft) { gl.draft = { pts: [] }; gl.sel = null; gl.selPt = null; drawGuides(); }
+  if (!gl.draft) {
+    const endpoint = hit && !hit.g.closed && (hit.i === 0 || hit.i === hit.g.pts.length - 1);
+    gl.draft = { pts: [], anchor: endpoint ? { guide: hit.g.id, index: hit.i, position: hit.g.points[hit.i].p.slice() } : null };
+    gl.sel = null; gl.selPt = null; drawGuides();
+  }
   gl.draft.pts.push({ p, smooth: false });
   gl.axis = null;  // an axis lock holds for one piece, like in Blender
   gl.drag = { kind: 'new', x: e.clientX, y: e.clientY };
@@ -96,7 +100,7 @@ vp.addEventListener('pointermove', (e) => {
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;  // a plain click only chooses the point
     const p = snapPoint(surfaceHit(e)?.p || null, neighbours(d.g, d.i), e, { g: d.g, i: d.i });  // onto a point or a clean angle
     if (!p) return;
-    d.g.pts[d.i].p = p;
+    d.g.pts[d.i].p.copy(p);
     d.moved = true;
     drawGuides();
     return;

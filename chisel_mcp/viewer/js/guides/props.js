@@ -61,7 +61,7 @@ function colorRow(g) {
 }
 
 function setPiece(g, i, b) {  // move the second point of piece i, then save and redraw
-  g.pts[i + 1].p = b;
+  g.pts[i + 1].p.copy(b);
   saveGuide(g);
   drawGuides();
   renderProps();
@@ -133,7 +133,7 @@ function pointSection(g) {
       if (!Number.isFinite(v)) return;
       const next = toBlender(g.pts[i].p);
       next[k] = v;
-      g.pts[i].p = toThree(next);
+      g.pts[i].p.copy(toThree(next));
       saveGuide(g);
       drawGuides();
     });

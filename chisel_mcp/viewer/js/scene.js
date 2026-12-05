@@ -18,6 +18,9 @@ scene.background = new THREE.Color(0x141518);
 export const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
 camera.position.set(3, 2, 3);
 export const controls = new OrbitControls(camera, renderer.domElement);
+/** sizes and tolerances that grow with the camera distance are meant for the normal 40° view: this factor keeps them
+ *  right in an orthographic axis view (viewortho.js, 1°, the camera much farther away) */
+export const fovScale = () => Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(40) / 2);
 controls.enableDamping = true;
 controls.autoRotateSpeed = 1.5;
 
@@ -65,7 +68,7 @@ export let framedOnce = false;
 export const fold = { list: [], sel: null, hidden: false, point: null, rightDown: null, anim: null, opacity: 1, meshOn: true,
   newParent: null, collapsed: new Set(), off: new Set() };
 // Full Mode masks (see "masks" below): nets on the surface; declared here because the render loop uses them
-export const mk = { list: [], sel: null, creating: null, mirror: true, surface: null, views: new Map(), dirty: new Set(),
+export const mk = { list: [], sel: null, creating: null, surface: null, views: new Map(), dirty: new Set(),
   drag: null, pick: null, hover: null, history: new Map(), saving: Promise.resolve(), off: new Set(), posed: false,
   objSel: new Set(), active: null };  // Object Mode: the chosen masks and the active one (Tab edits it)
 export const maskGroup = new THREE.Group();

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { $ } from './core.js';
 import { camera, controls, key, toThree } from './scene.js';
+import { enterOrtho, leaveOrtho } from './viewortho.js';
 
 // ------------------------------------------------------------ axis gizmo
 // Labels follow Blender: clicking an axis views the model from that side (-Y = front).
@@ -49,6 +50,7 @@ export function updateGizmo() {
 
 export let snap = null;
 export function snapView(dir) {
+  leaveOrtho();  // turn in perspective, arrive orthographic (viewortho.js)
   const offset = camera.position.clone().sub(controls.target);
   const radius = offset.length();
   const from = new THREE.Spherical().setFromVector3(offset);
@@ -60,7 +62,7 @@ export function snapView(dir) {
   if (dTheta < -Math.PI) dTheta += 2 * Math.PI;
   controls.autoRotate = false;
   $('turntable').checked = false;
-  snap = { from, dTheta, dPhi: to.phi - from.phi, radius, start: performance.now(), ms: 320 };
+  snap = { from, dTheta, dPhi: to.phi - from.phi, radius, start: performance.now(), ms: 320, dir: goal.clone() };
 }
 export function stepSnap() {
   if (!snap) return;
@@ -69,5 +71,5 @@ export function stepSnap() {
   const s = new THREE.Spherical(snap.radius, snap.from.phi + snap.dPhi * e, snap.from.theta + snap.dTheta * e);
   camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(s));
   camera.lookAt(controls.target);
-  if (t >= 1) snap = null;
+  if (t >= 1) { const dir = snap.dir; snap = null; enterOrtho(dir); }
 }

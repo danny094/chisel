@@ -3,6 +3,7 @@
 // Chisel viewer entry: loads the modules (each wires its own controls), then starts the loop and the data.
 // The modules live in js/ (masks/ = the mask editor); see js/README.md for the map.
 import { showError } from './js/core.js';
+import './js/icons.js';
 import { camera, controls, mk } from './js/scene.js';
 import './js/gizmo.js';
 import './js/references.js';

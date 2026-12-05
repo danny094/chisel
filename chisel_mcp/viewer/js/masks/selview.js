@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 // ---- the chosen edges and faces of the mask being edited, orange like in Blender, and the one under the mouse
-// in mint. The selection is a set of points: an edge counts as chosen when both its ends are, a face when all its
-// corners are (Blender keeps it the same way).
+// in mint. This overlay can update without rebuilding or moving the mask geometry.
 import * as THREE from 'three';
+import { displayedElement } from './modview.js';
 import { faceTriangles, skinGeometry } from './draw.js';
+import { dotMaterial } from './dots.js';
+import { selectionFor } from './selection.js';
 import { withPull } from './offset.js';
+import { retire } from './retire.js';
 import { ekey } from './state.js';
 import { mk } from '../scene.js';
 
 const ORANGE = 0xff9a3c;
 const MINT = 0x7de3c2;
-
-export const edgeChosen = (a, b) => mk.selPts.has(a) && mk.selPts.has(b);
-export const faceChosen = (f) => f.every((i) => mk.selPts.has(i));
 
 function lines(group, list, epoly, color, opacity) {
   const arr = [];
@@ -38,12 +38,42 @@ function faces(group, m, list, N, at, color, opacity) {
   group.add(f);
 }
 
-export function drawSelection(group, m, { at, N, epoly }) {
-  const chosenEdges = [...epoly.keys()].filter((k) => { const e = epoly.get(k); return edgeChosen(e.a, e.b); });
-  const chosenFaces = m.faces.map((f, i) => (faceChosen(f) ? i : -1)).filter((i) => i >= 0);
-  if (chosenFaces.length) faces(group, m, chosenFaces, N, at, ORANGE, 0.32);
-  if (chosenEdges.length) lines(group, chosenEdges, epoly, ORANGE, 1);
-  const h = mk.hover;
-  if (mk.selMode === 'e' && h?.edge) lines(group, [ekey(h.edge.a, h.edge.b)], epoly, MINT, 1);
-  if (mk.selMode === 'f' && h?.face != null && m.faces[h.face]) faces(group, m, [h.face], N, at, MINT, 0.28);
+export function refreshSelection(m, view = mk.views.get(m.id)) {
+  const state = selectionFor(m);
+  const context = view?.userData.selectionContext;
+  if (!context) return;
+  const { at, on, N, epoly } = context;
+  const group = view.userData.selection ||= new THREE.Group();
+  if (!group.parent) view.add(group);
+  for (const child of group.children.slice()) {
+    child.geometry.dispose();
+    retire(child.material);  // keeps its shader program for the next overlay
+    child.removeFromParent();
+  }
+  const mode = mk.selMode;
+  const result = view.userData.evaluated;
+  const display = ids => result ? [...ids].map(id => displayedElement(result,mode,id)).filter(id => id != null) : ids;
+  const chosen = new Set(display(state?.selected || []));
+  const base = m;
+  if (result) m = result;
+  if (mode === 'e') lines(group, chosen, epoly, ORANGE, 1);
+  if (mode === 'f' && chosen.size) faces(group, m, [...chosen], N, at, ORANGE, 0.32);
+  const path = state && mk.pathPreview?.mask === base ? display(mk.pathPreview.ids) : null;
+  const h = result ? (mk.hover?.mesh === result ? mk.hover : null) : (mk.hover?.mesh ? null : mk.hover);
+  if (mode === 'e') {
+    const edges = path || (h?.edge ? [ekey(h.edge.a, h.edge.b)] : []);
+    lines(group, edges, epoly, MINT, 1);
+  } else if (mode === 'f') {
+    const ids = path || (h?.face != null && m.faces[h.face] ? [h.face] : []);
+    if (ids.length) faces(group, m, ids, N, at, MINT, 0.42);
+  } else {
+    const points = path || (h?.i != null && m.v[h.i] ? [h.i] : []);
+    if (!points.length) return;
+    if (path) lines(group, points.slice(1).map((i, j) => ekey(points[j], i)), epoly, MINT, 1);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap(i => on(i).toArray()), 3));
+    const dots = new THREE.Points(geo, dotMaterial(MINT, 10));
+    dots.renderOrder = 9;
+    group.add(dots);
+  }
 }

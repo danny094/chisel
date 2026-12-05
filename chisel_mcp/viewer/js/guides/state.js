@@ -5,7 +5,8 @@
 // Which lines are hidden is a per-browser view setting, like the eyes of folders and masks.
 import * as THREE from 'three';
 import { api, hooks, showError, ui } from '../core.js';
-import { maskGroup, toBlender, toThree } from '../scene.js';
+import { maskGroup, toBlender } from '../scene.js';
+import { applyPositions, editedPoints, fromServer } from './nodes.js';
 
 export const gl = {
   list: [], sel: null, on: false,            // all lines, the selected one, the tool is active
@@ -25,14 +26,21 @@ export const emit = () => { for (const fn of listeners) fn(); };
 
 export const guideById = (id) => gl.list.find((g) => g.id === id) || null;
 const offKey = () => `chisel-guides-off:${ui.state?.project || ''}`;
-const fromServer = (g) => ({ color: '#F5B041', ...g, pts: g.points.map((q) => ({ p: toThree(q.p), smooth: !!q.smooth })) });
+let pending = 0;
+let revision = 0;
+const moves = [];
+const busy = () => pending || gl.drag || gl.moving;
 const pointsOut = (pts) => pts.map((q) => ({ p: toBlender(q.p), smooth: !!q.smooth }));
 
 export async function loadGuides() {
-  if (gl.drag) { gl.reload = true; return; }  // never pull a point from under the cursor
+  const ticket = ++revision;
+  if (busy()) { gl.reload = true; return; }  // never pull a point from under the cursor
   let list;
   try { list = (await api('/api/guides')).guides || []; } catch { return; }
-  gl.list = list.map(fromServer);
+  if (ticket !== revision || busy()) { gl.reload = true; return; }
+  gl.reload = false;
+  const positions = new Map();
+  gl.list = list.map(g => fromServer(g, positions));
   try { gl.off = new Set(JSON.parse(localStorage.getItem(offKey()) || '[]')); } catch { gl.off = new Set(); }
   if (gl.sel && !guideById(gl.sel)) gl.sel = null;
   emit();
@@ -48,12 +56,18 @@ function nextName() {
 
 let chain = Promise.resolve();  // one request after the other, so a fast second edit never overtakes the first
 function queue(job) {
-  chain = chain.then(job).catch((err) => showError(err.message));
+  pending++;
+  revision++;
+  chain = chain.then(job).catch(err => showError(err.message)).finally(async () => {
+    pending--;
+    if (!pending) await loadGuides();
+  });
   return chain;
 }
 
-export function createGuide(pts, closed) {
+export function createGuide(pts, closed, anchor) {
   const body = { name: nextName(), points: pointsOut(pts), closed, mode: gl.opts.mode, mirror: gl.opts.mirror, color: gl.opts.color };
+  if (anchor) body.anchor = anchor;
   return queue(async () => {
     const g = fromServer(await api('/api/guides', { method: 'POST', body: JSON.stringify(body) }));
     gl.list.push(g);
@@ -62,12 +76,30 @@ export function createGuide(pts, closed) {
   });
 }
 
-export function saveGuide(g) {  // the points (and closed); callers redraw themselves
-  const body = JSON.stringify({ points: pointsOut(g.pts), closed: g.closed });
+export function saveGuide(g, removed = null) {
+  const before = g.points;
+  const points = editedPoints(g, removed);
+  if (JSON.stringify(points) === JSON.stringify(before)) return;
+  const project = offKey();
+  const body = JSON.stringify({ points, expected: before, removed });
+  applyPositions(gl.list, g, points);
   return queue(async () => {
     const res = await api(`/api/guides/${g.id}`, { method: 'POST', body });
-    g.changed = res.changed;
-    if (gl.reload) { gl.reload = false; loadGuides(); }
+    if (removed === null) {
+      moves.push({ project, id: g.id, before, after: res.points });
+      if (moves.length > 100) moves.shift();
+    }
+  });
+}
+
+export function undoGuideMove() {
+  const project = offKey();
+  return queue(async () => {
+    const i = moves.findLastIndex(m => m.project === project);
+    if (i < 0) return;
+    const m = moves[i];
+    await api(`/api/guides/${m.id}`, { method: 'POST', body: JSON.stringify({ points: m.before, expected: m.after }) });
+    moves.splice(i, 1);
   });
 }
 
@@ -76,7 +108,7 @@ export function removePoint(g, i) {
   if (g.pts.length <= (g.closed ? 3 : 2)) return false;
   g.pts.splice(i, 1);
   gl.selPt = null;
-  saveGuide(g);
+  saveGuide(g, i);
   emit();
   return true;
 }

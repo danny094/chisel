@@ -47,6 +47,19 @@
 
   <div class="layout">
     <main class="main">
+      <div class="vprow">
+      <section class="uvpane" id="uvPane" aria-label="UV-Ansicht" hidden>
+        <div class="uvhead">
+          <b>UV</b>
+          <button type="button" class="btn btn-small" id="uvRefresh" title="Die Masken neu von Blender abwickeln lassen">Neu abwickeln</button>
+          <span class="grow"></span>
+          <select id="uvFormat" aria-label="Format"><option value="glb">GLB</option><option value="obj">OBJ</option><option value="fbx">FBX</option></select>
+          <button type="button" class="btn btn-small" id="uvExport" title="Die Masken mit ihren UVs, einem Material pro Maske in Maskenfarbe und einer ID-Farbe exportieren, dazu das UV-Layout als Bild">UV exportieren</button>
+          <button type="button" class="icon-btn" id="uvClose" aria-label="UV-Ansicht schließen">×</button>
+        </div>
+        <div class="uvcanvas"><canvas id="uvCanvas"></canvas></div>
+        <div class="uvfoot" id="uvInfo"></div>
+      </section>
       <section class="vp" id="vp" aria-label="3D-Ansicht">
         <div class="overlay empty" id="empty">Noch keine Version.<br>Sobald der Agent etwas anlegt, erscheint es hier.</div>
         <div class="overlay shading" role="group" aria-label="Darstellung" id="shading">
@@ -58,6 +71,7 @@
         <div class="overlay vp-actions">
           <button type="button" class="icon-btn" id="resetView" aria-label="Ansicht zurücksetzen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg></button>
           <button type="button" class="note-btn" id="placeNote" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Anmerkung</button>
+          <button type="button" class="note-btn uv-btn" id="uvToggle" aria-pressed="false" title="UV-Ansicht neben dem 3D: die Masken abgewickelt (U)">UV</button>
           <button type="button" class="note-btn paint-btn" id="paintBtn" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M8 14c-2 0-3.5 1.5-3.5 3.5 0 1.4-.8 2.5-2.5 3 4.5.6 9-1 9-4.3z"/></svg>Markieren</button>
         </div>
         <div class="overlay paintpanel" id="paintPanel" hidden>
@@ -102,12 +116,14 @@
           <span class="mdot" id="maskDot"></span>
           <span class="mtitle" id="maskTitle"></span>
           <div class="vseg selmode" id="maskSelMode" role="group" aria-label="Auswählen nach">
-            <button type="button" data-sel="v" aria-pressed="true" title="Punkte auswählen (1)">Punkt</button>
-            <button type="button" data-sel="e" aria-pressed="false" title="Kanten auswählen (2)">Kante</button>
-            <button type="button" data-sel="f" aria-pressed="false" title="Flächen auswählen (3)">Fläche</button>
+            <button type="button" data-sel="v" aria-pressed="true" title="Punkte auswählen (1)" aria-label="Punkt"><span data-icon="sel_vertex"></span></button>
+            <button type="button" data-sel="e" aria-pressed="false" title="Kanten auswählen (2)" aria-label="Kante"><span data-icon="sel_edge"></span></button>
+            <button type="button" data-sel="f" aria-pressed="false" title="Flächen auswählen (3)" aria-label="Fläche"><span data-icon="sel_face"></span></button>
           </div>
           <div class="mopts" id="maskOpts">
-            <div class="mopt" data-opts="edit"><b>Auswählen</b><span class="mtip">Rastet an andere Masken und eigene Punkte</span></div>
+            <div class="mopt" data-opts="edit"><button type="button" class="btn btn-small" id="maskSplit" hidden>An gewählten Kanten trennen</button><label class="itog" title="Magnet: Einrasten beim Verschieben und Extrudieren"><input type="checkbox" id="transformMagnet" checked><span data-icon="magnet"></span><span class="sr">Magnet</span></label><label class="itog" title="Automatisch verbinden: G und E verwenden nach der Projektion die Auto-Merge-Distanz der Blender-Szene im Kontrollgitter. Schnittufer bleiben getrennt."><input type="checkbox" id="transformMerge"><span data-icon="auto_merge"></span><span class="sr">Automatisch verbinden</span></label>
+              <select class="mmode" id="transformTarget" aria-label="Snap-Ziel für E und G"><option value="point">Punkt</option><option value="edge">Kante</option><option value="face">Fläche</option></select>
+              <span class="mtip" id="transformFeedback" role="status" hidden></span></div>
             <div class="mopt" data-opts="rings" hidden><b>Ringe</b><label class="mini-slider" title="Punkte pro Ring (gerade Zahl)">Punkte pro Ring <input type="number" id="ringCount" min="4" max="64" step="2" value="8" style="width:52px"></label></div>
             <div class="mopt" data-opts="knife" hidden><b>Messer</b><span class="mtip">Ein Klick auf eine Kante schneidet den ganzen Ring</span></div>
             <div class="mopt" data-opts="relax" hidden><b>Glätten</b>
@@ -117,12 +133,14 @@
             <div class="mopt" data-opts="fill" hidden><b>Loch füllen</b><span class="mtip">Auf den Rand eines Lochs klicken</span></div>
             <div class="mopt" data-opts="create" hidden><b>Neue Maske</b><span class="mtip" id="createTip"></span></div>
           </div>
-          <label class="check"><input type="checkbox" id="maskMirror" checked> Spiegeln</label>
-          <button type="button" class="btn btn-small" id="maskUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+          <label class="itog" title="Spiegeln an X"><input type="checkbox" id="maskMirror"><span data-icon="mirror"></span><span class="sr">Spiegeln</span></label>
+          <label class="itog" title="Gerade: flache Teile der Maske werden exakt eben, Knickkanten gerade. Rundungen und Bevels bleiben. Vorher kommt eine Vorschau."><input type="checkbox" id="maskStraight"><span data-icon="straight"></span><span class="sr">Gerade</span></label>
+          <button type="button" class="btn btn-small btn-ico" id="maskUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><span data-icon="undo"></span></button>
+          <button type="button" class="btn btn-small" id="maskCancelCreate" hidden>Abbrechen</button>
           <button type="button" class="btn btn-small btn-primary" id="maskDone" title="Esc">Fertig</button>
         </div>
         <div class="overlay guidetool" id="guideToolWrap">
-          <button type="button" class="mtool" id="guideTool" aria-pressed="false" title="Hilfslinie (L)" aria-label="Hilfslinie" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19C8 6 16 18 20 5"/><circle cx="4" cy="19" r="1.8"/><circle cx="20" cy="5" r="1.8"/></svg></button>
+          <button type="button" class="mtool" id="guideTool" aria-pressed="false" title="Hilfslinie (L)" aria-label="Hilfslinie" hidden><span data-icon="guide_line"></span></button>
         </div>
         <div class="overlay maskhead guidehead" id="guideBar" role="region" aria-label="Hilfslinien-Optionen" hidden>
           <span class="mtitle" id="guideTitle">Hilfslinie</span>
@@ -155,23 +173,28 @@
           </div></div>
         </div>
         <div class="overlay masktools" id="maskObjTools" role="toolbar" aria-orientation="vertical" aria-label="Werkzeuge im Objektmodus" hidden>
-          <button type="button" class="mtool" data-obj="select" aria-pressed="true" title="Auswählen (Klick)" aria-label="Auswählen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
-          <button type="button" class="mtool" data-obj="grab" aria-pressed="false" title="Verschieben (Pfeile an den Masken, Taste G)" aria-label="Verschieben"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/><path d="M12 2l3 4H9zM12 22l3-4H9zM2 12l4-3v6zM22 12l-4-3v6z" fill="currentColor" stroke="none"/></svg></button>
-          <button type="button" class="mtool" data-obj="rotate" aria-pressed="false" title="Drehen (R)" aria-label="Drehen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button>
-          <button type="button" class="mtool" data-obj="scale" aria-pressed="false" title="Skalieren (S)" aria-label="Skalieren"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 15v5h-5M4 4l7 7M20 20l-7-7"/><rect x="13" y="4" width="7" height="7" rx="1"/></svg></button>
+          <button type="button" class="mtool" data-obj="select" aria-pressed="true" title="Auswählen (Klick)" aria-label="Auswählen"><span data-icon="select"></span></button>
+          <button type="button" class="mtool" data-obj="grab" aria-pressed="false" title="Verschieben (Pfeile an den Masken, Taste G)" aria-label="Verschieben"><span data-icon="move"></span></button>
+          <button type="button" class="mtool" data-obj="rotate" aria-pressed="false" title="Drehen (R)" aria-label="Drehen"><span data-icon="obj_rotate"></span></button>
+          <button type="button" class="mtool" data-obj="scale" aria-pressed="false" title="Skalieren (S)" aria-label="Skalieren"><span data-icon="obj_scale"></span></button>
           <span class="msep" aria-hidden="true"></span>
-          <button type="button" class="mtool" data-obj="dup" aria-pressed="false" title="Duplizieren (Umschalt+D)" aria-label="Duplizieren"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button>
-          <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><path d="M9 7L4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg></button>
+          <button type="button" class="mtool" data-obj="dup" aria-pressed="false" title="Duplizieren (Umschalt+D)" aria-label="Duplizieren"><span data-icon="obj_duplicate"></span></button>
+          <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><span data-icon="obj_mirror"></span></button>
         </div>
         <div class="overlay foldermenu" id="maskFolderMenu" role="menu" aria-label="In Ordner verschieben" hidden></div>
+        <div class="overlay masktools" id="maskCreateTools" role="toolbar" aria-orientation="vertical" aria-label="Neue Maske" hidden>
+          <button type="button" class="mtool" data-create="plane" aria-pressed="true" title="Vier Punkte setzen"><span data-icon="sel_face"></span>Plane</button>
+          <button type="button" class="mtool" data-create="rings" aria-pressed="false" title="Zwei Ringe zeichnen"><span data-icon="rings"></span>Ringe</button>
+        </div>
         <div class="overlay masktools" id="maskTools" role="toolbar" aria-orientation="vertical" aria-label="Masken-Werkzeuge" hidden>
-          <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Auswählen (Klick, Ziehen)" aria-label="Auswählen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l14 7-6 2-2 6z"/></svg></button>
-          <button type="button" class="mtool" data-act="move" aria-pressed="false" title="Verschieben (Pfeile an der Auswahl, Taste G)" aria-label="Verschieben"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/><path d="M12 2l3 4H9zM12 22l3-4H9zM2 12l4-3v6zM22 12l-4-3v6z" fill="currentColor" stroke="none"/></svg></button>
+          <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Auswählen (Klick, Ziehen)" aria-label="Auswählen"><span data-icon="select"></span></button>
+          <button type="button" class="mtool" data-act="move" aria-pressed="false" title="Verschieben (Pfeile an der Auswahl, Taste G)" aria-label="Verschieben"><span data-icon="move"></span></button>
+          <button type="button" class="mtool" data-act="inset" aria-pressed="false" title="Flächen einfügen (I)" aria-label="Flächen einfügen"><span data-icon="inset"></span></button>
           <span class="msep" aria-hidden="true"></span>
-          <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe" aria-label="Ringe"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="6" ry="2.5"/><ellipse cx="12" cy="18" rx="6" ry="2.5"/><path d="M6 6v12M18 6v12"/></svg></button>
-          <button type="button" class="mtool" data-tool="knife" aria-pressed="false" title="Messer (K)" aria-label="Messer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21l11-11"/><path d="M14 10l5-5 2 2-5 5z"/></svg></button>
-          <button type="button" class="mtool" data-tool="relax" aria-pressed="false" title="Glätten (Umschalt+Ziehen)" aria-label="Glätten"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12c1.5-2 3-2 4 0s2.5 2 4 0"/></svg></button>
-          <button type="button" class="mtool" data-tool="fill" aria-pressed="false" title="Loch füllen (F)" aria-label="Loch füllen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg></button>
+          <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe" aria-label="Ringe"><span data-icon="rings"></span></button>
+          <button type="button" class="mtool" data-tool="knife" aria-pressed="false" title="Messer (K)" aria-label="Messer"><span data-icon="knife"></span></button>
+          <button type="button" class="mtool" data-tool="relax" aria-pressed="false" title="Glätten (Umschalt+Ziehen)" aria-label="Glätten"><span data-icon="relax"></span></button>
+          <button type="button" class="mtool" data-tool="fill" aria-pressed="false" title="Loch füllen (F)" aria-label="Loch füllen"><span data-icon="fill_hole"></span></button>
         </div>
         <div class="overlay maskfoot" id="maskFoot" hidden>
           <span class="mkeys" id="maskHint"></span>
@@ -223,6 +246,7 @@
           <label class="turn"><input type="checkbox" id="turntable"> Drehen</label>
         </div>
       </section>
+      </div>
 
     </main>
 
@@ -260,20 +284,70 @@
 
     <aside class="side">
       <section class="card" id="maskProps" aria-label="Maske" hidden>
-        <details class="psec" open><summary>Maske</summary>
+        <details class="psec" open><summary><span data-icon="sec_mask"></span>Maske</summary>
           <dl class="pinfo" id="maskInfo"></dl>
         </details>
-        <details class="psec" open><summary>Ordnen</summary>
+        <details class="psec" id="rigidSec" open><summary><span data-icon="sec_form"></span>Form</summary>
           <div class="pbody">
-            <button type="button" class="btn btn-small" id="cleanRun" title="Halbe Schnitte zu Ende führen, Dreiecke zu Vierecken, winzige Kanten verschmelzen, leicht glätten – ein Rückgängig-Schritt">Netz aufräumen</button>
-            <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
-            <button type="button" class="btn btn-small" id="quadRun" title="Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter.">Vierecke bilden</button>
-            <label class="mini-slider" title="Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden">Knick <input type="number" id="quadWarp" min="0" max="90" step="5" value="30" style="width:56px"> °</label>
-            <button type="button" class="btn btn-small" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst">Gegenseite angleichen</button>
-            <label class="check"><input type="checkbox" id="cleanPoles"> Pole zeigen</label>
+            <span class="plabel">Flächenbindung</span>
+            <div class="tiles">
+              <button type="button" class="tile" id="ruleSurface" title="Die gewählten Flächen liegen genau auf dem Modell, mit allen Unebenheiten"><span data-icon="bind_model"></span>Exakt</button>
+              <button type="button" class="tile" id="ruleSmooth" title="Die gewählten Flächen liegen auf einer geglätteten Form des Modells: sie folgen seiner Gestalt, aber nicht jeder Delle"><span data-icon="bind_smooth"></span>Glatt</button>
+              <button type="button" class="tile" id="ruleFree" title="Die gewählten Flächen dürfen frei vom Modell abstehen"><span data-icon="bind_free"></span>Frei</button>
+            </div>
+            <span class="plabel">Ganze Maske</span>
+            <div class="tiles">
+              <label class="tile" title="Die ganze Maske frei im Raum modellieren, wie ein Mesh in Blender: kein Punkt wird aufs Modell gelegt, neue Punkte liegen auf den Kanten, die du schneidest. Der Magnet rastet nur, wenn du ihn nutzt."><input type="checkbox" id="maskSpace"><span data-icon="bind_space"></span>Frei im Raum</label>
+            </div>
+            <span class="muted tip">Im Bild: Glatt blau getönt, Frei violett, Frei im Raum grün, Exakt ohne Tönung.</span>
+            <label class="mini-slider" title="Wie groß die Unebenheiten sein dürfen, die „Glatt“ ignoriert. Gilt für die ganze Maske.">Glättung <input type="number" id="smoothMm" min="0.5" max="100" step="0.5" value="6" style="width:56px"> mm</label>
+            <span class="plabel">Lokale Form</span>
+            <div class="tiles">
+              <button type="button" class="tile" id="rigidFlat" title="Die gewählten Flächen werden eben, wie Flatten in Blender"><span data-icon="planarize"></span>Planarisieren</button>
+              <button type="button" class="tile" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst"><span data-icon="symmetrize"></span>Gegenseite angleichen</button>
+            </div>
+            <label class="mini-slider"><span data-icon="target_plane" class="ico-inline"></span>Zielebene <select id="rigidAxis"><option value="">beste Ebene</option><option value="x">quer zu X</option><option value="y">quer zu Y</option><option value="z">quer zu Z</option></select></label>
+            <details class="adv"><summary>Erweitert</summary>
+              <div class="pbody">
+                <div class="tiles">
+                  <button type="button" class="tile" id="rulePlane"><span data-icon="protect_plane"></span>Ebene schützen</button>
+                  <button type="button" class="tile" id="ruleLine"><span data-icon="straight_edge"></span>Kante gerade</button>
+                  <button type="button" class="tile" id="ruleRelease"><span data-icon="release_rule"></span>Formregel lösen</button>
+                </div>
+                <span class="plabel">Kästchen „Gerade“</span>
+                <label class="mini-slider" title="Wie stark sich das Modell unter einem Bereich insgesamt biegen darf, um noch als eben zu gelten. Klein halten: Rundungen und Zylinder bleiben dann rund.">Knick <input type="number" id="straightAngle" min="0.5" max="45" step="0.5" value="3" style="width:52px"> °</label>
+                <label class="mini-slider" title="Wie weit das Modell unter einer Ebene davon abweichen darf">Abweichung <input type="number" id="straightDev" min="0.01" max="5" step="0.05" value="0.3" style="width:60px"> mm</label>
+              </div>
+            </details>
+            <span class="muted" id="rigidInfo"></span>
           </div>
         </details>
-        <details class="psec" id="checkSec"><summary>Prüfen</summary>
+        <dialog id="straightPreview" aria-labelledby="straightTitle">
+          <strong id="straightTitle">Gerade: Vorschau</strong><p id="straightSummary"></p>
+          <button type="button" class="btn" id="straightCancel">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="straightApply">Übernehmen</button>
+        </dialog>
+        <details class="psec" id="modSec" open><summary><span data-icon="sec_modifier"></span>Modifier</summary>
+          <div class="pbody" id="modList"></div>
+        </details>
+        <dialog id="rulePreview" aria-labelledby="ruleTitle">
+          <strong id="ruleTitle">Vorschau</strong><p id="ruleSummary"></p>
+          <label id="ruleConflict" hidden><input type="checkbox" id="ruleAllow"> Gemeinsame Grenze mitbewegen</label>
+          <button type="button" class="btn" id="ruleCancel">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="ruleApply">Bestätigen</button>
+        </dialog>
+        <details class="psec" open><summary><span data-icon="sec_tidy"></span>Ordnen</summary>
+          <div class="pbody">
+            <div class="tiles">
+              <button type="button" class="tile" id="cleanRun" title="Positionsgleiche Punkte verbinden und doppelte oder entartete Flächen entfernen. Glätten separat mit Umschalt+Ziehen."><span data-icon="cleanup"></span>Netz aufräumen</button>
+              <button type="button" class="tile" id="quadRun" title="Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter."><span data-icon="quads"></span>Vierecke bilden</button>
+              <label class="tile"><input type="checkbox" id="cleanPoles"><span data-icon="poles"></span>Pole zeigen</label>
+            </div>
+            <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
+            <label class="mini-slider" title="Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden">Knick <input type="number" id="quadWarp" min="0" max="90" step="5" value="30" style="width:56px"> °</label>
+          </div>
+        </details>
+        <details class="psec" id="checkSec"><summary><span data-icon="check"></span>Prüfen</summary>
           <div class="pbody">
             <p class="muted tip">Wie Cleanup in Maya. Mit Markierung nur dort.</p>
             <div id="checkList"></div>
@@ -281,13 +355,13 @@
             <button type="button" class="btn btn-small" id="checkFix" title="Repariert die angehakten Prüfungen, die sich reparieren lassen – ein Rückgängig-Schritt">Reparieren</button>
           </div>
         </details>
-        <details class="psec" open><summary>Anzeige</summary>
+        <details class="psec"><summary><span data-icon="sec_display"></span>Anzeige</summary>
           <div class="pbody">
             <label class="mini-slider" title="Zieht das Netz zur Kamera hin, wie der Offset von Blenders Retopologie-Overlay: Größe und Umriss bleiben gleich, Beulen der Form verdecken es nicht mehr. 0 = anliegend.">Vor der Form <input type="range" id="maskPull" min="0" max="10" step="1" value="3"> <span class="mono" id="maskPullVal">3</span></label>
             <label class="mini-slider" title="Hebt das Netz zusätzlich entlang der Form an, wie eine Hülle (an dünnen Teilen steht es dann sichtbar ab). Nur Anzeige: die Punkte und das Netz für Blender ändern sich nicht.">Abstand <input type="number" id="maskLift" min="0" max="20" step="0.5" value="0" style="width:56px"> mm</label>
           </div>
         </details>
-        <details class="psec"><summary>Für Blender</summary>
+        <details class="psec"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
           <div class="pbody">
             <p class="muted tip">Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.</p>
             <label class="mini-slider">Kante <input type="number" id="meshEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
@@ -304,7 +378,7 @@
             <button type="button" class="btn btn-small" id="objDelete" title="X / Entf">Löschen</button>
           </div>
         </details>
-        <details class="psec"><summary>Für Blender</summary>
+        <details class="psec"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
           <div class="pbody">
             <p class="muted tip">Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.</p>
             <label class="mini-slider">Kante <input type="number" id="objEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
@@ -498,6 +572,7 @@
   </div>
 </div>
 <script src="js/i18n_masks.js"></script>
+<script src="js/i18n_masks2.js"></script>
 <script src="js/i18n.js"></script>
 <script type="module" src="app.js"></script>
 </body>

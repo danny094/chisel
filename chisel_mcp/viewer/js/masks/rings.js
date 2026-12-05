@@ -15,6 +15,7 @@ import { faceNewell } from './draw.js';
 import { pushHistory, snapshot } from './edit.js';
 import { screenOf } from './pick.js';
 import { saveMask } from './save.js';
+import { drawCreation } from './snap.js';
 import { borderLoops } from './fill.js';
 import { fromServer, maskById } from './state.js';
 import { ensureSurface, mirrorX, surfSnap } from './surface.js';
@@ -156,32 +157,38 @@ function bridge(m, A, B) {
 
 const oneSide = (pts) => pts.every((p) => p.x > 1e-4) || pts.every((p) => p.x < -1e-4);
 
-async function ringInNewMask(pts) {
-  const c = mk.creating;
-  if (!ring.pending) { ring.pending = pts; maskStatus('Erster Ring gesetzt. Jetzt einen zweiten Strich quer über die Gliedmaße ziehen.'); return; }
-  const m = { v: [...ring.pending, ...pts], faces: [], mir: [] };
-  const n = ring.count;
+function addDraftRing(c, pts) {
+  if (c.saving || c.rings.length === 2) return;
+  c.rings.push(pts);
+  drawCreation();
+  updateMaskBar();
+  if (c.rings.length === 1) maskStatus('Erster Ring gesetzt. Jetzt einen zweiten Strich quer über die Gliedmaße ziehen.');
+  else maskStatus('Zwei Ringe gesetzt. Mit Fertig oder Enter bestätigen.');
+}
+
+export async function finishRingCreate(c) {
+  const m = { v: c.rings.flat(), faces: [], mir: [] };
+  const n = c.rings[0].length;
+  const mirror = c.mirror;
   m.mir = m.v.map((_, i) => i);
   m.faces = bridge(m, [...Array(n).keys()], [...Array(n).keys()].map((k) => k + n));
   let note = '';
-  if (mk.mirror && oneSide(m.v)) {  // the same tube on the other side
+  if (mirror && oneSide(m.v)) {  // the same tube on the other side
     const base = m.v.length;
     m.v.slice().forEach((p, i) => { m.v.push(surfSnap(mirrorX(p)).p); m.mir.push(i); m.mir[i] = base + i; });
     m.faces.push(...m.faces.map((f) => f.map((i) => i + base).reverse()));
-  } else if (mk.mirror) note = ' (liegt über der Mitte: ohne Spiegelbild)';
-  const body = { folder: c.folder, name: suggestMaskName(c.folder), color: nextMaskColor(), mirror: mk.mirror,
+  } else if (mirror) note = ' (liegt über der Mitte: ohne Spiegelbild)';
+  const body = { folder: c.folder, name: suggestMaskName(c.folder), color: nextMaskColor(), mirror,
     verts: m.v.map(toBlender), faces: m.faces, mir: m.mir };
-  try {
-    const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
-    mk.creating = null;
-    const made = fromServer(res);
-    mk.list.push(made);
-    fold.collapsed.delete(c.folder);
-    selectMask(made.id);
-    ring.pending = null;
-    ring.last = { mask: made.id, ids: [...Array(n).keys()].map((k) => k + n) };
-    maskStatus(`„${made.name}“ als Röhre aus ${n} Vierecken angelegt${note}. Weitere Striche setzen die Röhre fort.`);
-  } catch (err) { maskStatus(err.message, true); ring.pending = null; }
+  const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
+  mk.creating = null;
+  drawCreation();
+  if (!maskById(res.id)) mk.list.push(fromServer(res));
+  fold.collapsed.delete(c.folder);
+  selectMask(res.id);
+  ring.pending = null;
+  ring.last = { mask: res.id, ids: [...Array(n).keys()].map((k) => k + n) };
+  maskStatus(`„${res.name}“ als Röhre aus ${n} Vierecken angelegt${note}. Weitere Striche setzen die Röhre fort.`);
 }
 
 function ringInMask(m, pts) {
@@ -232,7 +239,7 @@ export function finishStroke(x0, y0, x1, y1) {
   if (!ensureSurface()) return;
   const pts = ringFromStroke(x0, y0, x1, y1);
   if (!pts) { maskStatus('Kein geschlossener Querschnitt unter dem Strich gefunden. Quer über Arm, Bein oder Finger ziehen.', true); return; }
-  if (mk.creating) { ringInNewMask(pts); return; }
+  if (mk.creating) { if (mk.creating.rings) addDraftRing(mk.creating, pts); return; }
   const m = maskById(mk.sel);
   if (m) ringInMask(m, pts);
 }

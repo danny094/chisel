@@ -34,6 +34,7 @@ function start() {
   const anchor = orig.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(orig.length);
   plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()), anchor);
   Object.assign(grab, { on: true, g, idx, orig, anchor, axis: null, num: '', from: gl.mouse ? screenPoint(gl.mouse) : null });
+  gl.moving = true;
   controls.enabled = false;
   $('guideFoot').hidden = false;  // the readout shows even with the drawing tool off
   show(new THREE.Vector3());
@@ -65,7 +66,7 @@ function rawDelta(e) {
 }
 
 function show(d) {
-  grab.idx.forEach((i, k) => { grab.g.pts[i].p = grab.orig[k].clone().add(d); });
+  grab.idx.forEach((i, k) => { grab.g.pts[i].p.copy(grab.orig[k]).add(d); });
   drawGuides();
   const what = grab.idx.length === 1 ? `Punkt ${grab.idx[0] + 1}` : 'Ganze Linie';
   const ax = grab.axis ? ` · Achse ${grab.axis.toUpperCase()}` : '';
@@ -75,9 +76,10 @@ function show(d) {
 }
 
 function end(keep) {
-  if (!keep) grab.idx.forEach((i, k) => { grab.g.pts[i].p = grab.orig[k]; });
+  if (!keep) grab.idx.forEach((i, k) => { grab.g.pts[i].p.copy(grab.orig[k]); });
   else saveGuide(grab.g);
   grab.on = false;
+  gl.moving = false;
   gl.snap = null;
   controls.enabled = true;
   $('guideAngle').textContent = '';

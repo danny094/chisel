@@ -5,7 +5,7 @@ import { dotMaterial } from './dots.js';
 import { $ } from '../core.js';
 import { renderFolders } from '../folders.js';
 import { maskStatus, updateMaskBar } from './bar.js';
-import { maskNormals, projectAlong } from './draw.js';
+import { edgePoint, maskNormals } from './draw.js';
 import { addOnEdge, hasEdge, pushHistory, restore, snapshot, splitFace } from './edit.js';
 import { withPull } from './offset.js';
 import { edgesOf, pickEdge, pickVertex, screenOf } from './pick.js';
@@ -89,13 +89,6 @@ export function ringCrossings(m, a0, b0, t0, allowed = null) {
   if (fwd.closed) return { seq: [{ a: a0, b: b0, t: t0 }, ...fwd], closed: true };
   const back = faces.length > 1 ? walk(a0, b0, t0, faces[0]) : [];
   return { seq: [...back.reverse(), { a: a0, b: b0, t: t0 }, ...fwd], closed: false };
-}
-
-// a point at t along edge a-b, exactly where the edge is drawn: projected along the net's normal. The closest
-// surface point to the straight line would land beside it on a curved forehead (the line runs under the skin).
-export function edgePoint(m, a, b, t, norms = null) {
-  const { vn, reach } = norms || maskNormals(m);
-  return projectAlong(m.v[a].clone().lerp(m.v[b], t), vn[a].clone().lerp(vn[b], t), reach, 0);
 }
 
 // insert the crossings as points (several on one edge in order), connect neighbours through their faces, mirrored

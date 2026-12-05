@@ -27,8 +27,10 @@ fixes exactly that spot and ticks the note off. You can also paint parts of a mo
 In Full mode, right-click the model and set an origin: Chisel makes a folder for that spot ("face", "nose")
 and the view turns around it, so you can look at a nose or a hand from every side. Inside a folder you draw
 masks: simple quad shapes laid onto the surface. They are your plan for the agent; it can read them
-(`masks_list`) but never change them. Edit them like in Blender: loop cut (Ctrl+R), bevel (Ctrl+B), knife, extrude;
-Quadrangulate and a Check panel tidy the net, and the viewer shows exactly what Blender gets.
+(`masks_list`) but never change them. Edit them like in Blender: extrude the whole selection (E), inset faces (I),
+loop cut (Ctrl+R), knife, and bevel (Ctrl+B) as a modifier that Blender computes live; Quadrangulate and a Check
+panel tidy the net, and the viewer shows exactly what Blender gets. On a lumpy scan a mask can follow the smoothed
+shape instead of every dent, or be modelled freely in space for hard-surface parts.
 
 **Guide lines where the model is washed out.** In Full mode, press `L` (or the curve button) and click points
 on the model, like the pen in Illustrator: a click sets a corner, dragging makes a curve, Shift keeps 45° steps,
@@ -40,6 +42,8 @@ and contours, optionally mirrored or straight through space. The agent reads the
 ![Set an origin on the nose, name the folder, the view now turns around that point](docs/readme/origins.gif)
 
 ![Draw a mask on the eyelid: click four points, drag edges out, it stays on the surface](docs/readme/masks.gif)
+
+![Retopology on a handgun scan: strips pulled out with E settle onto the scan](docs/readme/release-0.42.0/masks-scan-strips.gif)
 
 **Picture to 3D on your own computer.**
 Type what you want, get a picture, get a 3D model with colors. It runs on your graphics card (8 GB is enough):

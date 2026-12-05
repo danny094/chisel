@@ -3,7 +3,7 @@
 import { $, api, fmtNum, ui } from '../core.js';
 import { gl } from '../guides/state.js';
 import { paint } from '../paint.js';
-import { camera, maskGroup, mk, renderer, root, vp } from '../scene.js';
+import { camera, fovScale, maskGroup, mk, renderer, root, vp } from '../scene.js';
 import { maskStatus, selectMask, updateMaskBar } from './bar.js';
 import { faceTriangles } from './draw.js';
 import { screenOf } from './pick.js';
@@ -16,12 +16,18 @@ import { surfaceHit } from './surface.js';
 // ---- Object Mode for masks, like Blender: outside editing, masks are chosen as a whole. A click on a mask in the
 // 3D view (or its row) chooses it, Shift or Ctrl+click adds / removes one, A all, Alt+A none, X deletes them,
 // Tab edits the active one (Edit Mode = the points of ONE mask, mk.sel), Tab again comes back here.
-export function objectMode() {
+function canChooseMask() {
   return ui.mode === 'full' && !!root && !paint.on && !ui.placing && !mk.creating && !mk.sel && !gl.on && maskGroup.visible;
 }
+// The empty editor holds only a creation choice. The folder's + starts a real draft.
+export function preparingMask() {
+  return canChooseMask() && !mk.objSel.size && (mk.prepareMask ?? !mk.list.length);
+}
+export function objectMode() { return canChooseMask() && !preparingMask(); }
 export const chosen = () => [...mk.objSel].map(maskById).filter(Boolean);
 
 export function setObjSel(ids, active = ids[ids.length - 1] ?? null) {
+  if (preparingMask() && maskById(active)) { selectMask(active); return; }
   mk.objSel = new Set(ids);
   mk.active = active != null && mk.objSel.has(active) ? active : null;
   for (const m of mk.list) mk.dirty.add(m.id);
@@ -41,7 +47,7 @@ export function toggleObj(id) {
 
 export function editActive() {
   const id = mk.active ?? (mk.objSel.size === 1 ? [...mk.objSel][0] : null);
-  if (!id || !maskById(id)) { maskStatus('Erst eine Maske anklicken, dann Tab.', true); return; }
+  if (!id || !maskById(id)) { mk.prepareMask = true; updateMaskBar(); return; }
   selectMask(id);
 }
 
@@ -63,7 +69,8 @@ export function pickMask(e) {
     const P = view?.userData.vpos;
     if (!view || !view.visible || !P) continue;
     const S = P.map(screenOf);
-    for (const f of m.faces) for (const [a, b, c] of faceTriangles(m, f)) {
+    const mesh = view.userData.evaluated || m;
+    for (const f of mesh.faces) for (const [a, b, c] of faceTriangles(mesh, f)) {
       if (S[a][2] > 1 || S[b][2] > 1 || S[c][2] > 1) continue;
       const w = inTri(e.clientX, e.clientY, S[a], S[b], S[c]);
       if (!w) continue;
@@ -74,7 +81,8 @@ export function pickMask(e) {
   }
   if (!best) return null;
   const hit = surfaceHit(e);  // the model in front of the mask (its back side seen through the form)
-  if (hit && bestD > camera.position.distanceTo(hit.p) * 1.03 + 0.005) return null;
+  const dh = camera.position.distanceTo(hit?.p || camera.position);
+  if (hit && bestD > dh + dh * 0.03 * fovScale() + 0.005) return null;
   return best;
 }
 
@@ -113,7 +121,12 @@ vp.addEventListener('dblclick', (e) => {  // a double click on a mask edits it s
 });
 
 window.addEventListener('keydown', (e) => {
-  if (!objectMode() || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (preparingMask() && (e.key === 'Tab' || e.key === 'Escape') && !e.ctrlKey && !e.altKey) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    mk.prepareMask = false; updateMaskBar(); return;
+  }
+  if (!objectMode()) return;
   const k = e.key.toLowerCase();
   const ctrl = e.ctrlKey || e.metaKey;
   if (mk.objModal) { e.preventDefault(); e.stopImmediatePropagation(); objModalKey(e); return; }
@@ -140,13 +153,14 @@ window.addEventListener('keydown', (e) => {
 // ---- the head bar and tool strip of Object Mode
 export function updateObjBar(on) {
   $('maskObjBar').hidden = !on;
-  $('maskObjTools').hidden = !on;
+  const preparing = on && preparingMask();
+  $('maskObjTools').hidden = !on || preparing;
   if (!on) { $('maskFolderMenu').hidden = true; return; }
   const ms = chosen();
   const active = maskById(mk.active) || ms[0];
   $('objBarDot').style.background = active ? active.color : 'transparent';
   $('objBarTitle').textContent = !ms.length ? 'Keine Maske gewählt' : ms.length === 1 ? ms[0].name : `${ms.length} Masken`;
-  $('objBarTip').textContent = ms.length ? '' : 'Klick auf eine Maske wählt sie';
+  $('objBarTip').textContent = preparing ? 'Zum Starten im Ordner auf + klicken' : ms.length ? '' : 'Klick auf eine Maske wählt sie';
   $('objFolder').disabled = !ms.length;
   $('objJoin').disabled = ms.length < 2;
   const run = mk.objModal?.kind;

@@ -4,13 +4,13 @@
 // the key line below and the keyboard (L switches the tool on and off while no mask is being edited).
 // The options show and change the selected line; without one they are the settings for the next line.
 import { $, hooks, ui } from '../core.js';
-import { cancelCreate, selectMask } from '../masks/bar.js';
+import { cancelCreate, selectMask, updateMaskBar } from '../masks/bar.js';
 import { maskActive } from '../masks/input.js';
 import { fmtDeg, pieceAngles } from './angles.js';
 import { drawGuides, drawPreview } from './draw.js';
 import { editActive } from './pick.js';
 import { snapLabel } from './snap.js';
-import { createGuide, deleteGuide, emit, gl, guideById, onGuides, patchGuide, removePoint } from './state.js';
+import { createGuide, deleteGuide, emit, gl, guideById, onGuides, patchGuide, removePoint, undoGuideMove } from './state.js';
 
 // a key in a text field belongs to the field; checkboxes and buttons (Spiegeln X, the + in the layers) do not hold it
 export const typing = (t) => !!t.closest?.('textarea, select, [contenteditable="true"]')
@@ -47,6 +47,7 @@ export function setGuideTool(on) {
   guideStatus('');
   drawGuides();
   updateGuideBar();
+  updateMaskBar();
 }
 
 // a line ends whenever the person wants: after one piece or a thousand. With only the first point set, the point
@@ -60,7 +61,7 @@ export function finishDraft(closed) {
   gl.snap = null;
   drawPreview();
   showAngle();
-  if (d && d.pts.length >= 2) createGuide(d.pts, closed && d.pts.length >= 3);
+  if (d && d.pts.length >= 2) createGuide(d.pts, closed && d.pts.length >= 3, d.anchor);
   else if (d) guideStatus('Eine Linie braucht mindestens zwei Punkte.', true);
   updateGuideBar();
 }
@@ -71,7 +72,7 @@ function keysFor() {
       ['Rücktaste', 'letzten zurück'], ['Enter', 'fertig'], ['Esc', 'abbrechen']];
   }
   return [['Klick', 'neue Linie'], ['Klick auf Punkt', 'wählen'], ['G', 'verschieben, dann X Y Z'],
-    ['Strg+Klick auf Punkt', 'Linie dort beginnen'], ['Entf', gl.selPt ? 'Punkt löschen' : 'Linie löschen'], ['L / Esc', 'Werkzeug aus']];
+    ['Strg+Klick auf Punkt', 'Endpunkt verbinden'], ['Strg+Z', 'Verschiebung zurücknehmen'], ['Entf', gl.selPt ? 'Punkt löschen' : 'Linie löschen'], ['L / Esc', 'Werkzeug aus']];
 }
 
 export function updateGuideBar() {
@@ -136,6 +137,11 @@ window.addEventListener('keydown', (e) => {
     if (!gl.draft.pts.length) gl.draft = null;
     drawPreview();
     updateGuideBar();
+    return;
+  }
+  if (ctrl && k === 'z' && !e.shiftKey && !gl.draft && (gl.sel || gl.on)) {
+    e.preventDefault();
+    undoGuideMove();
     return;
   }
   if ((e.key === 'Delete' || k === 'x') && !gl.draft && gl.sel) {

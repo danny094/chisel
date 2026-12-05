@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { snapshot } from './edit.js';
+import { trackMods } from './modifiers.js';
+import { trackRules } from './ruletracking.js';
 import { $, api, hooks, ui } from '../core.js';
 import { renderFolders } from '../folders.js';
 import { cancelCreate, selectMask, updateMaskBar } from './bar.js';
@@ -23,9 +26,21 @@ export function fromServer(m) {
   const n = m.verts.length;
   const out = { ...m, v: m.verts.map(toThree), faces: m.faces.map((f) => f.slice()),
     mir: Array.isArray(m.mir) && m.mir.length === n ? m.mir.slice() : m.verts.map((_, i) => i) };
+  out.preciseFormEdit = Object.hasOwn(m,'form_rules');
+  out.cutVerts = new Set(m.cut_verts);
+  // rigid points (hard surface, rigid.js): per point the index of its plane or -1; planes in viewer coordinates
+  out.rigid = Array.isArray(m.rigid) && m.rigid.length === n ? m.rigid.slice() : null;
+  out.planes = out.rigid && Array.isArray(m.planes) ? m.planes.map((q) => ({ o: toThree(q.o), n: toThree(q.n).normalize() })) : [];
   if (out.mirror) {  // middle points that drifted a little (older versions) go back onto X = 0
     out.v.forEach((p, i) => { if (out.mir[i] === i && Math.abs(p.x) < 5e-4) p.x = 0; });
   }
+  // bevel modifiers (modifiers.js): the cage stays sharp, they name its edges
+  out.modifiers = Array.isArray(m.modifiers) ? structuredClone(m.modifiers) : [];
+  out.straight = m.straight || null;  // the "Gerade" box (straightpanel.js)
+  out.smooth = m.smooth ? structuredClone(m.smooth) : null;  // the binding "Glatt" (smoothbind.js)
+  out.space = !!m.space;  // "Frei im Raum" (spacepanel.js): no point is laid onto the model
+  trackMods(out);
+  if (out.form_rules) trackRules(out,snapshot(out));
   return out;
 }
 

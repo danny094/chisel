@@ -14,10 +14,13 @@ import { pkey } from './draw.js';
 import { AXIS, axisMove } from './axis.js';
 import { autoPair, restore, snapshot } from './edit.js';
 import { screenOf } from './pick.js';
-import { saveMask } from './save.js';
+import { rigidBody, saveMask } from './save.js';
+import { modsBody, trackMods } from './modifiers.js';
 import { fromServer, maskById } from './state.js';
 import { ensureSurface, mirrorX, onMiddle, rayFrom, surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
+import { rulePosition } from './formrules.js';
+import { adoptRigid, isRigid, mirrorPlane, movePlane } from './rigid.js';
 
 mk.objModal = null;
 mk.objUndo = [];
@@ -30,13 +33,15 @@ function planeHit(ev, c) {
   const n = camera.getWorldDirection(new THREE.Vector3());
   return raycaster.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(n, c), new THREE.Vector3()) || c.clone();
 }
-// new positions onto the form; a mirrored mask stays mirrored: the right half leads, the left half follows
+// new positions onto the form (a rigid point stays where the move puts it: its plane moved along, rigid.js);
+// a mirrored mask stays mirrored: the right half leads, the left half follows
 function lay(m, pts) {
-  if (!m.mirror) { m.v = pts.map((p) => surfSnap(p).p); return; }
+  const snap = (i, p) => (m.space || isRigid(m, i) || rulePosition(m,i,m.v[i]) ? p.clone() : surfSnap(p).p);
+  if (!m.mirror) { m.v = pts.map((p, i) => snap(i, p)); return; }
   const v = pts.map((p) => p.clone());
   m.mir.forEach((j, i) => {
-    if (j === i) v[i] = onMiddle(pts[i]);
-    else if (pts[i].x >= pts[j].x) { v[i] = surfSnap(pts[i]).p; v[j] = surfSnap(mirrorX(v[i])).p; }
+    if (j === i) v[i] = isRigid(m, i) ? pts[i].clone() : m.space ? new pts[i].constructor(0, pts[i].y, pts[i].z) : onMiddle(pts[i]);
+    else if (pts[i].x >= pts[j].x) { v[i] = snap(i, pts[i]); v[j] = snap(j, mirrorX(v[i])); }
   });
   m.v = v;
 }
@@ -53,7 +58,7 @@ export function startObjTransform(kind, axis = null, fromDrag = false) {  // the
   const ev = mk.mouse;
   mk.objModal = { kind, axis, fromDrag, c, cx, cy, start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
     a0: Math.atan2(ev.clientY - cy, ev.clientX - cx), d0: Math.max(Math.hypot(ev.clientX - cx, ev.clientY - cy), 12),
-    items: ms.map((m) => ({ m, before: snapshot(m), orig: m.v.map((p) => p.clone()) })) };
+    items: ms.map((m) => ({ m, before: snapshot(m), orig: m.v.map((p) => p.clone()), planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })) })) };
   controls.enabled = false;
   vp.classList.add('obj-modal');
   maskStatus(`${NAME[kind]}: Maus bewegen, X / Y / Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab.`);
@@ -82,7 +87,11 @@ export function objModalMove(ev) {
     };
     maskStatus(`Skalieren: ${s.toFixed(2)}×${md.axis ? ` entlang ${md.axis.toUpperCase()}` : ''}`);
   }
-  for (const it of md.items) { lay(it.m, it.orig.map(f)); mk.dirty.add(it.m.id); }
+  for (const it of md.items) {
+    if (it.planes.length) it.m.planes = it.planes.map((q) => movePlane(q, f));  // rigid faces move as they are
+    lay(it.m, it.orig.map(f));
+    mk.dirty.add(it.m.id);
+  }
 }
 function endModal() { mk.objModal = null; controls.enabled = true; vp.classList.remove('obj-modal'); }
 export function confirmObjModal() {
@@ -129,8 +138,10 @@ export function mirrorChosen() {
   for (const m of ms) {
     if (m.mirror) continue;  // a mirrored mask is its own mirror image already
     items.push([m.id, snapshot(m)]);
-    m.v = m.v.map((p) => surfSnap(mirrorX(p)).p);
+    m.v = m.v.map((p, i) => (m.space || isRigid(m, i) || rulePosition(m,i,p) ? mirrorX(p) : surfSnap(mirrorX(p)).p));
+    if (m.planes?.length) m.planes = m.planes.map(mirrorPlane);
     m.faces = m.faces.map((f) => f.slice().reverse());  // the faces keep looking outward
+    trackMods(m);  // same points, same edges: the bevels stay where they are
     mk.dirty.add(m.id);
     saveMask(m);
   }
@@ -142,10 +153,11 @@ export function mirrorChosen() {
 // ------------------------------------------------------------------------------------------ duplicate
 async function createLike(m, extra = {}) {
   const body = { folder: m.folder, name: suggestCopyName(m), color: m.color, mirror: m.mirror,
-    verts: m.v.map(toBlender), faces: m.faces, mir: m.mir, ...extra };
+    verts: m.form_rules || m.cutVerts?.size ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, mir: m.mir, ...rigidBody(m), ...modsBody(m), ...extra };  // a copy keeps its rigid faces and bevels
   const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
-  const out = fromServer(res);
-  mk.list.push(out);
+  const had = maskById(res.id);  // a reload while the request ran may have brought it in already: one object only
+  const out = had ? Object.assign(had, fromServer(res)) : fromServer(res);
+  if (!had) mk.list.push(out);
   mk.dirty.add(out.id);
   if (res.blender_warning) showError(res.blender_warning);
   return out;
@@ -187,22 +199,44 @@ export async function joinChosen() {
   if (ms.length < 2 || !into) { maskStatus('Strg+J verbindet mindestens zwei gewählte Masken (Umschalt+Klick wählt dazu).', true); return; }
   const others = ms.filter((m) => m.id !== into.id);
   const step = { kind: 'join', into: [into.id, snapshot(into)], gone: others.map((m) => ({ ...m, v: m.v.map((p) => p.clone()) })) };
-  const at = new Map(into.v.map((p, i) => [pkey(p), i]));  // points snapped together become one point
+  const at = new Map();
+  into.v.forEach((p, i) => { if (!into.cutVerts?.has(i)) at.set(pkey(p), i); });  // points snapped together become one point
   let welded = 0;
   for (const o of others) {
-    const map = o.v.map((p) => {
+    const map = o.v.map((p, i) => {
       const key = pkey(p);
-      if (at.has(key)) { welded++; return at.get(key); }
+      if (!o.cutVerts?.has(i) && at.has(key)) { welded++; return at.get(key); }
       into.v.push(p.clone());
       into.mir.push(into.v.length - 1);
-      at.set(key, into.v.length - 1);
+      if (!o.cutVerts?.has(i)) at.set(key, into.v.length - 1);
       return into.v.length - 1;
     });
+    const startFace = into.faces.length;
     for (const f of o.faces) into.faces.push(f.map((i) => map[i]));
+    if (o.cutVerts?.size) {
+      into.cutVerts ||= new Set();
+      for (const i of o.cutVerts) into.cutVerts.add(map[i]);
+    }
+    if (o.form_rules) {
+      into.form_rules = structuredClone(into.form_rules || { free: [], planes: [], lines: [] });
+      into.form_rules.free.push(...o.form_rules.free.map(i => startFace+i));
+      into.form_rules.planes.push(...o.form_rules.planes.map(p => p.map(i => startFace+i)));
+      into.form_rules.lines.push(...o.form_rules.lines.map(line => line.map(i => map[i])));
+    }
+    adoptRigid(into, o, map);
+    for (const mod of o.modifiers || []) {  // the joined mask's bevels come along
+      const edges = mod.edges.map(([a, b]) => [map[a], map[b]]).filter(([a, b]) => a !== b);
+      if (edges.length) (into.modifiers ||= []).push({ ...mod, edges });
+    }
+    if (o.smooth) {  // its points with the binding "Glatt" (smoothbind.js) stay smooth
+      into.smooth ||= { mm: o.smooth.mm, iter: o.smooth.iter, points: [] };
+      into.smooth.points = [...new Set([...into.smooth.points, ...o.smooth.points.map((i) => map[i])])].sort((a, b) => a - b);
+    }
   }
+  trackMods(into);
   if (into.mirror) autoPair(into);
   mk.dirty.add(into.id);
-  saveMask(into);
+  if (!saveMask(into)) { restore(into,step.into[1]); return; }
   try {
     await mk.saving;
     for (const o of others) await dropMask(o);

@@ -99,6 +99,14 @@ function borderEnd(m, v, fan, isSel, w, add, vn, lim, proj, op, side) {
   return true;
 }
 
+function sectorAngle(m, v, faces) {
+  return faces.reduce((sum, c) => {
+    const prev = m.v[c.prev].clone().sub(m.v[v]);
+    const next = m.v[c.next].clone().sub(m.v[v]);
+    return sum + prev.angleTo(next);
+  }, 0);
+}
+
 /** For point v: per face the corner change, and per adjacent face the copy of v it uses (plus, at the end of a path,
  * the point the rows run together in). vn: the net's normals; add(p, n) makes a point and returns its index.
  * lim: { w } collects the largest width all copies allow; proj(p, n) lays a point onto the form. Null when v cannot be
@@ -111,11 +119,24 @@ export function bevelPoint(m, v, faceIdx, isSelEdge, w, add, vn, lim, proj) {
   const side = new Map();  // face -> { p: copy of v in that face, sector, end }
   const op = (fi) => { if (!ops.has(fi)) ops.set(fi, {}); return ops.get(fi); };
   if (borderEnd(m, v, fan, isSel, w, add, vn, lim, proj, op, side)) return { ops, side };
-  sectorsOf(fan, isSel).forEach((s, si) => {
+  const sectors = sectorsOf(fan, isSel);
+  const regularQuadBend = fan.closed && fan.faces.length === 4 && sectors.length === 2
+    && sectors.some(s => s.inner.length === 0) && fan.faces.every(c => m.faces[c.fi].length === 4);
+  // At the lip of a recess the shorter side can include the wall edge. The
+  // three faces on the outside still need one shared miter, even with a triangle.
+  const twoSidedBend = fan.closed && sectors.length === 2 && sectors.some(s => s.inner.length <= 1);
+  sectors.forEach((s, si) => {
     if (s.a == null && s.b == null) return;
     const fs = s.faces;
     const n = s.inner.length;
-    if (n === 1) {  // a quad grid: slide along the one side edge
+    if (n === 2 && (regularQuadBend || (twoSidedBend && sectorAngle(m, v, fs) > Math.PI + 1e-6))) {
+      // Extend both outer offsets into the opposite quad. Every face in this sector
+      // uses this same corner, so the two strips reuse one cross-section in bevel.js.
+      const [a] = along(m, vn, v, s.inner[0], s.a, w, lim, proj);
+      const [b] = along(m, vn, v, s.inner[1], s.b, w, lim, proj);
+      const p = add(a.clone().add(b).sub(m.v[v]), vn[v]);
+      for (const c of fs) { op(c.fi).replace = p; side.set(c.fi, { p, sector: si }); }
+    } else if (n === 1) {  // a quad grid: slide along the one side edge
       const p = add(...along(m, vn, v, s.inner[0], s.a ?? s.b, w, lim, proj));
       for (const c of fs) { op(c.fi).replace = p; side.set(c.fi, { p, sector: si }); }
     } else if (n === 0) {  // two chosen edges in one face's corner: into the face along the bisector

@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-// ---- selection and the Blender style edits on it: G move (G G slides along the edges), S scale, E extrude a
-// border edge, Ctrl+right click extrude to the cursor, M merge, J connect, X delete, B box, C circle, L linked,
+// ---- selection and the Blender style edits on it: G move (G G slides along the edges), S scale, E extrude the
+// selection (faces, border edges, points: extruderegion.js), Ctrl+right click extrude to the cursor, M merge, J connect, X delete, B box, C circle, L linked,
 // Alt+click edge loop. Every move keeps the points on the surface; with "Spiegeln" the partner points follow.
 // While such an action runs (mk.modal) a left click confirms it, Esc or a right click cancels it.
+import { rulePosition } from './formrules.js';
+import { planeOf, toPlane } from './rigid.js';
 import * as THREE from 'three';
 import { renderFolders } from '../folders.js';
 import { maskStatus, updateMaskBar } from './bar.js';
+import { autoMerge, mergeEnabled, mergePlan } from './automerge.js';
 import { cleanFaces, compact, connectPoints, dragExtrude, mergeVertex, moveVertex, pushHistory, restore, snapshot, startExtrude } from './edit.js';
+import { refreshSelection } from './selview.js';
+import { clearElements, selectionFor, setElements, toggleElement } from './selection.js';
+import { topology } from './selectpath.js';
 import { edgesOf, screenOf } from './pick.js';
 import { saveMask } from './save.js';
 import { ekey, maskById } from './state.js';
-import { axisMove } from './axis.js';
+import { axisMove, depthAxis, depthMove } from './axis.js';
 import { bevelCancel, bevelConfirm, bevelKey, bevelMove } from './bevelmodal.js';
+import { insetCancel, insetConfirm, insetKey, insetMove } from './insetmodal.js';
 import { loopCancel, loopConfirm, loopKey, loopMove } from './loopcut.js';
-import { dropSnaps, extrudeSnaps, snapField, snapGroup, snapMark } from './snap.js';
+import { snapMark } from './snap.js';
+import { extrudeInput, extrudeRegion } from './extruderegion.js';
+import { acceptBase, canFollow, moveTransform, translating } from './transformsnap.js';
+import { clearTransformPreview } from './transformpreview.js';
 import { isMid, onMiddle, rayFrom, surfSnap, surfaceHit } from './surface.js';
 import { raycaster } from '../notes.js';
 import { camera, controls, mk, vp } from '../scene.js';
@@ -35,38 +45,34 @@ function finish(m, before, text) {
 }
 
 // -------------------------------------------------------------------------------------------------- selecting
-export function clearSel() { if (mk.selPts.size) { mk.selPts.clear(); if (mk.sel) redraw(cur()); } }
+export function updateSelection(m) { refreshSelection(m); updateMaskBar(); }
+export function clearSel() { clearElements(); mk.selPts.clear(); if (cur()) updateSelection(cur()); }
 export function selectPoint(i, add) {
   const m = cur();
   if (!m) return;
-  if (!add) { mk.selPts.clear(); mk.selPts.add(i); } else if (mk.selPts.has(i)) mk.selPts.delete(i); else mk.selPts.add(i);
-  redraw(m);
+  toggleElement(m, i, add);
+  updateSelection(m);
 }
 export function selectEdge(ed, add) {  // Kante mode: both ends of the edge
   const m = cur();
   if (!m || !ed) return;
-  const both = mk.selPts.has(ed.a) && mk.selPts.has(ed.b);
-  if (!add) mk.selPts.clear();
-  if (add && both) { mk.selPts.delete(ed.a); mk.selPts.delete(ed.b); } else { mk.selPts.add(ed.a); mk.selPts.add(ed.b); }
-  redraw(m);
+  toggleElement(m, ekey(ed.a, ed.b), add);
+  updateSelection(m);
 }
 export function selectFace(fi, add) {  // Flaeche mode: all corners of the face
   const m = cur();
   const f = m?.faces[fi];
   if (!f) return;
-  const all = f.every((i) => mk.selPts.has(i));
-  if (!add) mk.selPts.clear();
-  for (const i of f) { if (add && all) mk.selPts.delete(i); else mk.selPts.add(i); }
-  redraw(m);
+  toggleElement(m, fi, add);
+  updateSelection(m);
 }
 export function selectAll(how) {  // 'all' | 'none' | 'invert'
   const m = cur();
   if (!m) return;
-  const next = new Set();
-  if (how === 'all') m.v.forEach((_, i) => next.add(i));
-  if (how === 'invert') m.v.forEach((_, i) => { if (!mk.selPts.has(i)) next.add(i); });
-  mk.selPts = next;
-  redraw(m);
+  const current = selectionFor(m)?.selected || (mk.selMode === 'v' ? mk.selPts : new Set());
+  const ids = how === 'none' ? [] : topology(m.v.length, m.faces, mk.selMode).ids;
+  setElements(m, how === 'invert' ? ids.filter(id => !current.has(id)) : ids);
+  updateSelection(m);
 }
 function shown(m) {  // drawn position and visibility of every point (what you see is what you select)
   const view = mk.views.get(m.id);
@@ -77,6 +83,8 @@ function shown(m) {  // drawn position and visibility of every point (what you s
 function selectWhere(test, remove) {
   const m = cur();
   if (!m) return 0;
+  selectionFor(m);
+  clearElements(); // Box and circle retain their vertex-based selection.
   const { vpos, vis } = shown(m);
   let n = 0;
   vpos.forEach((p, i) => {
@@ -86,7 +94,7 @@ function selectWhere(test, remove) {
     if (remove) mk.selPts.delete(i); else mk.selPts.add(i);
     n++;
   });
-  redraw(m);
+  updateSelection(m);
   return n;
 }
 function neighbours(m) {
@@ -97,12 +105,14 @@ function neighbours(m) {
 export function selectLinked(i, add) {
   const m = cur();
   if (!m || i < 0) return;
+  selectionFor(m);
+  clearElements();
   const nb = neighbours(m);
   if (!add) mk.selPts.clear();
   const todo = [i];
   const seen = new Set([i]);
   while (todo.length) { const x = todo.pop(); mk.selPts.add(x); for (const y of nb[x]) if (!seen.has(y)) { seen.add(y); todo.push(y); } }
-  redraw(m);
+  updateSelection(m);
 }
 // an edge loop: across a point with four edges the loop goes on along the edge that shares no face with the
 // one it came from; on the border it follows the border; at a pole (3 or 5+ edges inside) it stops
@@ -137,18 +147,27 @@ export function loopFrom(m, a, b) {
   const closed = walk(a, b, fwd);
   out.push(...fwd);
   if (!closed) { const back = []; walk(b, a, back); out.unshift(...back.reverse()); }
-  return out;
+  return { points: out, closed };
 }
 export function selectLoop(ed, add) {
   const m = cur();
   if (!m || !ed) return;
-  if (!add) mk.selPts.clear();
-  for (const i of loopFrom(m, ed.a, ed.b)) mk.selPts.add(i);
-  redraw(m);
+  const old = selectionFor(m);
+  const { points, closed } = loopFrom(m, ed.a, ed.b);
+  const mode = mk.selMode;
+  const ids = new Set(add ? old?.selected : []);
+  const loose = new Set(add ? old?.loose || mk.selPts : []);
+  if (mode === 'e') {
+    points.slice(1).forEach((i, k) => ids.add(ekey(points[k], i)));
+    if (closed) ids.add(ekey(points.at(-1), points[0]));
+  } else if (mode === 'v') points.forEach(i => ids.add(i));
+  else points.forEach(i => loose.add(i));
+  setElements(m, ids, null, loose);
+  updateSelection(m);
 }
 
 // -------------------------------------------------------------------------------------- modal move and scale
-function planeHit(ev, c) {  // the mouse ray against the plane through c facing the camera
+export function planeHit(ev, c) {  // the mouse ray against the plane through c facing the camera
   rayFrom(ev);
   const n = camera.getWorldDirection(new THREE.Vector3());
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
@@ -162,18 +181,21 @@ function centroid(m, idx) {
   for (const i of idx) c.add(m.v[i]);
   return c.multiplyScalar(1 / Math.max(idx.length, 1));
 }
-function place(m, i, p) { moveVertex(m, i, m.mirror && isMid(m, i) ? onMiddle(p) : surfSnap(p).p); }
-function keepSel(m, fn) {  // merging renumbers the points: choose again what sits where the chosen ones were
-  const at = [...mk.selPts].filter((i) => m.v[i]).map((i) => m.v[i].clone());
-  fn();
-  mk.selPts = new Set(m.v.map((p, i) => (at.some((q) => q.distanceToSquared(p) < 1e-12) ? i : -1)).filter((i) => i >= 0));
+function place(m, i, p) {  // a rigid point stays on its plane (rigid.js), the others go onto the form
+  const q = planeOf(m, i);
+  moveVertex(m, i, rulePosition(m,i,p) || (q ? toPlane(q,p) : m.mirror && isMid(m,i) ? onMiddle(p) : surfSnap(p).p));
 }
 function needSel(m, n = 1) {
+  if (m) selectionFor(m);
   if (m && mk.selPts.size >= n) return true;
   maskStatus(n > 1 ? `Dafür ${n} Punkte auswählen (Klick, Umschalt+Klick, A, B, C, L, Alt+Klick).` : 'Erst Punkte auswählen (Klick, Umschalt+Klick, A, B, C, L, Alt+Klick).', true);
   return false;
 }
 function begin(modal) {
+  if (mk.pathPreview && cur()) {
+    mk.pathPreview = null;
+    refreshSelection(cur());
+  }
   mk.modal = modal;
   controls.enabled = false;
   updateMaskBar();
@@ -199,26 +221,32 @@ function toSlide(md) {  // G pressed again: each point glides along one of its e
   const m = md.m;
   md.idx.forEach((i, k) => m.v[i].copy(md.orig[k]));
   const nb = neighbours(m);
+  if (md.initial) for (const [i,p] of md.initial) m.v[i].copy(p);
+  clearTransformPreview();
+  document.getElementById('transformFeedback').hidden = true;
   md.kind = 'slide';
   md.nb = md.idx.map((i) => [...nb[i]].filter((j) => !mk.selPts.has(j)).map((j) => ({ j, p: m.v[j].clone() })));
   updateMaskBar();
 }
 export function modalMove(ev) {
   const md = mk.modal;
-  if (!md) return;
+  if (!md || md.confirming) return;
   if (md.kind === 'loopcut') { loopMove(ev); return; }
   if (md.kind === 'bevel') { bevelMove(ev); return; }
+  if (md.kind === 'inset') { insetMove(ev); return; }
   if (md.kind === 'circle') { circleCursor(ev); if (ev.buttons & 1) paintCircle(ev, ev.shiftKey); return; }
   if (md.kind === 'box') { if (md.x0 != null) boxRect(md, ev); return; }
   const m = md.m;
-  if (md.kind === 'grab') {
-    const d = md.axis ? axisMove(ev, { clientX: md.sx, clientY: md.sy }, md.c, md.axis) : planeHit(ev, md.c).sub(md.start);
-    // snapping has priority: the moving point nearest to a target lands on it (Ctrl held: no snapping). The
-    // targets are taken once, before anything moved, so the points shared with a neighbour are known.
-    md.field ||= snapField(m, new Set([...mk.selPts].flatMap((i) => [i, m.mir[i]])));
-    md.idx.forEach((i, k) => place(m, i, md.orig[k].clone().add(d)));
-    md.snap = ev.ctrlKey ? null : snapGroup(m, md.idx, md.field, place);
-    snapMark(md.snap);
+  if (translating(md)) {
+    md.depthDrag = md.kind === 'grab' && !md.fromDrag && md.axis && depthAxis(md.c,md.axis);
+    let d;
+    if (!md.axis || md.depthDrag) {
+      d = planeHit(ev,md.c).sub(md.reference ? md.planeStart : md.start);
+      if (md.depthDrag) d = depthMove(d,md.axis);
+    } else {
+      d = axisMove(ev,{clientX:md.sx,clientY:md.sy},md.c,md.axis);
+    }
+    moveTransform(md,ev,d);
   } else if (md.kind === 'scale') {
     const f = Math.hypot(ev.clientX - md.cx, ev.clientY - md.cy) / md.d0;
     md.idx.forEach((i, k) => place(m, i, md.c.clone().add(md.orig[k].clone().sub(md.c).multiplyScalar(f))));
@@ -237,39 +265,85 @@ export function modalMove(ev) {
       }
       place(m, i, best ? md.orig[k].clone().lerp(best.p, Math.min(bs, 0.98)) : md.orig[k]);
     });
-  } else if (md.kind === 'extrude') {
-    dragExtrude(m, md.ex, planeHit(ev, md.c).sub(md.start).add(md.c));
-    md.snaps = ev.ctrlKey ? [] : extrudeSnaps(m, md.ex);
-    snapMark(md.snaps[1] || md.snaps[0] || null);
   }
   mk.dirty.add(m.id);
 }
-export function confirmModal() {
+export async function confirmModal() {
   const md = mk.modal;
-  if (!md) return;
+  if (!md || md.confirming) return;
+  if (md.pickingDirection || (translating(md) && md.pickingPlane)) {
+    const candidate = md.pickingDirection ? md.directionCandidate : md.planeCandidate;
+    if (candidate) {
+      if (md.pickingDirection) md.perpendicular = candidate;
+      else md.reference = candidate;
+      md.pickingDirection = false;
+      md.pickingPlane = false;
+      md.planeStart = planeHit(mk.mouse,md.c);
+      md.planeX = mk.mouse.clientX;
+      md.planeY = mk.mouse.clientY;
+      updateMaskBar();
+      modalMove(mk.mouse);
+    }
+    return;
+  }
+  if (translating(md) && md.pickingBase) {
+    if (acceptBase(md)) modalMove(mk.mouse);
+    return;
+  }
+  if (translating(md) && md.blocked) return;
+  if (md.kind === 'extrude' && md.idx.every((i,k) => md.m.v[i].distanceToSquared(md.orig[k]) < 1e-18)) {
+    maskStatus('Die neue Kante zuerst verschieben oder mit Esc abbrechen.',true);
+    return;
+  }
+  let pairs = [];
+  if (translating(md) && mergeEnabled()) {
+    md.confirming = true;
+    try {
+      await mk.saving;
+      if (mk.modal !== md) return;
+      pairs = await mergePlan(md);
+    } catch (err) {
+      if (mk.modal === md) maskStatus(err.message, true);
+      return;
+    } finally { md.confirming = false; }
+    if (mk.modal !== md) return;  // Esc while Blender was computing
+  }
+  clearTransformPreview();
+  document.getElementById('transformFeedback').hidden = true;
   mk.modal = null;
   controls.enabled = true;
   if (md.kind === 'box' || md.kind === 'circle') { hideOverlays(); updateMaskBar(); return; }
   if (md.kind === 'loopcut') { loopConfirm(md); return; }
   if (md.kind === 'bevel') { bevelConfirm(md); return; }
+  if (md.kind === 'inset') { insetConfirm(md); return; }
   const m = md.m;
-  if (md.kind === 'extrude') { mk.selPts = new Set([md.ex.a2, md.ex.b2]); }
-  const snaps = md.kind === 'grab' ? [md.snap] : md.kind === 'extrude' ? md.snaps || [] : [];
-  if (snaps.some(Boolean)) keepSel(m, () => dropSnaps(m, snaps));
+  if (md.kind === 'extrude') selectExtruded(md);
+  if (translating(md)) m.preciseFormEdit = true;
   snapMark(null);
-  const text = { grab: 'Verschoben.', scale: 'Skaliert.', slide: 'Entlang der Kanten verschoben.', extrude: 'Herausgezogen.' }[md.kind];
+  let text = { grab: 'Verschoben.', scale: 'Skaliert.', slide: 'Entlang der Kanten verschoben.', extrude: 'Herausgezogen.' }[md.kind];
+  const merged = pairs.length ? autoMerge(m, pairs) : 0;  // "Automatisch verbinden" (automerge.js)
+  if (merged) text += ` ${merged} ${merged === 1 ? 'Punkt' : 'Punkte'} verbunden.`;
   finish(m, md.before, text);
 }
 export function cancelModal() {
   const md = mk.modal;
   if (!md) return false;
+  clearTransformPreview();
+  document.getElementById('transformFeedback').hidden = true;
   mk.modal = null;
   controls.enabled = true;
   hideOverlays();
   if (md.kind === 'loopcut') loopCancel(md);
   if (md.kind === 'bevel') bevelCancel(md);
+  if (md.kind === 'inset') { insetCancel(md); redraw(md.m); updateMaskBar(); maskStatus('Abgebrochen.'); return true; }
   snapMark(null);
-  if (md.before) { restore(md.m, md.before); redraw(md.m); if (md.kind === 'extrude') mk.selPts = new Set(md.sel); }
+  if (md.before) {
+    restore(md.m, md.before); redraw(md.m);
+    if (md.kind === 'extrude') {
+      if (md.elements) setElements(md.m, md.elements.selected, md.elements.anchor, md.elements.loose);
+      else mk.selPts = new Set(md.sel);
+    }
+  }
   updateMaskBar();
   maskStatus('Abgebrochen.');
   return true;
@@ -278,15 +352,63 @@ export function modalKey(e) {  // keys while an action runs; true = handled
   const md = mk.modal;
   if (!md) return false;
   if (e.key === 'Escape') { cancelModal(); return true; }
-  if (e.key === 'Enter') { confirmModal(); return true; }
+  if (md.confirming) return true;
+  if (e.key === 'Enter') { if (translating(md)) modalMove(mk.mouse); confirmModal(); return true; }
   if (md.kind === 'loopcut' && loopKey(e)) return true;
   if (md.kind === 'bevel' && bevelKey(e)) return true;
+  if (md.kind === 'inset' && insetKey(e)) return true;
   if (md.kind === 'grab' && e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.altKey) { toSlide(md); return true; }
   const k = e.key.toLowerCase();
-  if (md.kind === 'grab' && (k === 'x' || k === 'y' || k === 'z') && !e.ctrlKey && !e.altKey) {  // lock an axis, again = free
+  if (k === 'f' && !e.repeat && !e.ctrlKey && !e.altKey && canFollow(md)) {
+    md.follow = !md.follow;
+    md.pickingBase = false;
+    md.pickingPlane = false;
+    md.reference = null;
+    updateMaskBar();
+    modalMove(mk.mouse);
+    return true;
+  }
+  if (md.kind === 'extrude' && md.reference && k === 'r' && !e.repeat && !e.ctrlKey && !e.altKey) {
+    md.pickingDirection = !md.perpendicular && !md.pickingDirection;
+    md.perpendicular = null;
+    md.directionCandidate = null;
+    md.pickingBase = false;
+    modalMove(mk.mouse);
+    return true;
+  }
+  if (translating(md) && !md.fromDrag && k === 'p' && !e.ctrlKey && !e.altKey) {
+    md.follow = false;
+    md.pickingPlane = !md.reference && !md.pickingPlane;
+    md.reference = null;
+    md.planeCandidate = null;
+    md.perpendicular = null;
+    md.pickingDirection = false;
+    md.pickingBase = false;
+    md.axis = null;
+    updateMaskBar();
+    modalMove(mk.mouse);
+    return true;
+  }
+  if (translating(md) && k === 'b' && !e.ctrlKey && !e.altKey) {
+    md.pickingPlane = false;
+    md.follow = false;
+    md.pickingDirection = false;
+    md.pickingBase = true;
+    updateMaskBar();
+    modalMove(mk.mouse);
+    return true;
+  }
+  if ((md.kind === 'grab' || md.kind === 'extrude') && (k === 'x' || k === 'y' || k === 'z') && !e.ctrlKey && !e.altKey) {  // lock an axis, again = free
+    md.reference = null;
+    md.pickingPlane = false;
+    md.pickingDirection = false;
+    md.perpendicular = null;
+    updateMaskBar();
     md.axis = md.axis === k ? null : k;
     modalMove(mk.mouse);
-    maskStatus(md.axis ? `Verschieben entlang ${k.toUpperCase()}` : 'Verschieben frei');
+    const what = md.kind === 'grab' ? 'Verschieben' : 'Herausziehen';
+    if (md.follow) maskStatus(md.axis ? `Der Oberfläche folgen · Zugrichtung ${k.toUpperCase()}` : 'Zugrichtung X/Y/Z wählen');
+    else maskStatus(md.axis ? `${what} entlang ${k.toUpperCase()}` : `${what} frei`);
     return true;
   }
   return true;  // everything else waits until the action is done
@@ -296,10 +418,11 @@ export function modalKey(e) {  // keys while an action runs; true = handled
 function selectedBorderEdge(m) {
   const edges = edgesOf(m);
   const hits = [];
+  const explicit = selectionFor(m);
   for (const [k, fs] of edges) {
     if (fs.length !== 1) continue;
     const [a, b] = k.split(',').map(Number);
-    if (mk.selPts.has(a) && mk.selPts.has(b)) hits.push([a, b]);
+    if (mk.selMode === 'e' && explicit?.selected.size ? explicit.selected.has(k) : mk.selPts.has(a) && mk.selPts.has(b)) hits.push([a, b]);
   }
   if (m.mirror && hits.length === 2) {  // the edge and its mirror image count as one
     const [p, q] = hits;
@@ -307,20 +430,35 @@ function selectedBorderEdge(m) {
   }
   return hits;
 }
-export function startExtrudeSel() {
+export function startExtrudeSel() {  // E: everything selected at once, like Blender's Extrude Region
   const m = cur();
   if (!needSel(m, 2)) return;
-  const hits = selectedBorderEdge(m);
-  if (hits.length !== 1) {
-    maskStatus(hits.length ? 'E zieht eine Randkante heraus: genau zwei benachbarte Randpunkte wählen.' : 'Die gewählten Punkte bilden keine Randkante.', true);
+  const input = extrudeInput(m);
+  if (!input.faces.length && !input.edges.length) {
+    maskStatus(mk.selMode === 'f' ? 'E: erst Flächen wählen.' : 'E zieht Randkanten oder ganze Flächen heraus: die Auswahl enthält keine.', true);
     return;
   }
   const before = snapshot(m);
   const sel = [...mk.selPts];
-  const [a, b] = hits[0];
-  const c = m.v[a].clone().lerp(m.v[b], 0.5);
-  const ex = startExtrude(m, a, b, c);
-  begin({ kind: 'extrude', m, before, ex, c, sel, start: planeHit(mk.mouse, c) });
+  const ex = selectionFor(m);
+  const elements = ex ? { selected: new Set(ex.selected), anchor: ex.anchor, loose: new Set(ex.loose) } : null;
+  const r = extrudeRegion(m, input);
+  // the points that drive the move: one of each mirror pair (its partner follows), middle points themselves
+  const idx = r.moved.filter((i) => !(m.mirror && m.mir[i] !== i && r.moved.includes(m.mir[i]) && m.v[i].x < 0));
+  const c = centroid(m, idx);
+  begin({ kind: 'extrude', m, before, source: r.source, made: r, c, sel, elements, idx, orig: idx.map((i) => m.v[i].clone()),
+    start: planeHit(mk.mouse, c), sx: mk.mouse.clientX, sy: mk.mouse.clientY, axis: null });
+  const what = [input.faces.length && `${r.faces.length} ${r.faces.length === 1 ? 'Fläche' : 'Flächen'}`,
+    r.edges.length && `${r.edges.length} ${r.edges.length === 1 ? 'Randkante' : 'Randkanten'}`].filter(Boolean).join(' und ');
+  maskStatus(`Herausziehen: ${what} · X/Y/Z: Achse · Klick/Enter: übernehmen · Esc: zurück`);
+}
+function selectExtruded(md) {  // afterwards the copy is selected, in the current mode (as in Blender)
+  const { m, made } = md;
+  if (!made) { mk.selPts = new Set([md.ex.a2, md.ex.b2]); return; }
+  const faceEdges = made.faces.flatMap((fi) => m.faces[fi].map((a, k, f) => ekey(a, f[(k + 1) % f.length])));
+  if (mk.selMode === 'f' && made.faces.length) setElements(m, made.faces);
+  else if (mk.selMode === 'e') setElements(m, new Set([...made.edges, ...faceEdges]));
+  else { clearElements(); mk.selPts = new Set(made.moved); }
 }
 export function extrudeToCursor(e) {  // Ctrl+right click: the selected border edge grows a quad up to the click (a strip)
   const m = cur();
@@ -407,6 +545,7 @@ export function modalDown(e) {  // left button while an action runs
   const md = mk.modal;
   if (md.kind === 'box') { md.x0 = e.clientX; md.y0 = e.clientY; md.remove = e.shiftKey; return; }
   if (md.kind === 'circle') { paintCircle(e, e.shiftKey); return; }
+  if (translating(md)) modalMove(e);
   confirmModal();
 }
 export function modalUp(e) {
@@ -419,7 +558,11 @@ export function modalUp(e) {
     confirmModal();
     maskStatus(`${n} Punkte ${md.remove ? 'abgewählt' : 'ausgewählt'}.`);
   }
-  if (md.kind === 'grab' && md.fromDrag) confirmModal();
+  if (md.kind === 'grab' && md.fromDrag) {
+    if (Math.hypot(e.clientX-md.sx,e.clientY-md.sy) < .5) { cancelModal(); return; }
+    modalMove(e);
+    if (md.blocked) cancelModal(); else confirmModal();
+  }
 }
 vp.addEventListener('wheel', (e) => {  // circle select: the wheel sizes the circle (as in Blender)
   if (mk.modal?.kind !== 'circle') return;

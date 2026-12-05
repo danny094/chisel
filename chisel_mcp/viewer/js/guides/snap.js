@@ -59,7 +59,7 @@ function snapToPoint(e, skip) {
   for (const g of gl.list) {
     if (gl.off.has(g.id)) continue;
     g.pts.forEach((q, i) => {
-      if (skip?.g === g && skip.i === i) return;
+      if (skip?.g?.pts[skip.i]?.p === q.p) return;  // includes the other ends of this junction
       take(q.p, `Punkt ${i + 1} von „${g.name}“`);
       if (g.mirror && !(skip?.g === g && skip.i === i)) take(mirrorX(q.p), `Punkt ${i + 1} von „${g.name}“ gespiegelt`);
     });

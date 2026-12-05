@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
+import { meshForDraw } from './modview.js';
 import { drawChecks } from './checkview.js';
+import { rigidEnforce } from './rigid.js';
 import { blenderPolyfill } from './triangulate.js';
 import { dotMaterial } from './dots.js';
 import { snap } from '../gizmo.js';
@@ -9,10 +11,12 @@ import { isSliver, polesOf } from './quads.js';
 import { maskVisible, pointVis } from './snap.js';
 import { ekey } from './state.js';
 import { extraLift, withPull } from './offset.js';
-import { drawSelection } from './selview.js';
+import { bindingTint } from './bindview.js';
+import { refreshSelection } from './selview.js';
 import { skinPoint } from './skin.js';
 import { surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
+import { retire } from './retire.js';
 import { key, maskGroup, mk } from '../scene.js';
 
 // ---- drawing: the net's points on the surface, faces and edges as a smooth skin between them (skin.js)
@@ -20,7 +24,7 @@ export function disposeMaskView(id) {
   const view = mk.views.get(id);
   if (!view) return;
   maskGroup.remove(view);
-  view.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+  view.traverse((o) => { o.geometry?.dispose(); retire(o.material); });
   mk.views.delete(id);
 }
 
@@ -73,6 +77,17 @@ export function maskNormals(m) {
     for (const i of f) vn[i].add(n);
   });
   vn.forEach((n, i) => { if (n.lengthSq() < 1e-12) n.copy(surfN(i) || new THREE.Vector3(0, 1, 0)); n.normalize(); });
+  // points on the same spot (an edge split with "An gewählten Kanten trennen", two corners snapped together) are
+  // one point in Blender: they get one common normal, so a lift ("Abstand") moves them together instead of apart
+  const spot = new Map();
+  m.v.forEach((p, i) => { const k = pkey(p); (spot.get(k) || spot.set(k, []).get(k)).push(i); });
+  for (const ids of spot.values()) {
+    if (ids.length < 2) continue;
+    const n = ids.reduce((s, i) => s.add(vn[i]), new THREE.Vector3());
+    if (n.lengthSq() < 1e-12) n.copy(vn[ids[0]]);
+    n.normalize();
+    for (const i of ids) vn[i].copy(n);
+  }
   let len = 0; let cnt = 0;
   for (const f of m.faces) for (let k = 0; k < f.length; k++) { len += m.v[f[k]].distanceTo(m.v[f[(k + 1) % f.length]]); cnt++; }
   const edge = cnt ? len / cnt : mk.surface.r * 0.02;
@@ -104,6 +119,14 @@ export function projectAlong(q, dir, reach, lift = mk.surface.lift) {
   if (best && best.distanceTo(q) > Math.max(near.distanceTo(q) * 2.5, reach * 0.25)) best = null;
   return (best ? best.clone() : near).addScaledVector(_pdir, lift);
 }
+// a point at t along edge a-b, exactly where the edge is drawn: projected along the net's normal. The closest
+// surface point to the straight line would land beside it on a curved forehead (the line runs under the skin).
+export function edgePoint(m, a, b, t, norms = null) {
+  if (m.space) return m.v[a].clone().lerp(m.v[b], t);  // "Frei im Raum": on the straight edge, not on the model
+  const { vn, reach } = norms || maskNormals(m);
+  return projectAlong(m.v[a].clone().lerp(m.v[b], t), vn[a].clone().lerp(vn[b], t), reach, 0);
+}
+
 export function draped(p) {  // a point on the surface, lifted a little (creation preview)
   const s = surfSnap(p);
   if (s.n) s.p.addScaledVector(s.n, mk.surface.lift);
@@ -159,10 +182,14 @@ export function skinGeometry(tris, N, at) {
   return g;
 }
 
-export function buildMaskView(m) {
-  disposeMaskView(m.id);
+export function buildMaskView(base) {
+  disposeMaskView(base.id);
+  const m = meshForDraw(base);
+  if (!m) return;
+  if (m === base) rigidEnforce(m);  // rigid points on their planes, new points decided (rigid.js)
   const group = new THREE.Group();
   group.userData.mask = m.id;
+  group.userData.evaluated = m === base ? null : m;
   const sel = m.id === mk.sel;
   const picked = !mk.sel && mk.objSel.has(m.id);  // Object Mode: chosen = orange outline, the active one lighter
   const color = new THREE.Color(m.color);
@@ -206,7 +233,8 @@ export function buildMaskView(m) {
     epoly.set(key, { a: ea, b: eb, line, border: count === 1 });
   }
   group.userData.epoly = epoly;
-  const lineColor = sel ? new THREE.Color(0xffffff) : picked ? new THREE.Color(mk.active === m.id ? 0xffb347 : 0xf06a0f)
+  const hot = mk.uvHot === m.id;  // pointed at in the UV view (uvpane.js)
+  const lineColor = hot ? new THREE.Color(0x7de3c2) : sel ? new THREE.Color(0xffffff) : picked ? new THREE.Color(mk.active === m.id ? 0xffb347 : 0xf06a0f)
     : color.clone().lerp(new THREE.Color(0xffffff), 0.35);
   for (const [arr, op] of [[inner, sel ? 0.55 : picked ? 0.5 : 0.4], [border, sel || picked ? 1 : 0.8]]) {
     if (!arr.length) continue;
@@ -231,7 +259,11 @@ export function buildMaskView(m) {
     group.userData.points = points;
     group.add(points);
   }
-  if (sel) drawSelection(group, m, { at, on, N, epoly });  // chosen / hovered edges and faces (Kante, Fläche)
+  if (sel && m === base) bindingTint(group, m, N, at);  // "Glatt" blue, "Frei" violet (bindview.js)
+  if (sel) {
+    group.userData.selectionContext = { at, on, N, epoly };
+    refreshSelection(base, group);
+  }
   if (sel) {  // the selection: orange like in Blender, filled by pointVis with the points in view
     const sp = new THREE.Points(new THREE.BufferGeometry(), dotMaterial(0xff9a3c, 8));
     sp.renderOrder = 9;
@@ -239,7 +271,7 @@ export function buildMaskView(m) {
     group.add(sp);
   }
   if (sel) {
-    const mark = [mk.pick, mk.selMode === 'v' ? mk.hover?.i : null].filter((i) => i != null && m.v[i]);
+    const mark = [m === base ? mk.pick : null].filter((i) => i != null && m.v[i]);
     if (mark.length) {
       const hg = new THREE.BufferGeometry();
       hg.setAttribute('position', new THREE.Float32BufferAttribute(mark.flatMap((i) => on(i).toArray()), 3));
@@ -259,6 +291,14 @@ export function buildMaskView(m) {
       pts.renderOrder = 9;
       group.add(pts);
     }
+    const rigidPts = m.rigid ? m.v.flatMap((_, i) => (m.rigid[i] >= 0 ? on(i).toArray() : [])) : [];
+    if (rigidPts.length) {  // rigid points: blue, so it shows what is flat and what follows the form
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(rigidPts, 3));
+      const pts = new THREE.Points(g, dotMaterial(0x5aa9ff, 9, { opacity: 0.9 }));
+      pts.renderOrder = 9;
+      group.add(pts);
+    }
     if (mk.showPoles) {
       const poles = polesOf(m).flatMap((i) => on(i).toArray());
       if (poles.length) {
@@ -269,7 +309,7 @@ export function buildMaskView(m) {
         group.add(pts);
       }
     }
-    drawChecks(group, m, on);  // hits of the "Prüfen" panel
+    if (m === base) drawChecks(group, m, on);  // hits of the "Prüfen" panel
   }
   group.traverse((o) => { o.raycast = () => {}; });
   group.visible = maskVisible(m);

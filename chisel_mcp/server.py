@@ -20,12 +20,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import dispatch, tools
+from .mask_rules import checked_rules
 from .jobs import JobManager
 from .project import (NOTE_ID, VERSION_ID, EventHub, Project, last_current, list_projects, remember_current,
                       safe_project_name)
 
 SERVER_NAME = "chisel-blender"
-SERVER_VERSION = "0.41.0"
+SERVER_VERSION = "0.42.0-dev.41"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"}
 VIEWER_DIR = Path(__file__).parent / "viewer"
@@ -424,6 +425,21 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"folders": self.app.project.folders()})
         if path == "/api/masks":
             return self._send(200, {"masks": self.app.project.masks()})
+        if path == "/api/masks/uv":  # the masks unwrapped by Blender (the viewer's UV view), read only
+            from . import mask_uv
+            ids = [i for i in (query.get("masks", [""])[0] or "").split(",") if re.fullmatch(r"m\d{4}", i)]
+            try:
+                return self._send(200, dispatch.call(mask_uv.layout, self.app.project, ids or None, timeout=120))
+            except Exception as error:
+                return self._error(409, str(error))
+        match = re.fullmatch(r"/api/exports/([A-Za-z0-9_.-]{1,80})", path)
+        if match:  # a file from the project's exports folder, as a download
+            file = self.app.project.exports_dir / match.group(1)
+            if match.group(1).startswith(".") or not file.is_file():
+                return self._error(404, "Not found")
+            kind = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            return self._send(200, file.read_bytes(), content_type=kind,
+                              headers={"Content-Disposition": f'attachment; filename="{file.name}"'})
         if path == "/api/check/parity":  # the last report of the viewer's ?check=parity (tests/mask_parity_test.py)
             return self._send(200, getattr(self.app, "parity_report", None) or {})
         if path == "/api/masks/blender":  # the mask objects as Blender has them (reference for the viewer, read only)
@@ -491,6 +507,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, _rpc_error(None, -32700, "Parse error") if path == "/mcp" else {"error": "Bad JSON"})
         if path == "/mcp":
             return self._mcp(body)
+        if path == "/api/masks/uv/export":  # the unwrapped masks as a file + the UV layout, to the exports folder
+            from . import mask_uv
+            ids = body.get("masks") if isinstance(body, dict) else None
+            ids = [i for i in ids if isinstance(i, str) and re.fullmatch(r"m\d{4}", i)] if isinstance(ids, list) else None
+            try:
+                return self._send(200, dispatch.call(mask_uv.export, self.app.project, ids or None,
+                                                     (body or {}).get("format", "glb"), timeout=300))
+            except Exception as error:
+                return self._error(409, str(error))
         if path == "/api/check/parity":  # the viewer reports its drawing-vs-Blender check; kept in memory only
             if not isinstance(body, dict) or len(json.dumps(body)) > 2_000_000:
                 return self._error(400, "Body must be a JSON object (the report)")
@@ -566,10 +591,36 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/masks":  # the person's mask nets (Full Mode part 2), mirrored into Blender at once
             try:
                 mask = project.add_mask(body.get("folder"), body.get("name"), body.get("color"), body.get("verts"),
-                                        body.get("faces"), body.get("mir"), body.get("mirror", False))
+                                        body.get("faces"), body.get("mir"), body.get("mirror", False),
+                                        body.get("rigid"), body.get("planes"), body.get("cut_verts"), body.get("form_rules"),
+                                        body.get("modifiers"), body.get("smooth"), body.get("space") is True)
             except ValueError as error:
                 return self._error(400, str(error))
             return self._send(201, self._with_sync(mask))
+        if path == "/api/masks/auto-merge":
+            from . import mask_automerge
+            try:
+                return self._send(200, dispatch.call(mask_automerge.plan, project, body, timeout=15))
+            except Exception as error:
+                return self._error(409, str(error))
+        if path == "/api/masks/bevel":  # bevel modifiers by Blender (preview / Anwenden); stores nothing
+            from . import mask_bevel
+            try:
+                verts, faces, mir = project._check_net(body.get("verts"), body.get("faces"), body.get("mir"))
+                rigid, planes = project._check_rigid(body.get("rigid"), body.get("planes"), len(verts))
+                mask = {"verts": verts, "faces": faces, "mir": mir, "mirror": bool(body.get("mirror")),
+                        "rigid": rigid, "planes": planes, "form_rules": checked_rules(body.get("form_rules"), faces),
+                        "cut_verts": project._cut_vertices(body.get("cut_verts"), len(verts)),
+                        "modifiers": mask_bevel.checked_modifiers(body.get("modifiers"), faces) or []}
+                only = body.get("only")
+                if only is not None and not (type(only) is int and 0 <= only < len(mask["modifiers"])):
+                    raise ValueError("only: the index of one modifier")
+                result = dispatch.call(mask_bevel.bevel_cage, mask, only, only is None, timeout=30)
+                # Show the coordinates the mask format can store on Apply.
+                result["verts"], _, _ = project._check_net(result["verts"], result["faces"], result["mir"])
+            except ValueError as error:
+                return self._error(400, str(error))
+            return self._send(200, result)
         match = re.fullmatch(r"/api/masks(?:/(m\d{4}))?/densify", path)
         if match:  # the person makes a mesh from a mask (Full Mode): no checkpoint here, "Fertig" makes one
             from . import mask_mesh
@@ -592,6 +643,8 @@ class Handler(BaseHTTPRequestHandler):
                 mask = project.update_mask(match.group(1), body)
             except ValueError as error:
                 return self._error(400, str(error))
+            if mask and body.keys() == {"modifiers"}:
+                return self._send(200, mask)
             return self._send(200, self._with_sync(mask)) if mask else self._error(404, "Not found")
         if path == "/api/annotations":
             text = str(body.get("text", "")).strip()

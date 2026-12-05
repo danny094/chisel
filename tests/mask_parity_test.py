@@ -2,14 +2,16 @@
 # Copyright (C) 2026 danny and Chisel contributors
 """The viewer must draw the masks exactly as Blender has them (stdlib only).
 
-    python tests/mask_parity_test.py [http://127.0.0.1:8766] [--tol 0.001] [--keep] [--browser PATH]
+    python tests/mask_parity_test.py [http://127.0.0.1:8766] [--tol 0.001] [--keep] [--browser PATH] [--preflight]
 
 Against a headless test server with a scratch project (run_headless.py --port 8766 --project <scratch> --fresh):
 it adds a base object and test masks with the awkward cases (bent quads, a quad Blender splits along 1-3, n-gons
 with points on one edge as a limited loop cut leaves them, a triangle, a mirrored mask, two masks sharing points),
 then opens the real viewer in a headless Edge/Chrome with ?check=parity (it posts its report to the server). The viewer compares every vertex of the
 fill and wire it sends to the GPU with the mask objects Blender reports (/api/masks/blender), both ways. Exit 0 =
-identical within --tol millimetres. Without --keep the test masks are removed again.
+identical within --tol millimetres. Use --preflight with Node 22.4+ for a fresh-profile import check before
+parity. The same browser tab loads the viewer's Three.js, OrbitControls, GLTFLoader and BVH modules via its
+normal network configuration. CDN/import failures print the URL and browser error. Without --keep the test masks are removed again.
 """
 
 import glob
@@ -85,9 +87,15 @@ def run_viewer(url, run):
     profile = tempfile.mkdtemp(prefix="chisel-parity-")
     cmd = [browser(), "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-first-run",
            "--disable-extensions", f"--user-data-dir={profile}", url]
+    preflight = "--preflight" in sys.argv
+    if preflight:
+        cmd[-1:] = ["--remote-debugging-port=0", "about:blank"]
     subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     report = None
     try:
+        if preflight:
+            helper = os.path.join(os.path.dirname(__file__), "viewer_preflight.cjs")
+            subprocess.run(["node", helper, profile, url], check=True, timeout=55)
         for _ in range(360):
             got = call("GET", "/api/check/parity")
             if got and got.get("run") == run:

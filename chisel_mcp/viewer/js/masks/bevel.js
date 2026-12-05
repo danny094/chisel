@@ -13,12 +13,12 @@ import { edgesOf } from './pick.js';
 import { pairMirror } from './quadrangulate.js';
 import { ekey } from './state.js';
 
-export function selectedEdges(m, pts) {  // edges with both points chosen (and their mirror twins)
+export function selectedEdges(m, pts, explicit = null) {
   const out = new Set();
   const edges = edgesOf(m);
   for (const key of edges.keys()) {
     const [a, b] = key.split(',').map(Number);
-    if (!pts.has(a) || !pts.has(b)) continue;
+    if (explicit ? !explicit.has(key) : !pts.has(a) || !pts.has(b)) continue;
     out.add(key);
     if (m.mirror && edges.has(ekey(m.mir[a], m.mir[b]))) out.add(ekey(m.mir[a], m.mir[b]));
   }
@@ -64,14 +64,14 @@ export function applyBevel(m, sel, w, n) {
   // new points go onto the form along the net's own normal, like cut points (knife.js edgePoint): "closest point"
   // jumped to the far side of thin parts (a roof) and to bumps the drawn net floats over
   const { vn, reach } = maskNormals(m);
-  const proj = (p, nn) => projectAlong(p, nn, reach, 0);
+  const proj = (p, nn) => (m.space ? p.clone() : projectAlong(p, nn, reach, 0));
   const lim = { w: Infinity };  // a dry run first: the width every copy allows, then all copies alike
   for (const v of pts) if (!bevelPoint(m, v, facesAt.get(v) || [], isSel, w, () => -1, vn, lim, proj)) return { error: 'fan' };
   w = Math.min(w, lim.w);
   const added = [];
   const add = (p, nn) => {
     const id = m.v.length;
-    m.v.push(projectAlong(p, nn, reach, 0)); m.mir.push(id); vn[id] = nn.clone().normalize();
+    m.v.push(proj(p, nn)); m.mir.push(id); vn[id] = nn.clone().normalize();
     added.push(id);
     return id;
   };

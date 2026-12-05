@@ -8,7 +8,7 @@ import { applyMaskVisibility } from './masks/snap.js';
 import { loadMasks, masksOf } from './masks/state.js';
 import { raycaster, refreshSkinBounds } from './notes.js';
 import { EYE, EYE_OFF, paint } from './paint.js';
-import { camera, controls, fold, frame, markerGeo, markerGroup, mk, renderer, root, toBlender, toThree } from './scene.js';
+import { camera, controls, fold, fovScale, frame, markerGeo, markerGroup, mk, renderer, root, toBlender, toThree } from './scene.js';
 import { expanded } from './versions.js';
 
 // ------------------------------------------------- folders & origin (Full Mode)
@@ -238,7 +238,7 @@ export function stepFolderAnim() {
   }
   if (markerGroup.visible) {  // the points keep the same size on screen
     for (const m of markerGroup.children) {
-      m.scale.setScalar(camera.position.distanceTo(m.position) * (m.userData.sel ? 0.009 : 0.006));
+      m.scale.setScalar(camera.position.distanceTo(m.position) * fovScale() * (m.userData.sel ? 0.009 : 0.006));
     }
   }
 }

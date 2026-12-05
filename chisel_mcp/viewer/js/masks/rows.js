@@ -138,6 +138,7 @@ export async function deleteMasks(ms) {
       if (res.blender_warning) showError(res.blender_warning);
     } catch (err) { showError(err.message); break; }
   }
+  if (!mk.list.length) mk.prepareMask = null;
   renderFolders();
   updateMaskBar();
 }
