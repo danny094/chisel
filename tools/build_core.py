@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Build the internal Core ZIP from a temporary copy of the full add-on.
+"""Build a development or stable Core ZIP from a temporary copy of the full add-on.
 
 Generator and developer code stays in the checkout. Changes to the integration
 points below must be reflected in the package recipe before another Core build.
@@ -195,7 +195,23 @@ def tool_names(source):
     return names
 
 
-def build(version, blender):
+def check_version(version, stable=False):
+    if not stable:
+        if not re.fullmatch(r"\d+\.\d+\.\d+-dev\.\d+", version):
+            raise ValueError("Use a development version or explicitly pass --stable")
+        return
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("--stable requires a version such as 0.43.0")
+    manifest = ROOT / "chisel_mcp" / "blender_manifest.toml"
+    if tomllib.loads(manifest.read_text(encoding="utf-8"))["version"] != version:
+        raise ValueError("Stable version must match the source manifest")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    if not re.search(rf"^## {re.escape(version)}(?: |$)", changelog, re.MULTILINE):
+        raise ValueError("Stable version requires a matching changelog section")
+
+
+def build(version, blender, *, stable=False):
+    check_version(version, stable)
     dist = ROOT / "dist"
     filename = f"chisel_mcp-{version}.zip"
     destination = dist / filename
@@ -236,9 +252,11 @@ def build(version, blender):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("version", help="Unused development version, e.g. 0.43.0-dev.48")
+    parser.add_argument("version", help="Unused package version")
+    parser.add_argument("--stable", action="store_true", help="Build the exact stable source version")
     parser.add_argument("--blender", default=BLENDER)
     args = parser.parse_args()
-    if not re.fullmatch(r"\d+\.\d+\.\d+-dev\.\d+", args.version):
-        parser.error("version must be a development version")
-    print(build(args.version, args.blender))
+    try:
+        print(build(args.version, args.blender, stable=args.stable))
+    except ValueError as error:
+        parser.error(str(error))

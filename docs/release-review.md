@@ -1,8 +1,8 @@
-# Chisel Core · Developer preview
+# Chisel Core · 0.43.0 source
 
-This branch tracks the **0.43.0-dev.104** Core candidate. The [public release](https://github.com/danny094/chisel/releases/tag/0.42.0) is still 0.42.0. The repository includes optional source components that the [Core build](../tools/build_core.py) excludes.
+The source on this branch is **Chisel Core 0.43.0**. No 0.43.0 ZIP has been published on GitHub. The [public release](https://github.com/danny094/chisel/releases/tag/0.42.0) is still 0.42.0. The repository includes optional source components that the [Core build](../tools/build_core.py) excludes.
 
-## What's in this preview
+## Changes in Core 0.43.0
 
 ### Model directly in Blender's scene
 
@@ -17,8 +17,10 @@ Start a project in **Edit** with a plane, cube or cylinder. Choose a simple star
 
 ## What we tested
 
-- **Core dev.104** bundled Three.js and three-mesh-bvh. In a fresh WebKit session on macOS with Blender 5.3.1, the viewer loaded all five modules and a test model from Blender's local server. WebGL rendered the model. One test created a cube and selected a face. A later run did not register the selection, so repeatability and extrusion remain open.
-- The test blocked an external request from the viewer page. It did not cover all system traffic, the Safari app or arbitrary external assets. See the [dependency versions, hashes and licenses](../chisel_mcp/viewer/vendor/SOURCES.json).
-- **Core dev.103** passed an isolated background installation and project save on macOS. In a separate test, a copy of a saved scene opened in Blender without Chisel. Moving one face and saving under a new name preserved the tested group IDs and sampled UV. Back up your own work before testing.
+We installed the 0.43.0 Core ZIP in two fresh Blender 5.3.1 profiles on macOS. Both background Blender sessions used the Install from Disk, Start server, Open viewer and Save version operators. The server reported 0.43.0 and 60 MCP tools.
 
-See the [development guide](mac-edit-dev.md) for the build and manual checks.
+- **Viewer** — A fresh WebKit view rendered the scene in German and English. Simulated mouse and keyboard input opened New project → Edit, created a cube, selected a face and confirmed a 12 mm extrusion with E and Enter. Both runs completed Done and Save version.
+- **Saved geometry** — In each run we opened a copy of the saved scene in another Blender profile without Chisel. All 12 vertices, 20 edges, 10 faces and the face group assignments matched the saved result. The longest dimension measured 112 mm.
+- **Local dependencies** — All five viewer modules loaded from Blender's loopback server. A test-only browser policy blocked external requests and scripts, and Blender ran in offline mode. This verifies the tested viewer flow. It does not cover all operating-system traffic, external assets, the Safari app or other platforms.
+
+See the [dependency versions, hashes and licenses](../chisel_mcp/viewer/vendor/SOURCES.json) and the [development guide](mac-edit-dev.md).

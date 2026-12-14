@@ -3,6 +3,13 @@
 Internal builds carry a pre-release suffix (`0.40.0-dev.1`, `-dev.2`, …) and are never published.
 A release drops the suffix; its section below becomes the GitHub release notes.
 
+## 0.43.0
+
+- Model free meshes in Edit, move whole parts in Object, sculpt with brush protection and editable strands, or retopologize a reference mesh in Retopo.
+- Start with a simple or subdivided primitive. Use numeric transforms, face groups, isolation and edge protection in Polygon Edit.
+- Core serves its viewer dependencies locally. Optional MCP access now requires authentication, including on first start.
+- Built-in image and 3D generation, model downloads and generator setup are temporarily excluded from Core. Back up older projects before opening them.
+
 ## 0.43.0-dev.104 (internal Core package)
 
 ### Viewer

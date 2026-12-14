@@ -1,6 +1,6 @@
 # Chisel
 
-![Status: unreleased Core candidate](https://img.shields.io/badge/status-Core%20candidate-555) ![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-e87d0d) ![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-3a7) ![AI optional](https://img.shields.io/badge/AI-optional-4a7fb5)
+![Source: Chisel Core 0.43.0](https://img.shields.io/badge/source-Core%200.43.0-555) ![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-e87d0d) ![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-3a7) ![MCP optional](https://img.shields.io/badge/MCP-optional-4a7fb5)
 
 **Model by hand in a browser workspace connected to Blender.** Start with a cube, shape a mesh with brushes, or lay out quads on a scan. Blender holds the scene and saves project versions as `.blend` files. You can use these workflows without an AI agent.
 
@@ -8,13 +8,13 @@
 
 *Recorded in Core dev.104 · Extrude the top face of a cube, inset it, push it inward.*
 
-[Deutsch](docs/notes-de.md) · [Release notes for review](docs/release-review.md) · [Changelog](CHANGELOG.md)
+[Deutsch](docs/notes-de.md) · [Changes and verification](docs/release-review.md) · [Changelog](CHANGELOG.md)
 
-> **Which version do I have?** This branch describes the **unreleased Core candidate**. The [public 0.42.0 release](https://github.com/danny094/chisel/releases/tag/0.42.0) has a different interface and [its own instructions](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core has no built-in image or 3D generator setup.
+> **Which version do I have?** This guide covers the **Chisel Core 0.43.0 source**. The 0.43.0 ZIP is not yet published on GitHub. The [public 0.42.0 release](https://github.com/danny094/chisel/releases/tag/0.42.0) has a different interface and [its own instructions](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core has no built-in image or 3D generator setup.
 
 ## Make your first mesh
 
-You need Blender, a WebGL-capable browser and the matching Core extension ZIP. The manifest specifies Blender 4.2 as its minimum. See the [review record](docs/release-review.md) for what was actually tested. Starting with Core dev.104, the ZIP includes [three.js and three-mesh-bvh](chisel_mcp/viewer/vendor/SOURCES.json). The browser loads them from Blender’s local server, even on first use.
+You need Blender, a WebGL-capable browser and the matching Core extension ZIP. The manifest specifies Blender 4.2 as its minimum. See the [review record](docs/release-review.md) for what was actually tested. The Core ZIP includes [three.js and three-mesh-bvh](chisel_mcp/viewer/vendor/SOURCES.json). The browser loads them from Blender’s local server, even on first use.
 
 1. Save any open work. Start a separate Blender session for Chisel. Starting the server can resume a previous Chisel project.
 2. In **Edit → Preferences → Get Extensions**, open the top-right menu and choose **Install from Disk…**. Select the unopened extension ZIP. Check that **Chisel MCP** is enabled under **Add-ons**.
@@ -22,9 +22,9 @@ You need Blender, a WebGL-capable browser and the matching Core extension ZIP. T
 4. In the viewer, choose **New project → Edit → Primitive → Cube**. Leave **Pre-subdivide** off for six faces. Face selection is active. Click one face, press `E`, move the pointer and press `Enter` to confirm.
 5. Click **Done** and check the project history. For an explicit checkpoint, verify the project name in Blender's **Chisel** panel and click **Save version**. Wait for the version to appear before opening a copy.
 
-<p align="center"><img src="docs/readme/core/chisel-startcard.png" width="640" alt="The New project dialog with the cards Edit, Retopo, Sculpt and AI · Image and 3D."></p>
+<p align="center"><img src="docs/readme/core/chisel-startcard.png" width="640" alt="New project in Chisel Core with Edit, Retopo and Sculpt."></p>
 
-The **AI · Image & 3D** card is still visible, but we’ve temporarily removed built-in image and 3D generation from Core. We plan to bring it back. The [optional MCP connection](#optional-mcp-connection) remains available.
+We’ve temporarily removed built-in image and 3D generation from Core. We plan to bring it back. The [optional MCP connection](#optional-mcp-connection) remains available.
 
 ## Choose a workspace
 

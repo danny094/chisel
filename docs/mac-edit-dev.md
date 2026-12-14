@@ -1,6 +1,6 @@
 # Chisel Core · Local development
 
-For the candidate overview, start with the [README](../README.md) and [review summary](release-review.md). The full source tree includes optional components omitted from Core. Compare the staged package with [tools/build_core.py](../tools/build_core.py) when reviewing a build.
+For the Core overview, start with the [README](../README.md) and [review summary](release-review.md). The full source tree includes optional components omitted from Core. Compare the staged package with [tools/build_core.py](../tools/build_core.py) when reviewing a build.
 
 ## Build and test
 
@@ -9,6 +9,8 @@ For an internal Core ZIP, use Python 3.11+ and Blender's Extension Builder. From
 ```sh
 python3 tools/build_core.py "$DEV_VERSION" --blender "$BLENDER"
 ```
+
+To build the 0.43.0 source locally, run `python3 tools/build_core.py 0.43.0 --stable --blender "$BLENDER"`. The stable version must match the manifest and changelog. Both paths refuse an existing output file.
 
 The recipe stages Core, checks its MCP catalog, calls Blender and compares the archive against the staged files before writing to `dist/`. Do not publish a development archive.
 
@@ -63,6 +65,6 @@ For the current Polygon Edit and Sculpt paths, also run
     node tests/sculpt_brushmask_test.mjs
     node tests/viewer_i18n_test.mjs
 
-For end-to-end testing, see [smoke_test.py](../tests/smoke_test.py) and [mask_parity_test.py](../tests/mask_parity_test.py). Both change project state. Use a disposable server and scratch output only. Check client authentication against the candidate before running historical harnesses. The parity check needs a compatible Chromium browser. An HTTP response or a passing geometry test does not verify rendered interaction.
+For end-to-end testing, see [smoke_test.py](../tests/smoke_test.py) and [mask_parity_test.py](../tests/mask_parity_test.py). Both change project state. Use a disposable server and scratch output only. Check client authentication against the target version before running historical harnesses. The parity check needs a compatible Chromium browser. An HTTP response or a passing geometry test does not verify rendered interaction.
 
 In free Edit, check the **Tools** menu and the short right-click wheel separately. Check **J** with two nonadjacent vertices on one suitable face. Keep the Retopo checks above separate.

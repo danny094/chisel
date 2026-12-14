@@ -6,13 +6,13 @@
 
 *Aufgenommen in Core dev.104 · Obere Würfelfläche extrudieren, mit Inset einfassen und nach innen drücken.*
 
-[English](../README.md) · [Release-Entwurf und Prüfstand](release-review.md) · [Änderungen](../CHANGELOG.md)
+[English](../README.md) · [Änderungen und Prüfstand](release-review.md) · [Änderungen](../CHANGELOG.md)
 
-> **Versionsstand** – Diese Anleitung gilt für den unveröffentlichten Core-Kandidaten. Für die öffentliche [Version 0.42.0](https://github.com/danny094/chisel/releases/tag/0.42.0) gibt es eine [eigene Anleitung](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core enthält keine Einrichtung für Bild- oder 3D-Generatoren.
+> **Versionsstand** – Diese Anleitung beschreibt den **Quellstand Chisel Core 0.43.0**. Das ZIP für 0.43.0 ist noch nicht auf GitHub veröffentlicht. Für die öffentliche [Version 0.42.0](https://github.com/danny094/chisel/releases/tag/0.42.0) gibt es eine [eigene Anleitung](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core enthält keine Einrichtung für Bild- oder 3D-Generatoren.
 
 ## Vom Start bis zum ersten Würfel
 
-Du brauchst Blender, einen WebGL-fähigen Browser und das passende Core-Erweiterungs-ZIP. Das Manifest nennt Blender 4.2 als Mindestversion. Die tatsächlich geprüfte Umgebung steht im [Prüfstand](release-review.md). Ab Core dev.104 enthält das ZIP [three.js und three-mesh-bvh](../chisel_mcp/viewer/vendor/SOURCES.json). Der Browser lädt beide schon beim ersten Öffnen vom lokalen Blender-Server.
+Du brauchst Blender, einen WebGL-fähigen Browser und das passende Core-Erweiterungs-ZIP. Das Manifest nennt Blender 4.2 als Mindestversion. Die tatsächlich geprüfte Umgebung steht im [Prüfstand](release-review.md). Das Core-ZIP enthält [three.js und three-mesh-bvh](../chisel_mcp/viewer/vendor/SOURCES.json). Der Browser lädt beide schon beim ersten Öffnen vom lokalen Blender-Server.
 
 1. Speichere offene Arbeiten. Starte für Chisel eine eigene Blender-Sitzung. Beim Serverstart kann Chisel das letzte Projekt wieder öffnen.
 2. Öffne in Blender **Edit → Preferences → Get Extensions**. Wähle im Menü oben rechts **Install from Disk…** und die ungeöffnete ZIP-Datei der Erweiterung. Prüfe unter **Add-ons**, ob **Chisel MCP** aktiviert ist.
@@ -20,9 +20,9 @@ Du brauchst Blender, einen WebGL-fähigen Browser und das passende Core-Erweiter
 4. Wähle **Neues Projekt → Edit → Grundform → Würfel**. Lass **Vorunterteilen** für sechs Flächen aus. Die Flächenauswahl ist aktiv. Klicke auf eine Fläche, drücke `E`, bewege den Zeiger und bestätige mit `Enter`.
 5. Klicke auf **Fertig** und prüfe den Verlauf. Für einen eigenen Speicherpunkt kontrolliere im Chisel-Panel von Blender den Projektnamen und wähle **Version speichern**. Warte, bis die Version im Verlauf erscheint, bevor du eine Kopie öffnest.
 
-<p align="center"><img src="readme/core/chisel-startcard.png" width="640" alt="Der Dialog für ein neues Projekt mit den Karten Edit, Retopo, Sculpt und KI · Bild und 3D."></p>
+<p align="center"><img src="readme/core/chisel-startcard-de.png" width="640" alt="Neues Projekt in Chisel Core mit Edit, Retopo und Sculpt."></p>
 
-Die Kachel **AI · Image & 3D** ist noch zu sehen, aber wir haben die integrierte Bild- und 3D-Generierung vorerst aus Core herausgenommen. Ihre Rückkehr ist geplant. Die [optionale MCP-Anbindung](#mcp-bei-bedarf) bleibt verfügbar.
+Wir haben die integrierte Bild- und 3D-Generierung vorerst aus Core herausgenommen. Ihre Rückkehr ist geplant. Die [optionale MCP-Anbindung](#mcp-bei-bedarf) bleibt verfügbar.
 
 ## Arbeitsbereiche
 
