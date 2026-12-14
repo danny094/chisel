@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* Copyright (C) 2026 danny and Chisel contributors */
+.object-studio:not(.ws-image) .topbar {
+  position:relative; min-height:56px; padding:8px 14px; gap:10px; background:#1a1b1e;
+}
+.object-studio:not(.ws-image) #wtabs,
+.object-studio:not(.ws-image) .side,
+body.object-studio:not(.ws-image) .vprow > .toolrail,
+body.object-studio:not(.ws-image) .vprow > .toolfly,
+.object-studio:not(.ws-image) #bannerFull,
+.object-studio:not(.ws-image) #uvToggle {display:none}
+.object-studio.ws-image #objectModeNav,.object-studio.ws-image #objectSelection {display:none}
+.object-modes {position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:6px}
+.object-modes .edit-chip {min-width:70px}
+.object-work-status {position:relative;margin-left:auto;z-index:12}
+.object-studio:not(.ws-image) .topbar > #conn {margin-left:0}
+.object-work-status > summary {list-style:none;cursor:pointer;white-space:nowrap}
+.object-work-status > .seg {
+  position:absolute;right:0;top:calc(100% + 5px);width:max-content;max-width:90vw;
+  background:#1d1e21;box-shadow:0 12px 26px rgba(0,0,0,.4)
+}
+.object-work-status > .fullnote,.object-work-status > #fullShowActive {display:none}
+.object-work-status[open] > .fullnote:not([hidden]) {
+  position:absolute;right:0;top:83px;width:min(300px,90vw);padding:10px;background:#1d1e21;font-size:12px;line-height:1.4
+}
+.object-work-status[open] > #fullShowActive:not([hidden]) {display:block;position:absolute;right:0;top:156px;background:#1d1e21}
+body.object-studio:not(.ws-image) .app {height:auto;min-height:100vh;overflow:visible}
+.object-studio:not(.ws-image) .layout {padding:12px 14px 16px}
+.object-studio:not(.ws-image) .vprow {flex:none;gap:12px}
+.object-studio:not(.ws-image) .vprow > .vp {height:clamp(430px,calc(100vh - 125px),1100px)}
+.object-shelf {flex:0 0 clamp(156px,16vw,260px);align-self:stretch;height:auto}
+.object-shelf #maskObjTools {
+  position:static;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:6px;border:0;background:none;padding:0;margin:10px 0 0
+}
+.object-shelf #maskObjTools .mtool {width:100%;height:56px;flex-direction:column;gap:2px;background:var(--edit-control);border-color:var(--edit-line)}
+.object-shelf #maskObjTools .mtool .ico {width:26px;height:26px}
+.object-shelf #maskObjTools [aria-pressed="true"] {color:var(--edit-accent);background:var(--edit-active);border-color:var(--edit-active-line)}
+.object-shelf #maskObjTools [data-obj="select"] {grid-column:1;grid-row:1}
+.object-shelf #maskObjTools [data-obj="grab"] {grid-column:1;grid-row:2}
+.object-shelf #maskObjTools [data-obj="rotate"] {grid-column:2;grid-row:2}
+.object-shelf #maskObjTools [data-obj="scale"] {grid-column:3;grid-row:2}
+.object-shelf #maskObjTools .msep {display:none}
+.object-shelf #maskObjTools .object-tool-label {font-size:10px}
+.object-selection #maskObjBar {position:static;padding:0;border:0;background:none;gap:6px}
+.object-selection .mmode,.object-selection .mtip,.object-selection .mdot {display:none}
+.object-selection .mopts,.object-selection .mopt {padding:0;border:0;gap:5px}
+.object-selection .mtitle {font-size:12px}
+.object-selection:has(#objFolder:disabled) {display:none}
+.object-selection #objJoin:disabled,.object-shelf [data-obj="dup"]:disabled,.object-shelf [data-obj="mirror"]:disabled {display:none}
+.object-view-buttons {top:12px;right:12px}
+.object-parts,.object-display {right:12px;top:143px;max-height:calc(100% - 154px)}
+.object-parts #sceneCard,.object-parts #layersCard,.object-parts #maskObjCard {padding:8px 0}
+.object-parts #sceneCard > .eyebrow,.object-parts #objTip,.object-parts #foldersTip,.object-parts #guidesList {display:none}
+.object-parts #editLayersTitle,.object-parts .vsec-head {padding:5px 0;margin:0 0 3px}
+.object-parts #editLayersTitle {display:block}
+.object-guide-row {display:flex;align-items:center;gap:8px;min-height:30px}
+.object-guide-row .gtag {margin-left:auto}
+.object-display #shading,.edit-display #shading {position:static;justify-content:flex-start;flex-wrap:wrap;margin:8px 0}
+.object-display #mainRow {margin-bottom:8px}
+.object-studio .bdock {margin-left:calc(clamp(156px,16vw,260px) + 12px)}
+.object-studio .bdhist {height:auto;min-height:170px;grid-template-columns:minmax(0,1fr)}
+.object-studio .bdhist .bdcur {border-right:0;border-bottom:1px solid var(--edit-line);padding-block:4px}
+.object-studio .bdhistlist .vlist {max-height:none;overflow:visible}
+.object-studio .bdtabs [aria-selected="true"] {border-bottom-color:var(--edit-accent)}
+.object-studio .bdtabs [data-bd="hist"]::before {content:'▾';margin-right:6px}
+.object-studio.bd-folded .bdtabs [data-bd="hist"]::before {content:'▸'}
+@media (max-width: 900px) {
+  .object-modes {position:static;transform:none;order:2}
+  .object-studio:not(.ws-image) .vprow > .vp {height:clamp(430px,calc(100vh - 165px),1100px)}
+}
+@media (max-width: 600px) {
+  .object-shelf {flex-basis:100%;padding:8px}
+  .object-shelf #maskObjTools {display:flex;flex-wrap:wrap}
+  .object-shelf #maskObjTools .mtool {width:66px}
+  .object-studio:not(.ws-image) .vprow {flex-wrap:wrap}
+  .object-studio .bdock {margin-left:0}
+}
+
+/* The UV pane shares the Edit row without covering either view. */
+.edit-net #uvToggle {width:100%;justify-content:flex-start;margin:8px 0}
+.edit-studio .uvpane {
+  flex:0 1 clamp(290px,29vw,520px);height:auto;max-height:calc(100vh - 85px);
+  align-self:flex-start;min-width:270px;background:var(--edit-panel);border-color:var(--edit-line)
+}
+.edit-studio .uvhead {padding:10px 14px}
+.edit-studio .uvhead > b {font-size:16px}
+.uvscope {padding:10px 14px 8px;border-bottom:1px solid var(--edit-line);font-size:13px}
+.uvscope p,.uvexport-note {margin:3px 0 0;color:var(--muted);font-size:12px}
+.edit-studio .uvcanvas {flex:none;aspect-ratio:1;max-height:calc(100vh - 300px);min-height:180px}
+.edit-studio .uvfoot {padding:8px 14px;min-height:32px}
+.uvactions {flex-wrap:wrap;border:0}
+.uvexport-note {margin:0;padding:0 14px 12px}
+@media (max-width:850px) {
+  .edit-studio .vprow:has(.uvpane:not([hidden])) {flex-wrap:wrap}
+  .edit-studio .uvpane {flex:1 0 100%;min-width:0}
+}

@@ -10,8 +10,8 @@ import { $, ui } from '../core.js';
 import { camera, maskGroup, mk, renderer, vp } from '../scene.js';
 import { AXIS, AXIS_COLOR } from './axis.js';
 import { chosen, objectMode, updateObjBar } from './objmode.js';
-import { startObjTransform } from './objxform.js';
-import { editableSelection, evaluated, previewOn } from './modview.js';
+import { cancelObjModal, startObjTransform } from './objxform.js';
+import { editableSelection, evaluated, previewInput } from './modview.js';
 import { startGrab } from './select.js';
 import { maskById } from './state.js';
 
@@ -44,20 +44,28 @@ function begin(e, axis) {
   mk.mouse = { clientX: e.clientX, clientY: e.clientY };
   if (mode === 'edit') {
     const m = maskById(mk.sel);
-    if (previewOn(m) && !editableSelection(m)) return;
+    if (previewInput(m) && !editableSelection(m)) return;
     startGrab(true, axis);
   }
-  else startObjTransform('grab', axis, true);
+  else {
+    if (mk.objModal?.waitGizmo) cancelObjModal();
+    startObjTransform('grab', axis, true);
+  }
 }
 
 // what the gizmo sits on: the chosen points of the mask being edited, or all points of the chosen masks
+import { objectCenter } from './objectpivot.js';
 function target() {
-  if (ui.mode !== 'full' || !maskGroup.visible || !mk.moveTool || mk.drag || mk.modal || mk.objModal || mk.creating) return null;
+  if (ui.mode !== 'full' || !maskGroup.visible || !mk.moveTool || mk.drag || mk.modal || (mk.objModal && !mk.objModal.waitGizmo) || mk.creating) return null;
   const m = maskById(mk.sel);
-  const mesh = evaluated(m);
-  if (previewOn(m) && (!mesh || [...mk.selPts].some(i => mesh.vmap[i] == null))) return null;
+  const mesh = previewInput(m) ? evaluated(m) : null;
+  if (previewInput(m) && (!mesh || [...mk.selPts].some(i => mesh.vmap[i] == null))) return null;
+  if (!m && objectMode()) {
+    const masks=chosen();
+    return masks.length ? {c:objectCenter(masks),mode:'object'} : null;
+  }
   const pts = m ? (mk.tool === 'edit' ? [...mk.selPts].map(i => mesh ? mesh.v[mesh.vmap[i]] : m.v[i]).filter(Boolean) : [])
-    : objectMode() ? chosen().flatMap((om) => om.v) : [];
+    : [];
   if (!pts.length) return null;
   const c = new THREE.Vector3();
   for (const p of pts) c.add(p);

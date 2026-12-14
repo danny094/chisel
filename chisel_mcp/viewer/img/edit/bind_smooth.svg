@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64">
+  <defs><linearGradient id="chisel-bind_smooth-surface" x2="80%" y2="100%"><stop stop-color="#f4e7d0"/><stop offset="1" stop-color="#b5a28a"/></linearGradient></defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 38 19 32 30 45 43 32 54 36V48L31 56 4 49Z" fill="#bdad94" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M54 36 60 25V41L54 48Z" fill="#9b8973" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M4 38 10 27 25 21 36 34 49 21 60 25 54 36 43 32 30 45 19 32Z" fill="url(#chisel-bind_smooth-surface)" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M4 38 10 27 25 21 19 32Z" fill="#f4e7d0" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M43 32 49 21 60 25 54 36Z" fill="#f4e7d0" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M7 32.5 22 26.5M46 26.5 57 30.5" fill="none" stroke="#96816b" stroke-width="1.7"/>
+    <path d="M19 32 25 21Q37 14 49 21L43 32Q31 25 19 32Z" fill="#efb16a" stroke="#6c5643" stroke-width="1.8"/>
+    <path d="M19 32Q31 25 43 32" fill="none" stroke="#6c5643" stroke-width="4.4"/>
+    <path d="M19 32Q31 25 43 32" fill="none" stroke="#ffca85" stroke-width="2"/>
+  </g>
+</svg>

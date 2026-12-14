@@ -8,6 +8,7 @@ import { alongAxis, fmtDeg, pieceAngles, withAngles } from './angles.js';
 import { toBlender, toThree } from '../scene.js';
 import { drawGuides } from './draw.js';
 import { snapControls } from './snapui.js';
+import { stripSection } from './strippanel.js';
 import { gl, guideById, onGuides, patchGuide, saveGuide } from './state.js';
 
 export const COLORS = ['#F5B041', '#FF6B6B', '#4DD0E1', '#7DE3C2', '#B39DFF', '#F0F0F0'];
@@ -173,6 +174,7 @@ export function renderProps() {
       check('Geschlossen', g.closed, (v) => patchGuide(g, { closed: v })),
       check('Gesperrt', !!g.locked, (v) => patchGuide(g, { locked: v }))),
     ...[pointSection(g)].filter(Boolean),
+    stripSection(g, section, el),
     section('Winkel', pieceRows(g), step,
       snapControls(),
       el('p', 'muted tip', 'Neigung: 0° waagerecht, 90° senkrecht. Richtung von oben: 0° = +X, 90° = +Y. Ändern verschiebt den zweiten Punkt, die Länge bleibt.')),

@@ -5,21 +5,18 @@ import { loadFolders, updateMarkers } from './folders.js';
 import { cancelCreate, selectMask } from './masks/bar.js';
 import { restore } from './masks/edit.js';
 import { loadMasks } from './masks/state.js';
+import { resetBackground } from './reference-background.js';
 import { refPlanes } from './references.js';
 import { dropModel, fold, mk, renderPins, scene, visibleNotes } from './scene.js';
 import { refresh } from './state.js';
 import { expanded, renderVersions, versionById } from './versions.js';
 
 // ------------------------------------------------------------ projects
+// the open project's name in the top bar; the start screen (js/start/) lists them all
 export async function loadProjects() {
   const data = await api('/api/projects');
-  const sel = $('projectSelect');
-  sel.innerHTML = '';
-  for (const p of data.projects) {
-    const opt = new Option(`${p.name} (${p.versions})`, p.name);
-    opt.selected = p.name === data.current;
-    sel.append(opt);
-  }
+  $('projectName').textContent = data.current;
+  for (const fn of hooks.projects || []) fn(data);
 }
 
 export function resetView() {
@@ -27,21 +24,23 @@ export function resetView() {
   ui.analysis = null;
   expanded.clear();
   dropModel();
-  for (const plane of refPlanes.values()) { scene.remove(plane); plane.geometry.dispose(); plane.material.dispose(); }
+  for (const plane of refPlanes.values()) { scene.remove(plane); plane.geometry.dispose(); plane.material.map?.dispose(); plane.material.dispose(); }
   refPlanes.clear();
+  resetBackground();
+  hooks.closeReferences?.();
   $('empty').hidden = false;
 }
 
+// true when the project is open; in Full Mode the server saves changes first and keeps Full Mode in the other project
 export async function switchProject(name, create) {
-  const sel = $('projectSelect');
-  sel.disabled = $('newProject').disabled = true;
   try {
     await api(create ? '/api/projects' : '/api/projects/open', { method: 'POST', body: JSON.stringify({ name }) });
   } catch (err) {
     showError(err.message);
+    return false;
   }
-  sel.disabled = $('newProject').disabled = false;
   await onProjectChanged();
+  return true;
 }
 
 export let infoTimer = null;
@@ -62,20 +61,20 @@ export async function onProjectChanged(name) {
   updateMarkers();
   cancelCreate();
   selectMask(null);
+  mk.objSel.clear();
+  mk.active = null;
+  mk.prepareMask = false;
+  hooks.closeUv?.();
   for (const m of mk.list) mk.dirty.add(m.id);
   mk.list = [];
   mk.history.clear();
+  mk.future.clear();
+  mk.objUndo.length = 0;
   if (ui.mode === 'full') { loadFolders(); loadMasks(); }
   await Promise.all([loadProjects(), refresh()]);
   const now = ui.state?.project || name;
   if (now && now !== before) showInfo(`Projekt gewechselt: jetzt „${now}“${before ? ` (vorher „${before}“)` : ''}. Versionen und Szene gehören zu diesem Projekt.`);
 }
-
-$('projectSelect').addEventListener('change', (e) => switchProject(e.target.value, false));
-$('newProject').addEventListener('click', () => {
-  const name = window.prompt('Name des neuen Projekts (z. B. „Stadthaus“):');
-  if (name && name.trim()) switchProject(name.trim(), true);
-});
 
 export function renderInfo() {
   const v = versionById(ui.viewing);

@@ -396,7 +396,7 @@ function renderHistory() {
     b.setAttribute('aria-current', String(it.id === img.current));
     b.title = it.prompt;
     const im = document.createElement('img');
-    im.src = withToken(`/api/images/${it.id}.png`);
+    im.src = picUrl(it);
     im.alt = it.prompt.slice(0, 80);
     im.loading = 'lazy';
     b.append(im);
@@ -405,6 +405,12 @@ function renderHistory() {
   }
   if (!items.length) box.innerHTML = '<p class="muted tip">Noch leer.</p>';
   renderPreview();
+}
+
+// picture numbers count per project and come back after a delete, and the server lets the browser keep a
+// picture for a year: without the creation time in the address, i0002 of another project (or a deleted one) shows
+function picUrl(it) {
+  return withToken(`/api/images/${it.id}.png?v=${encodeURIComponent(`${it.created || ''}-${it.seed ?? ''}`)}`);
 }
 
 function currentImage() {
@@ -419,7 +425,7 @@ function renderPreview() {
   const info = $('imgInfo');
   info.innerHTML = '';
   if (!it) return;
-  $('imgView').src = withToken(`/api/images/${it.id}.png`);
+  $('imgView').src = picUrl(it);
   $('imgView').alt = it.prompt.slice(0, 120);
   const lines = [
     ['Prompt', it.prompt],

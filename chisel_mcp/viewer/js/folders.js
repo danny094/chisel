@@ -95,24 +95,28 @@ export function renderFolders() {
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = f.name;
+    name.dataset.noi18nText = '';
     const n = descendants(f.id).length;
     name.title = (n ? `${n} Unterordner · ` : '') + 'Doppelklick zum Umbenennen';
     name.addEventListener('dblclick', (e) => { e.stopPropagation(); renameFolder(f, name); });
     const ren = document.createElement('button');
     ren.type = 'button';
     ren.className = 'mini';
+    ren.dataset.editAction = 'rename';
     ren.textContent = '✎';
     ren.setAttribute('aria-label', `Ordner „${f.name}“ umbenennen`);
     ren.addEventListener('click', (e) => { e.stopPropagation(); renameFolder(f, name); });
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'mini';
+    del.dataset.editAction = 'delete';
     del.textContent = '×';
     del.setAttribute('aria-label', `Ordner „${f.name}“ löschen`);
     del.addEventListener('click', (e) => { e.stopPropagation(); deleteFolder(f.id); });
     const addMask = document.createElement('button');
     addMask.type = 'button';
     addMask.className = 'mini';
+    addMask.dataset.editAction = 'add';
     addMask.textContent = '+';
     addMask.title = 'Neue Maske: 4 Punkte auf die Oberfläche klicken';
     addMask.setAttribute('aria-label', `Neue Maske in „${f.name}“`);
@@ -216,9 +220,18 @@ export function modelRadius() {
 }
 
 // glide the camera so the point is the centre; closer than the whole model (a detail view), same direction
+// A free object's marker follows its pivot. A folder containing several parts
+// keeps its own point unless one of those parts is the current target.
+function displayOrigin(f) {
+  const parts=masksOf(f.id);
+  const current=parts.find(m=>m.id===mk.sel || (!mk.sel && m.id===mk.active && mk.objSel?.has(m.id)));
+  const part=current || (parts.length===1 ? parts[0] : null);
+  return part?.space && part.grouped && !part.mirror && part.object_origin || f.origin;
+}
+
 export function focusOrigin(f) {
   if (!f) return;
-  const to = toThree(f.origin);
+  const to = toThree(displayOrigin(f));
   const dir = camera.position.clone().sub(controls.target);
   const r = modelRadius();
   const dist = Math.min(dir.length(), Math.max(r * 0.45, 0.12));
@@ -238,6 +251,11 @@ export function stepFolderAnim() {
   }
   if (markerGroup.visible) {  // the points keep the same size on screen
     for (const m of markerGroup.children) {
+      const f=m.userData.folder;
+      if (f) {
+        const [x,y,z]=displayOrigin(f);
+        m.position.set(x,z,-y);
+      }
       m.scale.setScalar(camera.position.distanceTo(m.position) * fovScale() * (m.userData.sel ? 0.009 : 0.006));
     }
   }
@@ -252,7 +270,8 @@ export function updateMarkers() {
     const m = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: sel ? 0x7de3c2 : 0x8a8c92, depthTest: false,
       transparent: true, opacity: sel ? 1 : 0.7 }));
     m.renderOrder = 20;
-    m.position.copy(toThree(f.origin));
+    m.userData.folder=f;
+    m.position.copy(toThree(displayOrigin(f)));
     m.userData.sel = sel;
     markerGroup.add(m);
   }
@@ -283,14 +302,36 @@ renderer.domElement.addEventListener('pointerdown', (e) => { if (e.button === 2)
 renderer.domElement.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (ui.mode !== 'full' || !root || paint.on) return;
+  if (document.body.dataset.meshMode === 'edit') return;
   const d = fold.rightDown;
   if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+  const { rect, hit } = originHit(e);
+  fold.point = hit ? toBlender(hit.point) : null;
+  showOriginMenu(e, rect, hit);
+});
+
+function originHit(e) {
   const rect = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   refreshSkinBounds();
   const hit = root.visible ? raycaster.intersectObject(root, true)[0] : null;
-  fold.point = hit ? toBlender(hit.point) : null;
+  return { rect, hit };
+}
+
+export function beginOriginAt(e) {
+  if (!root || ui.mode !== 'full' || paint.on) return false;
+  const { rect, hit } = originHit(e);
+  if (!hit) return false;
+  fold.point = toBlender(hit.point);
+  const form = $('folderForm');
+  openFolderForm(null);
+  form.style.left = Math.max(0, Math.min(e.clientX - rect.left, rect.width - form.offsetWidth - 8)) + 'px';
+  form.style.top = Math.max(0, Math.min(e.clientY - rect.top, rect.height - form.offsetHeight - 8)) + 'px';
+  return true;
+}
+
+function showOriginMenu(e, rect, hit) {
   $('ctxSet').disabled = !hit;
   $('ctxSet').title = hit ? 'Ein eigener, oberster Ordner' : 'Direkt auf das Modell klicken';
   const parent = folderById(fold.sel);
@@ -305,7 +346,7 @@ renderer.domElement.addEventListener('contextmenu', (e) => {
   menu.style.left = Math.min(e.clientX - rect.left, rect.width - 200) + 'px';
   menu.style.top = Math.min(e.clientY - rect.top, rect.height - 150) + 'px';
   (hit ? $('ctxSet') : $('ctxToggle')).focus();
-});
+}
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeCtx(); $('folderForm').hidden = true; } });
 
 // two explicit ways: a folder of its own (top level) or a subfolder of the chosen one
@@ -362,7 +403,8 @@ $('ctxDelete').addEventListener('click', () => { closeCtx(); if (fold.sel) delet
 export function applyMeshOpacity() {
   if (!root) return;
   root.visible = fold.meshOn;
-  const op = fold.opacity;
+  mk.visDirty = true;
+  const op = fold.opacity * (mk.xray ? 0.25 : 1);
   root.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {

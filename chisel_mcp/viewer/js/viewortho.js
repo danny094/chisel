@@ -15,6 +15,8 @@ let axis = null;  // the view direction (target -> camera) while orthographic
 let reach = 1;  // how far the model reaches around the target (for the clip planes)
 
 export const isOrtho = () => !!axis;
+// Share the snapped view rather than testing the damped camera a second time.
+export const onAxis = normal => !!axis && axis.dot(normal) > .999999;
 
 function refit(fov) {  // the same visible height at the target with another field of view
   const off = camera.position.clone().sub(controls.target);

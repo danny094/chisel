@@ -9,6 +9,7 @@ import { bevelPoint } from './bevelfan.js';
 import { maskNormals, projectAlong } from './draw.js';
 import { atLength, formPath } from './formpath.js';
 import { compactKeep } from './edit.js';
+import { copyGroup, groupFaces } from './facegroups.js';
 import { edgesOf } from './pick.js';
 import { pairMirror } from './quadrangulate.js';
 import { ekey } from './state.js';
@@ -112,13 +113,15 @@ export function applyBevel(m, sel, w, n) {
       if (cv.end != null) strips.push([cv.L[k], cv.L[k + 1], cv.end]);
     }
   }
-  m.faces = m.faces.map((f, fi) => f.flatMap((x) => {
+  m.faces = m.faces.map((f, fi) => copyGroup(f, f.flatMap((x) => {
     const o = per.get(x)?.ops.get(fi);
     if (!o) return [x];
     return [...(o.before != null ? [o.before] : []), o.replace ?? x, ...(o.after != null ? [o.after] : [])];
-  }));
+  })));
+  const first = m.faces.length;
   m.faces.push(...strips);
   closeCorners(m, inner);
+  groupFaces(m, first);  // the new rows and corners: one new group, like the bevel modifier
   if (m.mirror) pairMirror(m, added);
   const strip = new Set(strips.flat());
   compactKeep(m, strip);

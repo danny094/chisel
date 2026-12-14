@@ -96,7 +96,10 @@ def _retopo_job(app, a):
 
 
 def _ref_view(ref):
-    return {k: ref.get(k) for k in ("id", "comment", "view", "object", "author", "width", "height", "created")}
+    out = {k: ref.get(k) for k in ("id", "comment", "view", "object", "author", "width", "height", "created")}
+    if ref.get("parts"):  # parts marked in the picture (reference_parts_get)
+        out["parts"] = sorted({p["label"] for p in ref["parts"].get("parts", [])})
+    return out
 
 
 def _ref_image(project, rid):

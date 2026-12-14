@@ -2,7 +2,7 @@
 # Copyright (C) 2026 danny and Chisel contributors
 """Tool catalog: Projects and the scene overview."""
 
-from .base import Tool, _ops, _switch
+from .base import Tool, _open_blend, _ops, _switch
 
 
 def tools(app, project, summary):
@@ -19,6 +19,16 @@ def tools(app, project, summary):
             {"properties": {"name": {"type": "string", "description": "e.g. 'Stadthaus' or 'Baum Studie'"}},
              "required": ["name"]},
             lambda a: _switch(app, a["name"], True), write=True, direct=True,
+        ),
+        Tool(
+            "project_open_blend", "Open a .blend as project",
+            "Open one of the person's own Blender files as a NEW project (named after the file unless name is given). "
+            "The current scene is saved first; the file itself is never written, Chisel works on its own copy "
+            "(paths made absolute, so textures still load). The first step is 'Opened from <file>'.",
+            {"properties": {"path": {"type": "string", "description": "Full path of the .blend file"},
+                            "name": {"type": "string", "description": "Project name (default: the file name)"}},
+             "required": ["path"]},
+            lambda a: _open_blend(app, a["path"], a.get("name")), write=True, direct=True,
         ),
         Tool(
             "project_open", "Open project",

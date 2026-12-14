@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
-import { $, api, showError, ui, withToken } from './core.js';
+import { assigned, pictureUrl, syncBackground } from './reference-background.js';
+import { $, api, showError, ui } from './core.js';
 import { camera, controls, scene, toThree } from './scene.js';
 import { refresh } from './state.js';
+import { openRefParts } from './refparts.js';
 
 // ------------------------------------------------------------ references
 export const REF_NORMAL = { front: [0, -1, 0], back: [0, 1, 0], side: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1] };
@@ -13,9 +15,9 @@ export const texLoader = new THREE.TextureLoader();
 export let pendingRef = null;
 
 export function syncRefPlanes() {
-  const refs = (ui.state?.references || []).filter((r) => r.view && r.placement);
+  const refs = (ui.state?.references || []).filter((r) => r.view && r.placement && !assigned(r.id));
   for (const [id, plane] of refPlanes) {
-    if (!refs.find((r) => r.id === id)) { scene.remove(plane); plane.geometry.dispose(); plane.material.dispose(); refPlanes.delete(id); }
+    if (!refs.find((r) => r.id === id)) { scene.remove(plane); plane.geometry.dispose(); plane.material.map?.dispose(); plane.material.dispose(); refPlanes.delete(id); }
   }
   for (const r of refs) {
     if (refPlanes.has(r.id)) continue;
@@ -23,7 +25,7 @@ export function syncRefPlanes() {
     const size = r.placement.size;
     const w = aspect >= 1 ? size : size * aspect;
     const h = aspect >= 1 ? size / aspect : size;
-    const tex = texLoader.load(withToken(`/api/references/${r.id}.png`));
+    const tex = texLoader.load(pictureUrl(r));
     tex.colorSpace = THREE.SRGBColorSpace;
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }));
@@ -47,6 +49,7 @@ export function updateRefPlanes() {
 }
 
 export function renderRefs() {
+  syncBackground(ui.state);
   const box = $('refs');
   const refs = ui.state?.references || [];
   box.innerHTML = refs.length ? '' : '<p class="muted" style="margin:0">Noch keine Referenzen.</p>';
@@ -54,7 +57,7 @@ export function renderRefs() {
     const row = document.createElement('div');
     row.className = 'ref';
     const link = document.createElement('a');
-    link.href = withToken(`/api/references/${r.id}.png`);
+    link.href = pictureUrl(r);
     link.target = '_blank';
     link.rel = 'noopener';
     link.style.backgroundImage = `url("${link.href}")`;
@@ -75,7 +78,13 @@ export function renderRefs() {
     del.addEventListener('click', async () => {
       try { await api(`/api/references/${r.id}`, { method: 'DELETE' }); await refresh(); } catch (err) { showError(err.message); }
     });
-    row.append(link, body, del);
+    const parts = document.createElement('button');
+    parts.type = 'button';
+    parts.className = 'btn btn-small refparts' + (r.parts ? ' has' : '');
+    parts.textContent = r.parts ? `Teile (${r.parts.parts?.length || 0})` : 'Teile';
+    parts.title = r.parts ? 'Im Bild markierte Teile ansehen und korrigieren' : 'Kopf, Hände, Beine … im Bild markieren';
+    parts.addEventListener('click', () => openRefParts(r));
+    row.append(link, body, parts, del);  // outside the comment: that one is never translated
     box.append(row);
   }
   syncRefPlanes();

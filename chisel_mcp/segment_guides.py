@@ -58,10 +58,13 @@ GUIDES = {
         ],
     },
     "furniture": {
-        "labels": ["seat", "back", "armrest_L", "armrest_R", "legs", "frame"],
+        "labels": ["seat", "back", "armrest_L", "armrest_R", "legs", "frame", "top", "apron", "leg_FL", "leg_FR",
+                   "leg_BL", "leg_BR"],
         "rules": [
             "one part per separate piece a carpenter would make (seat cushion, backrest, armrest, legs)",
-            "legs: all legs as one part unless asked otherwise",
+            "legs: all legs as one part unless asked otherwise; one part per leg (leg_FL ...) when the legs are "
+            "to be made or replaced one by one",
+            "table: top = the plate, apron = the frame rails under it, legs below the apron",
         ],
     },
 }

@@ -15,6 +15,7 @@ import re
 import secrets
 import threading
 import time
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -22,20 +23,38 @@ from urllib.parse import parse_qs, urlsplit
 from . import dispatch, tools
 from .mask_rules import checked_rules
 from .jobs import JobManager
+from .local_auth import VIEWER_SESSION_TTL, ViewerSessions, load_or_create_token, token_path
 from .project import (NOTE_ID, VERSION_ID, EventHub, Project, last_current, list_projects, remember_current,
                       safe_project_name)
 
 SERVER_NAME = "chisel-blender"
-SERVER_VERSION = "0.42.0-dev.41"
+def _manifest_version():
+    """The add-on's version from blender_manifest.toml, so the server never reports an old one."""
+    try:
+        for line in (Path(__file__).parent / "blender_manifest.toml").read_text(encoding="utf-8").splitlines():
+            if line.startswith("version"):
+                return line.split("=", 1)[1].strip().strip('"')
+    except OSError:
+        pass
+    return "unknown"
+
+
+SERVER_VERSION = _manifest_version()
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"}
 VIEWER_DIR = Path(__file__).parent / "viewer"
 MAX_BODY = 18 * 1024 * 1024  # base64 reference images up to 12 MB
+# Sculpt sends only moved points (16 bytes each as base64 JSON: ~21); a stroke over a whole 4 M point mesh fits.
+SCULPT_MAX_BODY = 96 * 1024 * 1024
+
+
+class BodyTooLarge(ValueError):
+    pass
 
 INSTRUCTIONS = """Chisel controls a live Blender scene. A person watches it in a viewer.
 Workflow: scene_inspect -> references_list + annotations_list -> make changes -> mesh_analyze -> render_preview only when shape matters.
 Every write tool saves a checkpoint the person can browse; use version_restore to undo.
-Projects: one creation = one project. Start something new with project_new(name); project_list / project_open switch. Never build a new object into an unrelated project.
+Projects: one creation = one project. Start something new with project_new(name); project_list / project_open switch; project_open_blend(path) makes the person's own .blend a project. Never build a new object into an unrelated project.
 Use `build` to create or change several objects in ONE call with ONE checkpoint; give object_add its dimensions, material and modifiers directly. Few coarse calls beat many small ones.
 Colors: use '#RRGGBB' hex. Preview styles: studio (fast), final (EEVEE, true colors), toon (ink outlines).
 Shapes: object_add (incl. prism, wedge, pyramid, half_cylinder), profile_extrude (outline -> solid, or lathe), scatter (tiles, stones, details spread on a surface). mesh_from_data only as last resort.
@@ -73,6 +92,7 @@ class App:
                                  region=region or os.environ.get("CHISEL_REGION"), keys=api_keys)
         self.host, self.port = host, int(port)
         self.token = token or None
+        self.viewer_sessions = ViewerSessions()
         self.allow_python = bool(allow_python)
         self.mode = mode
         self.call_timeout = call_timeout
@@ -122,6 +142,71 @@ class App:
                 return {"project": name, "created": False, "unchanged": True}
             old, new = self.project, Project(target, self.events)
             result = dispatch.call(blender_ops.project_switch, old, new, create, timeout=300)
+            self.project = new
+            remember_current(self.projects_root, name)
+        finally:
+            self._switch_lock.release()
+        self.events.publish("project", {"name": name})
+        return result
+
+    # ------------------------------------------------------------ Full Mode (the person edits)
+    def enter_full(self):
+        project = self.project
+        if self.mode == "gui" and project.saved_fp is None:  # what "unchanged" means when leaving
+            from .ops.fingerprint import scene_fingerprint
+            try:
+                project.saved_fp = dispatch.call(scene_fingerprint, timeout=120)
+            except Exception as error:
+                print("Chisel: fingerprint failed:", error)
+        project.set_user_lock(True)
+
+    def leave_full(self):
+        """Back to the agent; a step "Edited by you" only when the scene differs from the last step. Returns saved?"""
+        project = self.project
+        saved = False
+        if project.user_lock is not None and self.mode == "gui":
+            from . import blender_ops
+            from .ops.fingerprint import scene_fingerprint
+            try:
+                changed = dispatch.call(scene_fingerprint, timeout=120) != project.saved_fp
+            except Exception:
+                changed = True
+            if changed:
+                dispatch.call(blender_ops.checkpoint, project, "Edited by you", "user", None, timeout=300)
+                saved = True
+        project.set_user_lock(False)
+        return saved
+
+    def keeping_full(self, fn):
+        """Run fn (a project switch) in Full Mode: leave it (saving changes), then enter it again in the project
+        that is current afterwards."""
+        locked = self.project.user_lock is not None
+        if locked:
+            self.leave_full()
+        try:
+            return fn()
+        finally:
+            if locked:
+                self.enter_full()
+
+    def open_blend(self, path, name=None):
+        """A .blend of the person's own becomes a new project (the file itself is never written)."""
+        from . import blender_ops
+
+        src = Path(str(path or "")).expanduser()
+        if src.suffix.lower() != ".blend" or not src.is_file():
+            raise ValueError(f"Not a Blender file: {src}")
+        base = safe_project_name(name or src.stem)
+        name, k = base, 2
+        while (self.projects_root / name / "state.json").is_file():
+            name, k = f"{base} {k}", k + 1
+        if any(j["status"] in ("queued", "running") for j in self.jobs.list()):
+            raise ValueError("Jobs are still running. Wait for them or use job_cancel.")
+        if not self._switch_lock.acquire(blocking=False):
+            raise ValueError("A project switch is already running.")
+        try:
+            old, new = self.project, Project(self.projects_root / name, self.events)
+            result = dispatch.call(blender_ops.project_from_blend, old, new, str(src), timeout=600)
             self.project = new
             remember_current(self.projects_root, name)
         finally:
@@ -194,9 +279,14 @@ class App:
         return result
 
     def viewer_url(self):
-        return self.url + "/viewer/" + (f"?token={self.token}" if self.token else "")
+        return self.url + "/viewer/"
+
+    def viewer_launch_url(self):
+        return self.viewer_url() + "#launch=" + self.viewer_sessions.launch()
 
     def start(self):
+        self.token = load_or_create_token(token_path(), self.token)
+        self.viewer_sessions = ViewerSessions()
         handler = type("ChiselHandler", (Handler,), {"app": self})
         self.httpd = ThreadingHTTPServer((self.host, self.port), handler)
         self.httpd.daemon_threads = True
@@ -340,13 +430,47 @@ class Handler(BaseHTTPRequestHandler):
     def _auth_ok(self, query):
         token = self.app.token
         if not token:
-            return True
+            return False
         given = ""
         auth = self.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             given = auth[7:].strip()
-        given = given or self.headers.get("X-Chisel-Token", "") or (query.get("token") or [""])[0]
+        given = given or self.headers.get("X-Chisel-Token", "")
         return hmac.compare_digest(given.encode(), token.encode())
+
+    def _viewer_origin_ok(self):
+        expected = "http://" + self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        if self.command not in ("GET", "HEAD") and not origin:
+            return False
+        return (not origin or origin == expected) and self.headers.get("Sec-Fetch-Site", "same-origin") == "same-origin"
+
+    @property
+    def _viewer_cookie(self):
+        return f"chisel-viewer-{self.app.port}"
+
+    def _viewer_ok(self):
+        if not self._viewer_origin_ok():
+            return False
+        try:
+            cookie = SimpleCookie(self.headers.get("Cookie", "")).get(self._viewer_cookie)
+        except CookieError:
+            return False
+        return bool(cookie and self.app.viewer_sessions.allows(cookie.value))
+
+    def _viewer_login(self):
+        if not self._viewer_origin_ok():
+            return self._error(403, "Viewer origin not allowed")
+        try:
+            body = self._body()
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "Invalid viewer launch request")
+        launch = body.get("launch") if isinstance(body, dict) else None
+        session = self.app.viewer_sessions.exchange(launch) if isinstance(launch, str) else None
+        if not session:
+            return self._error(401, "Open the Viewer again from Blender")
+        cookie = f"{self._viewer_cookie}={session}; Path=/api/; HttpOnly; SameSite=Strict; Max-Age={VIEWER_SESSION_TTL}"
+        return self._send(204, headers={"Set-Cookie": cookie})
 
     def _send(self, status, body=b"", content_type="application/json", headers=None):
         if isinstance(body, (dict, list)):
@@ -368,10 +492,10 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status, message):
         self._send(status, {"error": message})
 
-    def _body(self):
+    def _body(self, limit=MAX_BODY):
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            raise ValueError("Request too large")
+        if length > limit:
+            raise BodyTooLarge(f"Request too large ({length // 1048576} MB, at most {limit // 1048576} MB)")
         raw = self.rfile.read(length) if length else b""
         return json.loads(raw.decode("utf-8")) if raw else {}
 
@@ -382,7 +506,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._origin_ok():
             self._error(403, "Origin not allowed")
             return False
-        if need_auth and not self._auth_ok(query):
+        if need_auth and not self._auth_ok(query) and not (
+                self._parsed()[0].startswith("/api/") and self._viewer_ok()):
             self._error(401, "Missing or wrong token")
             return False
         return True
@@ -406,6 +531,10 @@ class Handler(BaseHTTPRequestHandler):
             if not self._guard(query, need_auth=False):
                 return
             return self._send(200, agent_docs(self.app), content_type="text/markdown; charset=utf-8")
+        if path == "/api/viewer/session":
+            if self._guard(query, need_auth=False):
+                return self._send(204) if self._viewer_ok() else self._error(401, "Viewer session required")
+            return
         if not path.startswith("/api/") or not self._guard(query):
             if not path.startswith("/api/"):
                 self._error(404, "Not found")
@@ -452,6 +581,18 @@ class Handler(BaseHTTPRequestHandler):
             from . import guides
             if guides.route(self, "GET", path):
                 return
+        if path.startswith("/api/sculpt/"):
+            from . import sculpt_routes
+            if sculpt_routes.route(self, "GET", path, query):
+                return
+        if path.startswith("/api/start"):  # the viewer's start screen: projects, archive, linked Blender folders
+            from . import start_routes
+            if start_routes.route(self, "GET", path, query):
+                return
+        if path == "/api/files/blend":  # the viewer's file chooser: folders and .blend files only
+            from .filepick import browse
+            folder = (query.get("dir") or [None])[0]
+            return self._send(200, browse(self.app.projects_root, folder))
         if path == "/api/models":
             return self._send(200, self.app.models_found())
         if path == "/api/analyze":
@@ -478,11 +619,24 @@ class Handler(BaseHTTPRequestHandler):
             file = self.app.images.image_file(match.group(1))
             if file is None:
                 return self._error(404, "Not found")
+            # numbers count per project and come back after a delete: only an address with the version (?v=, the
+            # viewer adds the creation time) may stay in the browser cache; a bare one is checked every time
+            cache = "private, max-age=31536000, immutable" if query.get("v") else "no-cache"
             return self._send(200, file.read_bytes(), content_type="image/png",
-                              headers={"Cache-Control": "private, max-age=31536000, immutable"})
+                              headers={"Cache-Control": cache})
+        match = re.fullmatch(r"/api/references/(r\d{4})/parts\.png", path)
+        if match:  # the picture tinted by its marked parts
+            from . import refparts_store
+            file = refparts_store.overlay_file(self.app.project, match.group(1))
+            if file is None:
+                return self._error(404, "Not found")
+            return self._send(200, file.read_bytes(), content_type="image/png")
         match = re.fullmatch(r"/api/references/(r\d{4})\.png", path)
         if match:
-            file = self.app.project.reference_file(match.group(1))
+            project = self.app.project
+            if "scope" in query and query["scope"][0] != project.reference_scope:
+                return self._error(409, "Project changed")
+            file = project.reference_file(match.group(1))
             if file is None:
                 return self._error(404, "Not found")
             return self._send(200, file.read_bytes(), content_type="image/png",
@@ -499,10 +653,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path, query = self._parsed()
+        if path == "/api/viewer/session":
+            if self._guard(query, need_auth=False):
+                return self._viewer_login()
+            return
         if not self._guard(query):
             return
         try:
-            body = self._body()
+            body = self._body(SCULPT_MAX_BODY if path.startswith("/api/sculpt/") else
+                              5 * MAX_BODY if path == "/api/references/layout" else MAX_BODY)
+        except BodyTooLarge as error:
+            return self._error(413, str(error))
         except (ValueError, UnicodeDecodeError):
             return self._send(400, _rpc_error(None, -32700, "Parse error") if path == "/mcp" else {"error": "Bad JSON"})
         if path == "/mcp":
@@ -539,9 +700,23 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 return self._error(500, f"Fehlgeschlagen: {error}")
             return self._send(200, result)
+        if path == "/api/projects/open-blend":  # the person's own .blend as a new project (viewer's file chooser)
+            chosen = body.get("path")
+            if not chosen:
+                return self._error(400, "path fehlt")
+            try:
+                result = self.app.keeping_full(lambda: self.app.open_blend(chosen, body.get("name")))
+                from .filepick import remember
+                remember(self.app.projects_root, Path(chosen).parent)
+            except ValueError as error:
+                return self._error(409, str(error))
+            except Exception as error:
+                return self._error(500, f"Öffnen fehlgeschlagen: {error}")
+            return self._send(201, result)
         if path in ("/api/projects", "/api/projects/open"):
             try:
-                result = self.app.switch_project(body.get("name"), create=path == "/api/projects")
+                result = self.app.keeping_full(
+                    lambda: self.app.switch_project(body.get("name"), create=path == "/api/projects"))
             except ValueError as error:
                 return self._error(409, str(error))
             except Exception as error:
@@ -553,9 +728,28 @@ class Handler(BaseHTTPRequestHandler):
             from . import guides
             if guides.route(self, "POST", path, body):
                 return
+        if path.startswith("/api/start"):
+            from . import start_routes
+            if start_routes.route(self, "POST", path, None, body):
+                return
+        if path.startswith("/api/sculpt/"):  # Sculpt mode: the brushes run in the viewer, Blender gets the result
+            from . import sculpt_routes
+            if sculpt_routes.route(self, "POST", path, None, body):
+                return
         if path in ("/api/downloads", "/api/downloads/cancel", "/api/setup/open"):
             return self._downloads_post(path, body)
         project = self.app.project
+        if path == "/api/references/layout":
+            from . import reference_layout
+            try:
+                result = reference_layout.commit(self.app, body)
+            except ValueError as error:
+                return self._error(400, str(error))
+            except RuntimeError as error:
+                return self._error(409, str(error))
+            except Exception:
+                return self._error(500, "Could not save reference images")
+            return self._send(200, result)
         if path == "/api/references":
             from . import references
             try:
@@ -566,6 +760,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 return self._error(500, f"Could not process the picture: {error}")
             return self._send(201, ref)
+        match = re.fullmatch(r"/api/references/(r\d{4})/parts", path)
+        if match:  # the person corrects the parts marked in the picture
+            from . import refparts_store
+            try:
+                if body.get("clear"):
+                    return self._send(200, refparts_store.clear(self.app, match.group(1)))
+                result, _ = refparts_store.store(self.app, match.group(1), body.get("views") or [],
+                                                 body.get("parts") or [], body.get("kind"), author="user")
+            except ValueError as error:
+                return self._error(400, str(error))
+            return self._send(200, refparts_store.summary(result, outlines=True))
         match = re.fullmatch(r"/api/references/(r\d{4})", path)
         if match:
             from . import references
@@ -593,10 +798,47 @@ class Handler(BaseHTTPRequestHandler):
                 mask = project.add_mask(body.get("folder"), body.get("name"), body.get("color"), body.get("verts"),
                                         body.get("faces"), body.get("mir"), body.get("mirror", False),
                                         body.get("rigid"), body.get("planes"), body.get("cut_verts"), body.get("form_rules"),
-                                        body.get("modifiers"), body.get("smooth"), body.get("space") is True)
+                                        body.get("modifiers"), body.get("smooth"), body.get("space") is True,
+                                        body.get("face_groups"), body.get("object_origin"), body.get("object_rotation"))
             except ValueError as error:
                 return self._error(400, str(error))
             return self._send(201, self._with_sync(mask))
+        if path == "/api/masks/preset":
+            from .mask_preset import replace_patch
+            try:
+                result = replace_patch(project, body)
+            except (ValueError, TypeError, OverflowError) as error:
+                return self._error(409, str(error))
+            except OSError:
+                return self._error(500, "Could not save the preset.")
+            return self._send(200, self._with_sync(result))
+        if path == "/api/masks/join/undo":
+            if not isinstance(body, dict) or not all(isinstance(body.get(k), str) for k in ("target", "revision")):
+                return self._error(400, "Expected a target and join revision.")
+            try:
+                result = project.undo_join(body["target"], body["revision"])
+            except ValueError as error:
+                return self._error(409, str(error))
+            except OSError:
+                return self._error(500, "Could not restore the joined masks.")
+            return self._send(200, self._with_sync(result))
+        if path == "/api/masks/join":
+            if not isinstance(body, dict):
+                return self._error(400, "Expected a JSON object.")
+            target, revisions, changes = (body.get(k) for k in ("target", "revisions", "changes"))
+            if (not isinstance(target, str) or not isinstance(revisions, dict) or
+                    not isinstance(changes, dict) or
+                    not all(isinstance(stamp, str) for stamp in revisions.values())):
+                return self._error(400, "Expected a target, mask revisions and geometry.")
+            if not isinstance(changes.get("verts"), list) or not isinstance(changes.get("faces"), list):
+                return self._error(400, "Expected joined geometry.")
+            try:
+                result = project.update_mask(target, changes, join_revisions=revisions)
+            except ValueError as error:
+                return self._error(409, str(error))
+            except OSError:
+                return self._error(500, "Could not save the joined masks.")
+            return self._send(200, self._with_sync(result)) if result else self._error(404, "Mask not found.")
         if path == "/api/masks/auto-merge":
             from . import mask_automerge
             try:
@@ -612,6 +854,8 @@ class Handler(BaseHTTPRequestHandler):
                         "rigid": rigid, "planes": planes, "form_rules": checked_rules(body.get("form_rules"), faces),
                         "cut_verts": project._cut_vertices(body.get("cut_verts"), len(verts)),
                         "modifiers": mask_bevel.checked_modifiers(body.get("modifiers"), faces) or []}
+                from .face_groups import checked_groups
+                mask["face_groups"] = checked_groups(body.get("face_groups"), faces)
                 only = body.get("only")
                 if only is not None and not (type(only) is int and 0 <= only < len(mask["modifiers"])):
                     raise ValueError("only: the index of one modifier")
@@ -640,11 +884,17 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 return self._error(400, "Body must be a JSON object")
             try:
-                mask = project.update_mask(match.group(1), body)
+                # A metadata-only response must never upgrade a stale editor's geometry revision.
+                revision = self.headers.get("X-Chisel-Mask-Revision")
+                if not revision:
+                    return self._error(428, "Mask revision changed. Reload the masks before saving.")
+                mask = project.update_mask(match.group(1), body, expected_revision=revision)
             except ValueError as error:
                 return self._error(400, str(error))
             if mask and body.keys() == {"modifiers"}:
                 return self._send(200, mask)
+            if mask and "face_groups" in body and body.keys() <= {"face_groups", "edit_guard"}:
+                return self._send(200, self._with_sync(mask, (mask["id"], revision, mask["changed"])))
             return self._send(200, self._with_sync(mask)) if mask else self._error(404, "Not found")
         if path == "/api/annotations":
             text = str(body.get("text", "")).strip()
@@ -687,16 +937,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(409, "This Chisel server runs without a Blender window (background mode), "
                                         "so there is no Full mode here. Stop it and start the server "
                                         "in the Blender panel “Chisel”.")
-            was_locked = project.user_lock is not None
-            project.set_user_lock(locked)
-            if was_locked and not locked and self.app.mode == "gui":
-                from . import blender_ops
-                try:
-                    dispatch.call(blender_ops.checkpoint, project, "Edited by you", "user", None,
-                                  timeout=300)
-                except Exception as error:
-                    return self._error(500, f"Checkpoint fehlgeschlagen: {error}")
-            return self._send(200, {"locked": locked})
+            saved = False
+            try:
+                if locked:
+                    self.app.enter_full()
+                elif project.user_lock is not None:
+                    saved = self.app.leave_full()  # a step only when something changed
+            except Exception as error:
+                return self._error(500, f"Checkpoint fehlgeschlagen: {error}")
+            return self._send(200, {"locked": locked, "saved": saved})
         match = re.fullmatch(r"/api/versions/(v\d{4})/restore", path)
         if match:
             if project.user_lock:
@@ -829,11 +1078,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(500, f"Fehlgeschlagen: {error}")
         return self._error(404, "Not found")
 
-    def _with_sync(self, result):
+    def _with_sync(self, result, group_update=None):
         """mirror folders and masks into Blender; a failure is reported, the stored change stays"""
         from . import mask_objects
         try:
-            dispatch.call(mask_objects.sync, self.app.project, timeout=60)
+            dispatch.call(mask_objects.sync, self.app.project, group_update, timeout=60)
         except Exception as error:
             result = dict(result)
             result["blender_warning"] = f"Not applied in Blender: {error}"

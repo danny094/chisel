@@ -198,6 +198,10 @@ def object_transform(name, location=None, rotation_deg=None, scale=None, dimensi
     if location is not None:
         obj.location = location
     if rotation_deg is not None:
+        # glTF imports (every generator) rotate in quaternion mode: there rotation_euler is ignored by Blender.
+        # Switching the mode keeps the current orientation; then the Euler angles count.
+        if obj.rotation_mode != "XYZ":
+            obj.rotation_mode = "XYZ"
         obj.rotation_euler = [math.radians(a) for a in rotation_deg]
     if scale is not None:
         obj.scale = scale

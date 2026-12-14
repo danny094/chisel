@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chisel WebGL recovery test</title>
+<style>body {font:16px system-ui;background:#1c1d22;color:white;padding:1em} canvas {border:1px solid gray} button {padding:.65em}</style>
+<h1>Chisel WebGL recovery test</h1>
+<p>Local fixture using Chisel’s production recovery gate and the browser’s WebGL context. No scene server is required.</p>
+<button id="run" type="button">Run two loss/restore cycles</button>
+<pre id="result" role="status" aria-live="polite">Ready</pre>
+<canvas id="cv" width="96" height="72"></canvas>
+<script type="module">
+import { watchWebGL } from '../chisel_mcp/viewer/js/webgl-recovery.js';
+const canvas = document.querySelector('#cv');
+const result = document.querySelector('#result');
+const run = document.querySelector('#run');
+const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+const ext = gl?.getExtension('WEBGL_lose_context');
+const states = [];
+let suspended = 0, resumed = 0, frames = 0;
+const gate = gl && watchWebGL(canvas, {
+  contextLost: () => gl.isContextLost(), notify: state => states.push(state),
+  suspend: () => suspended++, resume: () => resumed++, report: error => { throw error; },
+  waitMs: 100,
+});
+let value = 40;
+const camera = [1, 2, 3];
+const undo = [20];
+function render() {
+  frames++;
+  gl.clearColor(value / 255, 0.3, 0.1, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+}
+function pixels() {
+  const point = new Uint8Array(4);
+  gl.readPixels(4, 4, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, point);
+  return point[0];
+}
+function check(ok, message) { if (!ok) throw new Error(message); }
+function event(type) {
+  return new Promise((resolve, reject) => {
+    const id = setTimeout(() => reject(new Error(type + ' did not arrive')), 5000);
+    canvas.addEventListener(type, e => { clearTimeout(id); resolve(e); }, { once: true });
+  });
+}
+run.addEventListener('click', async () => {
+  run.disabled = true;
+  result.textContent = 'Running';
+  try {
+    check(ext, 'WEBGL_lose_context unavailable');
+    render();
+    check(Math.abs(pixels() - 40) <= 1, 'baseline pixel');
+    for (let i = 0; i < 2; i++) {
+      const before = frames;
+      const lost = event('webglcontextlost');
+      ext.loseContext();
+      check((await lost).defaultPrevented, 'context loss not acknowledged');
+      gate.recover(render);
+      await new Promise(resolve => setTimeout(resolve, 550));
+      check(states.at(-1) === 'waiting' && frames === before && !gate.ready(), 'no-return state attempted to draw');
+      const back = event('webglcontextrestored');
+      ext.restoreContext();
+      await back;
+      check(!gate.ready() && frames === before, 'input unlocked before redraw');
+      gate.recover(render);
+      check(gate.ready() && frames === before + 1 && Math.abs(pixels() - value) <= 1, 'first restored frame');
+      check(camera.join(',') === '1,2,3' && undo.length === 1 && value === 40, 'fixture state changed');
+    }
+    value = 70; render();
+    check(Math.abs(pixels() - 70) <= 1, 'render after edit');
+    value = undo.pop(); render();
+    check(Math.abs(pixels() - 20) <= 1, 'render after undo');
+    result.textContent = 'PASS: real WebGL events, 2 losses, 2 restorations, 2 suspends (' + suspended +
+      '), 2 resumes (' + resumed + '), no frames while lost, pixel readback and fixture edit/undo.';
+  } catch (error) { result.textContent = 'FAIL: ' + error.message; }
+});
+</script>

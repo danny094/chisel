@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64">
+  <defs><linearGradient id="chisel-bind_space-surface" x2="80%" y2="100%"><stop stop-color="#f4e7d0"/><stop offset="1" stop-color="#b5a28a"/></linearGradient></defs>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(0 4)"><path d="M4 38 19 32 30 45 43 32 54 36V48L31 56 4 49Z" fill="#bdad94" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M54 36 60 25V41L54 48Z" fill="#9b8973" stroke="#80715e" stroke-width="1.2"/>
+    <path d="M4 38 10 27 25 21 36 34 49 21 60 25 54 36 43 32 30 45 19 32Z" fill="url(#chisel-bind_space-surface)" stroke="#80715e" stroke-width="1.2"/>
+    </g><path d="M4 18 10 5 60 7 54 20Z M21 18.7 27 5.7 M38 19.3 44 6.3 M7 11.5 57 13.5" fill="none" stroke="#6c5643" stroke-width="3.8"/>
+    <path d="M4 18 10 5 60 7 54 20Z M21 18.7 27 5.7 M38 19.3 44 6.3 M7 11.5 57 13.5" fill="none" stroke="#ffd08c" stroke-width="2.5"/>
+  </g>
+</svg>

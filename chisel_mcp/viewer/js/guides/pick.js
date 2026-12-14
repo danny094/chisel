@@ -10,7 +10,8 @@ import { ui } from '../core.js';
 import { gl } from './state.js';
 
 // editing (choose, move, G, Entf) works in Full Mode whenever no mask is being edited; drawing needs the tool
-export const editActive = () => ui.mode === 'full' && !!root && !paint.on && !maskActive();
+export const editActive = () => document.body.dataset.meshMode !== 'edit' && ui.mode === 'full' && !!root && !paint.on && !maskActive() &&
+  (gl.on || !document.body.classList.contains('object-studio'));
 export const guidesActive = () => editActive() && gl.on;
 
 export const near = (p, e, r = 11) => { const [x, y, z] = screenOf(p); return z <= 1 && Math.hypot(x - e.clientX, y - e.clientY) < r; };

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { $, api, fmtTime, hooks, showError, ui, withToken } from './core.js';
+import { ownModelResources } from './model-resources.js';
 
 // --------------------------------------------------------------- three
 export const vp = $('vp');
@@ -58,6 +59,7 @@ export const materials = {
 };
 
 export let root = null;
+export let referenceMesh = false;
 export let mixer = null;
 export let clips = [];
 export let action = null;
@@ -81,37 +83,71 @@ export const markerGeo = new THREE.SphereGeometry(1, 16, 12);
 export const loader = new GLTFLoader();
 export const clock = new THREE.Clock();
 
+// X-ray only changes display copies. Matcaps are shared with Sculpt and
+// original materials can carry their own opacity, textures and depth flags.
+const xrayMaterials = new Map();
+function clearXrayMaterials() {
+  for (const copy of xrayMaterials.values()) copy.dispose();
+  xrayMaterials.clear();
+}
+function xrayMaterial(source) {
+  if (!xrayMaterials.has(source)) xrayMaterials.set(source, source.clone());
+  return xrayMaterials.get(source);
+}
+
 export function applyShading() {
+  clearXrayMaterials();
   if (!root) return;
   root.traverse((o) => {
     if (!o.isMesh) return;
     if (!o.userData.original) o.userData.original = o.material;
-    o.material = ui.shade === 'original' ? o.userData.original : materials[ui.shade];
+    const material = ui.shade === 'original' ? o.userData.original : materials[ui.shade];
+    o.material = !mk.xray ? material : Array.isArray(material) ? material.map(xrayMaterial) : xrayMaterial(material);
   });
-  if (hooks.applyMeshOpacity && (fold.opacity < 0.999 || !fold.meshOn)) hooks.applyMeshOpacity();
+  if (hooks.applyMeshOpacity && (mk.xray || fold.opacity < 0.999 || !fold.meshOn)) hooks.applyMeshOpacity();
 }
 
 export function frame(force = false) {
-  if (!root || (framedOnce && !force)) return;
+  if (framedOnce && !force) return;
+  const free = !referenceMesh && mk.list.find(m => m.grouped && m.space);
+  if (!referenceMesh && !free) return;
   // before the first render a skinned mesh's bone matrices are still empty, so its box sits at the origin in
   // the wrong size and the camera would orbit around empty space; pose the bones first, then measure
-  root.updateMatrixWorld(true);
-  root.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); o.computeBoundingSphere(); } });
-  const box = new THREE.Box3().setFromObject(root);
+  const box = new THREE.Box3();
+  if (referenceMesh) {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); o.computeBoundingSphere(); } });
+    box.setFromObject(root);
+  } else box.setFromPoints(free.v);
+  frameBox(box);
+}
+
+// Explicitly frame newly created geometry, even when a larger reference mesh is loaded.
+export function framePoints(points) {
+  fold.anim = null;
+  const direction = camera.position.clone().sub(controls.target).normalize();
+  frameBox(new THREE.Box3().setFromPoints(points), direction);
+}
+
+function frameBox(box, direction = null) {
   if (box.isEmpty()) return;
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const radius = Math.max(size.length() / 2, 0.01);
-  const dist = radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.1;
-  const dir = new THREE.Vector3(1, 0.65, 1.2).normalize();
+  const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
+  const angle = direction ? Math.min(vertical, Math.atan(Math.tan(vertical) * camera.aspect)) : vertical;
+  const dist = radius / Math.sin(angle) * (direction ? 1.25 : 1.1);
+  const dir = direction || new THREE.Vector3(1, 0.65, 1.2).normalize();
   camera.position.copy(center).addScaledVector(dir, dist);
   camera.near = Math.max(dist / 1000, 0.001);
   camera.far = dist * 100;
   camera.updateProjectionMatrix();
   controls.target.copy(center);
   controls.update();
-  grid.position.y = box.min.y;
-  grid.scale.setScalar(Math.max(radius, 0.5));
+  if (!direction || !referenceMesh) {
+    grid.position.y = box.min.y;
+    grid.scale.setScalar(Math.max(radius, 0.5));
+  }
   framedOnce = true;
 }
 
@@ -148,9 +184,25 @@ export function stopAnimation() {
   if (mixer) { mixer.stopAllAction(); action = null; }
 }
 export function setSpeed(value) { speed = value; }
-export function dropModel() {  // project switch: forget the shown model
+let freeModel;
+function detachModel() {
+  if (!root) return;
+  mixer?.stopAllAction();
+  mixer?.uncacheRoot(root);
+  mixer = action = null;
+  clips = [];
+  clearXrayMaterials();
+  scene.remove(root);
+  root = null;
+  referenceMesh = false;
+  freeModel?.();
+  freeModel = null;
+}
+
+export function dropModel() {  // invalidate in-flight loads, even if the next project is empty
+  loadToken++;
   framedOnce = false;
-  if (root) { scene.remove(root); root = null; }
+  detachModel();
 }
 
 export function setPlaying(on) {
@@ -168,9 +220,12 @@ export function loadVersion(id) {
   hooks.renderVersions?.();
   hooks.renderInfo?.();
   loader.load(withToken(`/api/versions/${id}/model.glb`), (gltf) => {
-    if (mine !== loadToken) return;
-    if (root) scene.remove(root);
+    const release = ownModelResources(gltf);
+    if (mine !== loadToken) { release(); return; }
+    detachModel();
+    freeModel = release;
     root = gltf.scene;
+    root.traverse(o => { if (o.isMesh) referenceMesh = true; });
     scene.add(root);
     $('empty').hidden = true;
     applyShading();
@@ -178,18 +233,28 @@ export function loadVersion(id) {
     frame();
     renderPins();
     hooks.modelLoaded?.forEach((fn) => fn());
-  }, undefined, (err) => showError('Modell konnte nicht geladen werden: ' + (err.message || err)));
+  }, undefined, (err) => {
+    if (mine === loadToken) showError('Modell konnte nicht geladen werden: ' + (err.message || err));
+  });
+}
+
+export function fitViewport() {
+  const w = vp.clientWidth;
+  const h = vp.clientHeight;
+  if (w <= 0 || h <= 0) return false;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  return true;
 }
 
 export function resize() {
-  const w = vp.clientWidth;
-  const h = vp.clientHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / Math.max(h, 1);
-  camera.updateProjectionMatrix();
+  if (hooks.viewportReady && !hooks.viewportReady()) return;
+  if (!fitViewport()) return;
+  // setSize clears the drawing buffer; draw at once so a resize never shows an empty frame
+  try { renderer.render(scene, camera); } catch { /* the loop reports drawing errors */ }
 }
 new ResizeObserver(resize).observe(vp);
-resize();
 
 // Blender (Z up) <-> glTF/three (Y up)
 export const toThree = ([x, y, z]) => new THREE.Vector3(x, z, -y);

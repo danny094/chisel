@@ -40,6 +40,22 @@ def reference_prepare(project, rid, source, max_size=1024):
         bpy.data.images.remove(img)
 
 
+def reference_pixels(path):
+    """The stored reference picture as an (H, W, 4) uint8 array, top row first (for refparts, which has no PIL)."""
+    import numpy as np
+
+    img = bpy.data.images.load(str(path), check_existing=False)
+    try:
+        w, h = img.size
+        if not w or not h:
+            raise ToolError("Image could not be read")
+        buf = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(buf)
+        return (buf.reshape(h, w, 4)[::-1] * 255 + 0.5).clip(0, 255).astype(np.uint8)
+    finally:
+        bpy.data.images.remove(img)
+
+
 def _ref_collection():
     coll = bpy.data.collections.get(REF_COLLECTION)
     if coll is None:

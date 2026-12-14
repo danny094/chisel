@@ -3,12 +3,13 @@
 import { mk } from '../scene.js';
 import { followSurface } from './surfacefollow.js';
 import { carriedPoints } from './planecarry.js';
+import { displacement } from './components.js';
 import { AXIS } from './axis.js';
 import { checkShape, rulePosition } from './formrules.js';
 import { planeOf, toPlane } from './rigid.js';
 import { isMid, mirrorX, onMiddle, surfSnap } from './surface.js';
 import { inPlane, perpendicularReference } from './transformplane.js';
-import { pickTarget, snapDelta } from './transformtarget.js';
+import { pickTarget, snapDelta, targetField } from './transformtarget.js';
 import { transformPreview } from './transformpreview.js';
 import { smoothPoint } from './smoothbind.js';
 
@@ -17,9 +18,12 @@ const magnet = () => document.getElementById('transformMagnet').checked;
 const kind = () => document.getElementById('transformTarget').value;
 const status = () => document.getElementById('transformFeedback');
 const tolerance = 1e-5; // metres; allow BVH floating-point noise
+// stored cage coordinates are rounded to 0.1 mm per axis, so a mask point sits up to this far beside the model;
+// landing exactly on such a point (the magnet's target, or the mirror partner's twin) must not count as leaving it
+const ROUNDED = Math.sqrt(3) * 0.00005 + 1e-6;
 
 export function canFollow(md) {
-  if (md.kind !== 'grab' || md.fromDrag || mk.selMode !== 'v' || mk.selPts.size !== 1 || md.idx.length !== 1) return false;
+  if (md.influence || md.kind !== 'grab' || md.fromDrag || mk.selMode !== 'v' || mk.selPts.size !== 1 || md.idx.length !== 1) return false;
   const {m} = md, i = md.idx[0];
   if (m.space || (m.mirror && (m.mir[i] !== i || isMid(m,i)))) return false;  // "Frei im Raum": nothing to follow
   const rules = m.form_rules;
@@ -40,6 +44,10 @@ function init(md) {
         if (md.m.mir[i] !== i) md.sourceIndex.set(md.m.mir[i],md.m.mir[src]);
       }
     }
+  }
+  for (const [i] of md.influence?.neighbours || []) {
+    md.initial.set(i,md.before.v[i]);
+    if (md.m.mirror) md.initial.set(md.m.mir[i],md.before.v[md.m.mir[i]]);
   }
   for (const i of md.idx) {
     md.initial.set(i,md.m.v[i].clone());
@@ -106,11 +114,31 @@ function keepsSurfaceOffset(md,i,error) {
   return old.length() <= Math.sqrt(3)*.00005 + 1e-7 && old.distanceTo(error) < 1e-7;
 }
 
+// Where the mirror partner of a moved point goes. A scan is never exactly symmetric: the mirror image of a point on
+// the model floats a little over or under the other side, and the binding check vetoed every move ("Bewegung
+// gesperrt · An Main Mesh"), so snapping seemed to ignore the mirror side. A partner bound to the model is laid onto
+// the model on its own side instead; while the magnet holds a target, it also lands on the matching point there
+// (the target's mirror twin, or any point within a few millimetres), like the moved point does on its side.
+function partnerAt(md,j,q,target,project) {
+  if (project || bindingName(md,j) !== 'An Main Mesh' || !organic(md,j,q)) return q;
+  const on = modelPoint(md,j,q);
+  if (!target) return on;
+  md.fields ||= new Map();
+  if (!md.fields.has('point')) md.fields.set('point',targetField(md,'point'));
+  const reach = (mk.surface?.r || 1) * 0.004;
+  let best = null; let bd = reach;
+  for (const el of md.fields.get('point')) {
+    const dd = el.p.distanceTo(on);
+    if (dd < bd) { bd = dd; best = el.p; }
+  }
+  return best && bound(md,j,best).distanceTo(best) <= ROUNDED ? best.clone() : on;
+}
+
 export function moveTransform(md,ev,mouseDelta) {
   init(md);
   reset(md); // all rules see the same unmodified cage
   const axis = AXIS[md.axis];
-  const enabled = !md.follow && (magnet() !== !!ev.ctrlKey);
+  const enabled = !md.xyz && md.exact == null && !md.follow && (magnet() !== !!ev.ctrlKey);
   status().hidden = false;
   if (md.pickingPlane) {
     const hit = pickTarget(md,ev,'plane',true);
@@ -137,9 +165,11 @@ export function moveTransform(md,ev,mouseDelta) {
     transformPreview(source,target?.p || source,target?.p,null,null,false);
     return;
   }
-  const direction = md.perpendicular?.direction;
+  const direction = md.perpendicular?.direction || (!axis && !md.reference ? md.normal : null);
   let d = target ? snapDelta(source,target,direction || axis) : mouseDelta;
   if (direction && !target) d = d.clone().projectOnVector(direction);
+  if (md.exact != null && (direction || axis)) d=(direction || axis).clone().multiplyScalar(md.exact);
+  if (md.xyz) d = displacement(md.xyz);
   let conflict = '';
   if (md.follow) {
     const hit = axis ? followSurface(mk.surface,md.orig[0],d) : {error:'Zugrichtung X/Y/Z wählen'};
@@ -170,7 +200,7 @@ export function moveTransform(md,ev,mouseDelta) {
     const name = bindingName(md,i);
     if (project && name === 'An Main Mesh') p = (organic(md,i,p) && onModelAlong(p,axis,q => modelPoint(md,i,q))) || b;
     else if (project && name === 'Spiegelmitte') p = b;
-    else if (b.distanceTo(p) > tolerance && !conflict) {
+    else if (b.distanceTo(p) > (target ? ROUNDED : tolerance) && !conflict) {
       if (name !== 'An Main Mesh' || !keepsSurfaceOffset(md,i,b.clone().sub(p))) conflict = name;
     }
     if (positions.has(i) && positions.get(i).distanceTo(p) > tolerance) conflict = 'Spiegelung';
@@ -178,9 +208,17 @@ export function moveTransform(md,ev,mouseDelta) {
     return p;
   }
   md.idx.forEach((i,k) => {
+    if (md.fixed?.(i)) { positions.set(i,md.orig[k].clone()); return; }
     const p = stage(i,md.orig[k].clone().add(d));
-    if (md.m.mirror && md.m.mir[i] !== i) stage(md.m.mir[i],mirrorX(p));
+    if (md.m.mirror && md.m.mir[i] !== i) stage(md.m.mir[i],partnerAt(md,md.m.mir[i],mirrorX(p),target,project));
   });
+  for (const [i,w] of md.weights || []) {
+    if (md.fixed?.(i)) continue;
+    let p = md.initial.get(i).clone().addScaledVector(d,w);
+    if (!axis && !md.reference && !direction) p = bound(md,i,p);
+    p = stage(i,p);
+    if (md.m.mirror && md.m.mir[i] !== i) stage(md.m.mir[i],partnerAt(md,md.m.mir[i],mirrorX(p),null,project));
+  }
   if (!conflict && md.m.form_rules) {
     try { checkShape(md.m,md.m.form_rules,md.m.v.map((p,i) => positions.get(i) || p)); }
     catch (err) { conflict = err.message; }
@@ -198,6 +236,11 @@ export function moveTransform(md,ev,mouseDelta) {
       md.idx.forEach((i,k) => end.addScaledVector(positions.get(i).clone().sub(md.orig[k]),1/md.idx.length));
     } else end.add(positions.get(md.idx[driver])).sub(md.orig[driver]);
   }
+  if (md.kind === 'grab') md.displacement = end.clone().sub(source);
+  if (md.m.space && md.m.grouped && (direction || axis)) {
+    md.distance=end.clone().sub(source).dot(direction || axis);
+    md.measureEnd=md.c.clone().add(end).sub(source);
+  } else md.measureEnd=null;
   const miss = target && !blocked ? end.distanceTo(target.p) : 0;
   const missText = miss > 1e-6 ? `Abstand zum Ziel: ${(miss*1000).toFixed(2).replace('.', ',')} mm` : '';
   const depth = md.depthDrag && !target ? `Maus ↑/↓ · ${(1000*d.dot(axis)).toFixed(3)} mm` : '';
@@ -205,7 +248,7 @@ export function moveTransform(md,ev,mouseDelta) {
     status().textContent = ['Der Oberfläche folgen',md.axis && 'Zugrichtung '+md.axis.toUpperCase(),
       'Magnet pausiert',conflict && 'Bewegung gesperrt · '+conflict].filter(Boolean).join(' · ');
   } else status().textContent = blocked ? `Bewegung gesperrt · ${conflict}` :
-    [enabled ? 'Magnet an' : 'Magnet aus',baseName,md.reference && 'In dieser Ebene',direction && '90° zur Kante',md.axis?.toUpperCase(),depth,missText].filter(Boolean).join(' · ');
+    [enabled ? 'Magnet an' : 'Magnet aus',baseName,md.reference && 'In dieser Ebene',md.perpendicular && '90° zur Kante',md.axis?.toUpperCase(),depth,missText].filter(Boolean).join(' · ');
   transformPreview(source,end,target?.p,md.axis,direction || axis,blocked,direction && md.reference,md.perpendicular);
 }
 

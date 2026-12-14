@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { copyGroup, groupIds, readGroups } from './facegroups.js';
+import { interiorDiagonal } from './triangulate.js';
+import { freeMesh } from './workmode.js';
 import { trackRules } from './ruletracking.js';
 import { trackMods } from './modifiers.js';
 import { rulePosition } from './formrules.js';
@@ -13,12 +16,17 @@ import { drop } from '../references.js';
 import { mk } from '../scene.js';
 
 // ---- edits (all keep the mirror partners in step when "Spiegeln" is on)
-export const snapshot = (m) => ({ form_rules: structuredClone(m.form_rules || null), v: m.v.map((p) => p.clone()), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice(), cutVerts: [...(m.cutVerts || [])],
+export const snapshot = (m) => ({ edit_guard:structuredClone(m.edit_guard || null), object_rotation:m.object_rotation?.slice() ?? null, object_origin: m.object_origin?.slice() ?? null, mirror: !!m.mirror, form_rules: structuredClone(m.form_rules || null), v: m.v.map((p) => p.clone()), face_groups: groupIds(m), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice(), cutVerts: [...(m.cutVerts || [])],
   rigid: m.rigid ? m.rigid.slice() : null, planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })),
   modifiers: structuredClone(m.modifiers || []), straight: m.straight || null, smooth: structuredClone(m.smooth || null), space: !!m.space });
 export function restore(m, s) {
+  if ('edit_guard' in s) m.edit_guard=structuredClone(s.edit_guard);
+  if ('object_rotation' in s) m.object_rotation=s.object_rotation?.slice() ?? null;
+  if ('object_origin' in s) m.object_origin=s.object_origin?.slice() ?? null;
+  if ('mirror' in s) m.mirror=s.mirror;
   m.form_rules = structuredClone(s.form_rules || null);
   m.v = s.v.map((p) => p.clone()); m.faces = s.faces.map((f) => f.slice()); m.mir = s.mir.slice(); m.cutVerts = new Set(s.cutVerts);
+  readGroups(m,s.face_groups);
   m.rigid = s.rigid ? s.rigid.slice() : null; m.planes = (s.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() }));
   if (s.modifiers) m.modifiers = structuredClone(s.modifiers);
   if ('straight' in s) m.straight = s.straight;
@@ -29,6 +37,9 @@ export function restore(m, s) {
 }
 export function pushHistory(m, snap) {
   const h = mk.history.get(m.id) || [];
+  if (m.isolation || m.edit_guard) {
+    m.checkStep = snap.faces && !snap.groupsOnly && !snap.modifiersOnly ? snap : null;
+  }
   h.push(snap);
   if (h.length > 100) h.shift();
   mk.history.set(m.id, h);
@@ -115,21 +126,44 @@ export function dragExtrude(m, ex, p) {
   for (const k of [ex.a2, ex.b2]) if (m.mir[k] !== k) m.v[m.mir[k]].copy(surfSnap(mirrorX(m.v[k])).p);
 }
 
-export function splitFace(m, i, j) {
+// Knife and quad repair already identify their split inside a larger operation.
+function findSplit(m, i, j, unique=false) {
+  let plan=null;
   for (let fi = 0; fi < m.faces.length; fi++) {
     const f = m.faces[fi];
     const p = f.indexOf(i); const q = f.indexOf(j);
-    if (p < 0 || q < 0) continue;
+    if (p < 0 || q < 0 || p === q) continue;
     const n = f.length;
-    if ((p + 1) % n === q || (q + 1) % n === p) continue;  // already neighbours
-    const lo = Math.min(p, q); const hi = Math.max(p, q);
-    m.faces.splice(fi, 1, f.slice(lo, hi + 1), [...f.slice(hi), ...f.slice(0, lo + 1)]);
-    return true;
+    if ((p + 1) % n === q || (q + 1) % n === p) {
+      if (unique) return null;
+      continue;
+    }
+    if (plan) return null;
+    plan = { fi, lo: Math.min(p, q), hi: Math.max(p, q) };
+    if (!unique) break;
   }
-  return false;
+  return plan;
+}
+
+export function planConnect(m, i, j) {
+  const free=freeMesh(m);
+  const plan=findSplit(m,i,j,free);
+  if (!plan || !free) return plan;
+  const {fi,lo,hi}=plan;
+  if (m.form_rules?.free?.includes(fi) || m.form_rules?.planes?.some(ids=>ids.includes(fi))) return null;
+  const points=m.faces[fi].map(k=>{const p=m.v[k];return [p.x,-p.z,p.y];});
+  return interiorDiagonal(points,lo,hi) ? plan : null;
+}
+
+export function splitFace(m, i, j, plan=findSplit(m,i,j)) {
+  if (!plan) return false;
+  const { fi, lo, hi } = plan;
+  const f = m.faces[fi];
+  m.faces.splice(fi, 1, copyGroup(f,f.slice(lo, hi + 1)), copyGroup(f,[...f.slice(hi), ...f.slice(0, lo + 1)]));
+  return true;
 }
 export function connectPoints(m, i, j) {
-  if (!splitFace(m, i, j)) return false;
+  if (!splitFace(m, i, j, planConnect(m,i,j))) return false;
   const pi = m.mir[i]; const pj = m.mir[j];
   if (m.mirror && !(pi === i && pj === j) && ekey(pi, pj) !== ekey(i, j)) splitFace(m, pi, pj);
   return true;
@@ -141,7 +175,7 @@ export function compact(m, used = new Set(m.faces.flat())) {
   m.v.forEach((p, i) => { if (used.has(i)) { map.set(i, v.length); v.push(p); } });
   const mir = [];
   m.v.forEach((_, i) => { if (map.has(i)) mir[map.get(i)] = map.has(m.mir[i]) ? map.get(m.mir[i]) : map.get(i); });
-  m.faces = m.faces.map((f) => f.map((i) => map.get(i)));
+  m.faces = m.faces.map((f) => copyGroup(f,f.map((i) => map.get(i))));
   if (m.rigid) {  // rigid points keep their plane over the renumbering
     const r = [];
     m.v.forEach((_, i) => { if (map.has(i)) r[map.get(i)] = m.rigid[i] ?? null; });
@@ -167,19 +201,19 @@ export function cleanFaces(m) {
   m.faces = m.faces.map((f) => {
     const out = [];
     for (const i of f) if (out[out.length - 1] !== i && !out.includes(i)) out.push(i);
-    return out;
+    return copyGroup(f,out);
   }).filter((f) => f.length >= 3);
 }
 export function deleteVertex(m, i) {
   const gone = new Set([i]);
   if (m.mirror) gone.add(m.mir[i]);
-  m.faces = m.faces.map((f) => f.filter((x) => !gone.has(x)));
+  m.faces = m.faces.map((f) => copyGroup(f,f.filter((x) => !gone.has(x))));
   cleanFaces(m);
   compact(m);
 }
 export function mergeVertex(m, i, j, tidy = true) {  // i dropped onto j (tidy=false: several merges, compact once after)
   const pi = m.mir[i]; const pj = m.mir[j];
-  const swap = (from, to) => { m.faces = m.faces.map((f) => f.map((x) => (x === from ? to : x))); };
+  const swap = (from, to) => { m.faces = m.faces.map((f) => copyGroup(f, f.map((x) => (x === from ? to : x)))); };
   if (m.cutVerts?.has(i)) m.cutVerts.add(j);  // an explicit merge carries the surviving point's protection
   swap(i, j);
   if (m.mirror && pi === j && pj === i) {  // two partners merged: one point on the middle

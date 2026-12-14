@@ -121,6 +121,15 @@ def _switch(app, name, create):
         raise ToolError(str(error)) from None
 
 
+def _open_blend(app, path, name=None):
+    from ..blender_ops import ToolError
+
+    try:
+        return app.open_blend(path, name)
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+
+
 def _guides():
     from .. import guides
     return guides

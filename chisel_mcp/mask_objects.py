@@ -10,6 +10,7 @@ Mask objects carry `chisel_mask` and stay out of the viewer's checkpoint model a
 """
 
 import contextlib
+import json
 
 import bpy
 
@@ -58,13 +59,22 @@ def _material(color):
 
 def _mesh(mask):
     mesh = bpy.data.meshes.new(mask["name"])
-    mesh.from_pydata([tuple(v) for v in mask["verts"]], [], [tuple(f) for f in mask["faces"]])
+    # Project vertices stay world-space. Store the offset exactly once in Blender.
+    pivot = mask.get("object_origin", (0, 0, 0))
+    local = [tuple(c - a for c, a in zip(v, pivot)) for v in mask["verts"]]
+    if mask.get("object_rotation"):
+        from mathutils import Quaternion, Vector
+        inverse = Quaternion(mask["object_rotation"]).inverted()
+        local = [inverse @ Vector(p) for p in local]
+    mesh.from_pydata(local, [], [tuple(f) for f in mask["faces"]])
     mesh.validate(clean_customdata=False)
+    from .face_groups import write_groups
+    write_groups(mesh, mask.get("face_groups"))
     mesh.update()
     return mesh
 
 
-def sync(project):
+def sync(project, group_update=None):
     """make Blender's collections and mask objects match the project; returns a short count"""
     folders = {f["id"]: f for f in project.folders()}
     masks = {m["id"]: m for m in project.masks()}
@@ -126,6 +136,18 @@ def sync(project):
             continue
         obj = present.get(mid)
         stamp = f'{len(mask["verts"])}:{len(mask["faces"])}:{mask.get("changed") or mask["created"]}'
+        # Attribute-only update for an exact revision pair, never rebuild a mesh for a group edit.
+        if (group_update and obj is not None and mid == group_update[0] and
+                mask.get("changed") == group_update[2] and mask.get("face_groups") is not None and
+                obj.get("chisel_stamp") == f'{len(mask["verts"])}:{len(mask["faces"])}:{group_update[1]}'):
+            from .face_groups import GROUP_ATTR
+            attr = obj.data.attributes.get(GROUP_ATTR)
+            if not attr or attr.domain != 'FACE' or attr.data_type != 'INT' or len(attr.data) != len(mask["faces"]):
+                raise ValueError("Group attribute changed in Blender.")
+            attr.data.foreach_set("value", mask["face_groups"])
+            obj.data.update()
+            obj["chisel_stamp"] = stamp
+        changed = obj is None or obj.get("chisel_stamp") != stamp
         if obj is None:
             obj = bpy.data.objects.new(mask["name"], _mesh(mask))
             obj[MASK_KEY] = mid
@@ -137,6 +159,28 @@ def sync(project):
             obj["chisel_stamp"] = stamp
             if old.users == 0:
                 bpy.data.meshes.remove(old)
+        # Record the cage references in saved .blend files. Project state remains authoritative.
+        if mask.get("edit_guard"):
+            encoded = json.dumps(mask["edit_guard"], separators=(",", ":"))
+            if obj.get("chisel_edit_guard") != encoded:
+                obj["chisel_edit_guard"] = encoded
+        elif "chisel_edit_guard" in obj:
+            del obj["chisel_edit_guard"]
+        if changed and ("object_origin" in mask or "chisel_pivot" in obj):
+            pivot = mask.get("object_origin", (0, 0, 0))
+            # Only move our own translation. Leave external deltas intact.
+            previous = obj.get("chisel_pivot", (0, 0, 0))
+            from mathutils import Vector
+            obj.location = (obj.location - Vector(previous)) + Vector(pivot)
+            obj["chisel_pivot"] = list(pivot)
+        if changed and ("object_rotation" in mask or "chisel_rotation" in obj):
+            from mathutils import Quaternion
+            old_q = Quaternion(obj.get("chisel_rotation", (1, 0, 0, 0)))
+            new_q = Quaternion(mask.get("object_rotation", (1, 0, 0, 0)))
+            external = obj.matrix_basis.to_quaternion() @ old_q.inverted()
+            obj.rotation_mode = 'QUATERNION'
+            obj.rotation_quaternion = external @ new_q if abs(external.w) < 0.9999999 else new_q
+            obj["chisel_rotation"] = list(new_q)
         if obj.name != mask["name"] and not obj.name.startswith(mask["name"] + "."):
             obj.name = mask["name"]
             obj.data.name = mask["name"]

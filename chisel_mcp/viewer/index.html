@@ -7,16 +7,113 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chisel Viewer</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="edit-studio.css">
+<link rel="stylesheet" href="preset.css">
+<link rel="stylesheet" href="reference-studio.css">
+<link rel="stylesheet" href="object-studio.css">
+<link rel="stylesheet" href="start.css">
 <script type="importmap">
 {"imports":{
-  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-  "three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.3/build/index.module.js"
+  "three":"./vendor/three/build/three.module.min.js",
+  "three/addons/":"./vendor/three/examples/jsm/",
+  "three-mesh-bvh":"./vendor/three-mesh-bvh/build/index.module.js"
 }}
 </script>
 </head>
 <body>
+<div id="webglStatus" class="webgl-status" hidden>
+  <span id="webglMessage" role="status" aria-live="polite"></span>
+  <button type="button" class="btn btn-small" id="webglRetry" hidden>3D-Ansicht neu zeichnen</button>
+</div>
 <div class="app">
+  <header class="schead" id="sculptBar" role="region" aria-label="Sculptmodus" hidden>
+    <div class="schead-l">
+      <div class="brand"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EDE9E1" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 20l6-6M14 4l6 6-8 8-6-6z"/></svg><b>CHISEL</b></div>
+      <span class="schead-sep" aria-hidden="true"></span>
+      <span class="schead-name" id="sculptTitle">Sculptmodus</span>
+      <div class="scnet" id="sculptNet">
+        <button type="button" class="scchip scnet-btn" id="sculptNetBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="sculptNetMenu" title="Remesh · Schutzmaske">Netz <span class="chev" aria-hidden="true">▾</span></button>
+        <div class="scpop" id="sculptNetMenu" role="dialog" aria-label="Netz" hidden>
+          <button type="button" class="scchip" id="scMaskOpen">Schutzmaske</button>
+          <hr class="scdiv">
+          <div class="scpop-title"><span data-icon="sc_resolution"></span>Remesh</div>
+          <label class="scslider" title="Remesh-Auflösung: Voxel entlang der längsten Seite. Höher = mehr Punkte, feinere Details"><span class="scslider-head"><span>Auflösung</span><b class="mono" id="sculptResVal"></b></span><input type="range" id="sculptRes" min="32" max="512" step="16"></label>
+          <p class="scmuted">Voxel entlang der längsten Seite</p>
+          <label class="sctoggle" title="Die neuen Punkte auf die bisherige Oberfläche ziehen, damit feine Details bleiben"><span>Details projizieren</span><input type="checkbox" id="sculptDetails"><i class="scswitch" aria-hidden="true"></i></label>
+          <hr class="scdiv">
+          <p class="scmuted">Speichert einen eigenen Blender-Schritt.<br>Der Strich-Undo beginnt danach neu.</p>
+          <div class="scpop-foot"><kbd>R</kbd><span class="scmuted">führt Remesh direkt aus</span><button type="button" class="scbtn scbtn-primary" id="sculptRemesh" title="Gleichmäßig neu vernetzen wie DynaMesh (Taste R). Löcher werden vorher geschlossen. Wird ein eigener Schritt.">Neu vernetzen</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="schead-c">
+      <nav class="sculpt-modes" aria-label="Arbeitsweise">
+        <button type="button" class="edit-chip" data-sculpt-way="object">Objekt</button>
+        <button type="button" class="edit-chip" aria-pressed="true">Sculpt</button>
+        <button type="button" class="edit-chip" data-sculpt-way="edit">Edit</button>
+        <button type="button" class="edit-chip" data-sculpt-way="retopo">Retopo</button>
+      </nav>
+      <select class="scmode" id="sculptModeSel" aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Edit</option><option value="retopo">Retopo</option><option value="sculpt">Sculpt</option></select>
+    </div>
+    <div class="schead-r">
+      <button type="button" class="scbtn" id="sculptUndo" title="Rückgängig (Strg+Z)"><span data-icon="undo"></span>Rückgängig</button>
+      <button type="button" class="scbtn" id="sculptDiscard" title="Striche verwerfen, Blender bleibt wie vorher" hidden>Verwerfen</button>
+      <button type="button" class="scbtn scbtn-primary" id="sculptDone" title="Speichert die Form in Blender als einen Schritt">Fertig</button>
+    </div>
+  </header>
+  <header id="editStudioHead" class="edit-studio-head" aria-label="Bearbeitungsmodus" hidden>
+    <div class="edit-head-left">
+      <div class="brand"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 20l6-6M14 4l6 6-8 8-6-6z"/></svg><b>CHISEL</b></div>
+      <button type="button" class="edit-chip" id="editNetToggle" aria-expanded="false" aria-controls="editNet">Netz ▾</button>
+      <button type="button" class="edit-chip" id="editToolsToggle" aria-expanded="false" aria-controls="editTools">Tools ▾</button>
+      <div id="editTools" class="edit-pop edit-tools" role="region" aria-label="Tools" hidden>
+        <div id="editToolList">
+          <p id="editToolScope" data-noi18n></p>
+          <div id="editActionRow" class="edit-actions" aria-label="Aktionen zur Auswahl" hidden></div>
+          <button id="guardEdge" class="edit-chip" type="button" data-noi18n hidden></button>
+          <button id="groupTool" class="edit-chip" type="button" hidden>Flächengruppen …</button>
+          <button id="editWheelCustomize" type="button" class="edit-chip">Rad anpassen …</button>
+        </div>
+        <div id="editStamp" hidden>
+          <h2>Form stanzen</h2>
+          <label>Form<select id="editStampShape"><option value="circle">Kreis</option><option value="rounded">Abgerundetes Rechteck</option></select></label>
+          <label>Größe<input type="range" id="editStampSize" min="20" max="85" value="65"><output id="editStampPercent"></output></label>
+          <div id="editStampView">
+            <svg viewBox="0 0 240 148" aria-hidden="true">
+              <path id="editStampPatch" fill="#516f89" stroke="#bed0dc" fill-rule="evenodd"/>
+              <path id="editStampRim" fill="none" stroke="#ffad50" stroke-width="2"/>
+            </svg>
+            <p>Vorschau · nur gewählte Oberfläche</p>
+          </div>
+          <p id="editStampInvalid" hidden>Keine gültige Kontur. Auswahl erneut prüfen.</p>
+          <label><span data-icon="poly_stamp_hole"></span>Loch stanzen<input type="checkbox" id="editStampHole"></label>
+          <button type="button" id="editStampScrew" class="edit-chip"><img src="img/edit/preset_screw.svg" width="19" height="19" alt="">Schraube mit Öffnung …</button>
+          <footer><button type="button" id="editStampCancel" class="edit-chip">Abbrechen</button>
+          <button type="button" id="editStampApply" class="edit-chip edit-primary">Kontur schneiden</button></footer>
+        </div>
+        <div id="editWheelSettings" hidden>
+          <h2>Rad anpassen</h2>
+          <p>Werkzeug pro Platz wählen</p>
+          <div id="editWheelSlots"></div>
+          <button id="editWheelReset" class="edit-chip" type="button">Standard wiederherstellen</button>
+          <p id="editWheelStorage" hidden>Nur für diesen Tab gespeichert.</p>
+        </div>
+      </div>
+    </div>
+    <nav class="edit-modes" aria-label="Arbeitsweise">
+      <button type="button" class="edit-chip" id="editObject">Objekt</button>
+      <button type="button" class="edit-chip" id="editSculpt">Sculpt</button>
+      <button type="button" class="edit-chip" id="editHere" aria-pressed="true">Edit</button>
+      <button type="button" class="edit-chip" id="editRetopo" aria-pressed="false">Retopo</button>
+    </nav>
+    <div class="edit-head-options" id="editHeadOptions"><div class="edit-fixed" id="editFixed">
+      <button type="button" class="edit-chip" id="editInfluence" aria-pressed="false" title="Proportional bearbeiten (O) · G oder S, Radius mit Mausrad oder +/−" hidden>Proportional</button>
+    </div></div>
+    <button type="button" class="edit-chip edit-primary" id="editStudioDone">Fertig</button>
+    <div id="editNet" class="edit-pop edit-net" role="region" aria-label="Netz" hidden>
+      <button type="button" class="edit-chip" id="uvToggle" aria-pressed="false" aria-controls="uvPane" title="Abgewickelte Kontrollgitter anzeigen (U)">UV-Vorschau …</button>
+    </div>
+  </header>
   <header class="topbar">
     <div class="brand">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#EDE9E1" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 20l6-6M14 4l6 6-8 8-6-6z"/></svg>
@@ -27,40 +124,95 @@
       <button type="button" role="tab" data-ws="image" aria-selected="false">Bild</button>
     </div>
     <div class="projbar">
-      <label for="projectSelect" class="muted" style="font-size:12px">Projekt</label>
-      <select id="projectSelect" aria-label="Projekt wählen"></select>
-      <button type="button" class="btn btn-small" id="newProject">+ Neues Projekt</button>
+      <button type="button" class="btn btn-small" id="startOpen" title="Projektübersicht: Projekte öffnen, neu anlegen, Blender-Dateien und -Ordner öffnen">Projekte</button>
+      <span class="projname" id="projectName" data-noi18n></span>
     </div>
+    <nav id="objectModeNav" class="object-modes" aria-label="Arbeitsweise" hidden>
+      <button type="button" class="edit-chip" aria-pressed="true">Objekt</button>
+      <button type="button" class="edit-chip" id="objectToSculpt">Sculpt</button>
+      <button type="button" class="edit-chip" id="objectToEdit">Edit</button>
+      <button type="button" class="edit-chip" id="objectToRetopo">Retopo</button>
+    </nav>
+    <div id="objectSelection" class="object-selection" hidden></div>
+    <details id="objectWorkStatus" class="object-work-status" hidden><summary class="edit-chip" aria-pressed="true">Du arbeitest ▾</summary></details>
     <div class="seg" role="group" aria-label="Modus" id="modes">
-      <button type="button" data-mode="watch" aria-pressed="true">Zuschauen</button>
-      <button type="button" data-mode="light" aria-pressed="false">Light</button>
-      <button type="button" data-mode="full" aria-pressed="false">Full</button>
+      <button type="button" data-mode="watch" aria-pressed="true" title="Der Agent arbeitet, die Ansicht folgt seinen neuen Versionen">Agent</button>
+      <button type="button" data-mode="light" aria-pressed="false" title="Ansehen: in Ruhe drehen, Versionen durchblättern, Anmerkungen setzen; der Agent darf weiterarbeiten">Ansehen</button>
+      <button type="button" data-mode="full" aria-pressed="false" title="Bearbeiten: du arbeitest (Objekt, Bearbeiten, Sculpt), der Agent wartet">Bearbeiten</button>
     </div>
     <div class="pill" id="jobs" hidden><span class="dot"></span><span id="jobsText"></span></div>
     <div class="pill off" id="conn"><span class="dot"></span><span id="connText">Verbinde …</span></div>
   </header>
 
   <div class="banner watch" id="bannerWatch" role="status"><span class="dot" style="background:var(--mint)"></span>Zuschauen: neue Versionen des Agenten werden automatisch geladen.</div>
-  <div class="banner full" id="bannerFull" role="status" hidden><strong>Full Mode:</strong> Agent ist pausiert. Bearbeite in Blender und klicke danach „Fertig“. Deine Änderungen werden als Version gespeichert. <span class="fullnote" id="fullNote" hidden></span> <button type="button" class="btn btn-small" id="fullShowActive" hidden>Aktuellen Stand zeigen</button> <button type="button" class="btn btn-small" id="fullDone" style="margin-left:auto;border-color:rgba(232,164,124,.5);color:#f2cfb8">Fertig</button></div>
+  <div class="banner full" id="bannerFull" role="status" hidden><strong>Full Mode:</strong> Du arbeitest, der Agent wartet. Deine Änderungen werden als Version gespeichert, sobald du ihn arbeiten lässt. <span class="fullnote" id="fullNote" hidden></span> <button type="button" class="btn btn-small" id="fullShowActive" hidden>Aktuellen Stand zeigen</button> <button type="button" class="btn btn-small" id="sculptEnter" hidden title="Formen wie mit Ton: ein Objekt oder ein neuer Blob"><span data-icon="sc_mode"></span>Sculptmodus</button> <button type="button" class="btn btn-small" id="fullDone" style="margin-left:auto;border-color:rgba(232,164,124,.5);color:#f2cfb8" title="Zum Zuschauen wechseln: der Agent darf wieder arbeiten">Agent arbeiten lassen</button></div>
   <div class="banner err" id="bannerErr" role="alert" hidden></div>
   <div class="banner info" id="bannerInfo" role="status" hidden></div>
 
   <div class="layout">
     <main class="main">
       <div class="vprow">
-      <section class="uvpane" id="uvPane" aria-label="UV-Ansicht" hidden>
-        <div class="uvhead">
-          <b>UV</b>
-          <button type="button" class="btn btn-small" id="uvRefresh" title="Die Masken neu von Blender abwickeln lassen">Neu abwickeln</button>
-          <span class="grow"></span>
-          <select id="uvFormat" aria-label="Format"><option value="glb">GLB</option><option value="obj">OBJ</option><option value="fbx">FBX</option></select>
-          <button type="button" class="btn btn-small" id="uvExport" title="Die Masken mit ihren UVs, einem Material pro Maske in Maskenfarbe und einer ID-Farbe exportieren, dazu das UV-Layout als Bild">UV exportieren</button>
-          <button type="button" class="icon-btn" id="uvClose" aria-label="UV-Ansicht schließen">×</button>
+      <aside id="objectShelf" class="edit-shelf object-shelf" aria-label="Objekt-Werkzeuge" hidden><p class="edit-eyebrow">Werkzeuge</p></aside>
+      <aside id="editShelf" class="edit-shelf" aria-label="Edit-Werkzeuge" hidden>
+        <button type="button" class="edit-chip edit-start" id="editShapeToggle" aria-expanded="false" aria-controls="editShapes"><span data-icon="sel_face"></span>Grundform ▾</button>
+        <p id="editTemplateTitle" class="edit-eyebrow">Auf Vorlage</p>
+        <button type="button" class="edit-chip edit-start" id="editOpenTemplate" hidden>Vorlage öffnen …</button>
+        <button type="button" class="edit-chip edit-start" id="editOrigin" aria-pressed="false"><img class="ico" src="img/edit/origin.svg" width="38" height="38" alt="">Ursprung setzen</button>
+        <button type="button" class="edit-chip edit-start" id="editPlane"><span data-icon="sel_face"></span>Flächen setzen</button>
+        <hr>
+        <p class="edit-eyebrow">Werkzeuge</p>
+        <div class="edit-shelf-grid">
+          <button type="button" class="edit-chip" id="editSelect" aria-pressed="true"><span data-icon="select"></span>Auswählen</button>
+          <button type="button" class="edit-chip" id="editBox" title="Rahmenauswahl (B)" aria-pressed="false" hidden><span data-icon="edit_box_select"></span>Rahmen</button>
+          <button type="button" class="edit-chip" id="editGrab" aria-pressed="false" hidden><span data-icon="move"></span>Verschieben<kbd>G</kbd></button>
+          <button type="button" class="edit-chip" id="editRings" aria-pressed="false"><span data-icon="rings"></span>Ringe</button>
+          <button type="button" class="edit-chip" id="editKnife" aria-pressed="false"><span data-icon="knife"></span>Messer</button>
+          <button type="button" class="edit-chip" id="editExtrude" aria-pressed="false" hidden><span data-icon="edit_extrude"></span>Extrudieren<kbd>E</kbd></button>
+          <button type="button" class="edit-chip" id="editLoop" title="Ring-Schnitt (Strg+R)" aria-pressed="false" hidden><span data-icon="poly_loop_cut"></span>Ring-Schnitt</button>
         </div>
-        <div class="uvcanvas"><canvas id="uvCanvas"></canvas></div>
-        <div class="uvfoot" id="uvInfo"></div>
-      </section>
+        <details id="editMore" class="adv"><summary>Weitere Werkzeuge</summary></details>
+      </aside>
       <section class="vp" id="vp" aria-label="3D-Ansicht">
+        <div class="overlay edit-view-buttons object-view-buttons" id="objectViewButtons" hidden>
+          <button type="button" class="edit-chip" id="objectDisplayToggle" aria-expanded="false" aria-controls="objectDisplay">Anzeige ▾</button>
+          <button type="button" class="edit-chip" id="objectPartsToggle" aria-expanded="false" aria-controls="objectParts">Teile ▾</button>
+        </div>
+        <section class="overlay edit-pop edit-display object-display" id="objectDisplay" aria-label="Anzeige" hidden><h2>Anzeige</h2></section>
+        <section class="overlay edit-pop edit-parts object-parts" id="objectParts" aria-label="Teile" hidden>
+          <h2>Teile</h2>
+          <div class="object-guide-row" id="objectGuides"><span>Hilfslinien</span><span class="gtag">Projektweit</span><button type="button" class="eye" id="objectGuideEye" aria-label="Hilfslinien ein- oder ausblenden" aria-pressed="false" disabled></button></div>
+        </section>
+        <section class="overlay edit-pop edit-shapes" id="editShapes" aria-label="Grundform" hidden>
+          <label class="shape-option"><input type="checkbox" id="editSubdivide" autocomplete="off">Vorunterteilen</label>
+          <button type="button" id="editStarterCube" data-shape="cube"><b>Würfel</b><small class="simple">6 Quads</small><small class="grid">96 Quads</small></button>
+          <button type="button" data-shape="plane"><b>Ebene</b><small class="simple">1 Quad</small><small class="grid">16 Quads</small></button>
+          <button type="button" data-shape="cylinder"><b>Zylinder</b><small class="simple">1 Seitenband · 2 Deckel</small><small class="grid">4 Seitenbänder · 2 Deckel</small></button>
+        </section>
+        <div id="editQuick" role="group" data-noi18n hidden></div>
+        <div class="overlay edit-view-buttons" id="editViewButtons" hidden>
+          <button type="button" class="edit-chip" id="editReferences" aria-controls="refStudio" aria-expanded="false">Referenzen ▾</button>
+          <button type="button" class="edit-chip" id="editDisplayToggle" aria-expanded="false" aria-controls="editDisplay">Anzeige ▾</button>
+          <button type="button" class="edit-chip" id="editPartsToggle" aria-expanded="false" aria-controls="editParts">Teile ▾</button>
+        </div>
+        <section class="overlay edit-pop edit-display" id="editDisplay" aria-label="Anzeige" hidden>
+          <h2>Anzeige</h2><p>Nur Ansicht · ändert kein Netz</p><label title="Verdeckte Punkte, Kanten und Flächen auswählen. Für Flächen auf den Mittelpunkt klicken."><input type="checkbox" id="editXray"> X-Ray · Alt+Z</label>
+          <label id="editMeasures">Maße<select id="measureMode"><option value="off">Aus</option><option value="auto" selected>Bei Bedarf</option><option value="all">Übersicht</option></select></label>
+          <label id="editGroupColorsRow" hidden><input type="checkbox" id="editGroupColors" checked> Gruppenfarben</label><button type="button" class="edit-chip" id="editMainVisible" aria-pressed="true">Hauptnetz sichtbar</button>
+        </section>
+        <section class="overlay edit-pop edit-parts" id="editParts" aria-label="Teile" hidden><h2>Teile</h2>
+          <details id="faceGroups" hidden><summary>Flächengruppen</summary><div id="groupBody" data-noi18n></div></details>
+        </section>
+        <div class="overlay" id="groupScope" data-noi18n hidden></div>
+        <div id="measureLayer" aria-hidden="true"></div>
+        <div class="overlay" id="measureLast" hidden>
+          <button type="button" class="edit-chip" id="measureAdjust" title="F9">Letzte Extrusion anpassen</button>
+          <form id="measureForm" hidden>
+            <label>Tiefe <input id="measureValue" type="text" inputmode="decimal" maxlength="12"> mm</label>
+            <button class="edit-chip edit-primary" type="submit">Übernehmen</button>
+            <button class="edit-chip" type="button" id="measureCancel">Abbrechen</button>
+          </form>
+        </div>
+        <div class="overlay edit-radial" id="editRadial" role="group" aria-label="Auswahlaktionen" hidden></div>
         <div class="overlay empty" id="empty">Noch keine Version.<br>Sobald der Agent etwas anlegt, erscheint es hier.</div>
         <div class="overlay shading" role="group" aria-label="Darstellung" id="shading">
           <button type="button" data-shade="matcap" aria-pressed="true">MatCap</button>
@@ -71,7 +223,6 @@
         <div class="overlay vp-actions">
           <button type="button" class="icon-btn" id="resetView" aria-label="Ansicht zurücksetzen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg></button>
           <button type="button" class="note-btn" id="placeNote" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="9" r="2.5"/></svg>Anmerkung</button>
-          <button type="button" class="note-btn uv-btn" id="uvToggle" aria-pressed="false" title="UV-Ansicht neben dem 3D: die Masken abgewickelt (U)">UV</button>
           <button type="button" class="note-btn paint-btn" id="paintBtn" aria-pressed="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13z"/><path d="M8 14c-2 0-3.5 1.5-3.5 3.5 0 1.4-.8 2.5-2.5 3 4.5.6 9-1 9-4.3z"/></svg>Markieren</button>
         </div>
         <div class="overlay paintpanel" id="paintPanel" hidden>
@@ -112,7 +263,7 @@
         </div>
         <div class="overlay hint" id="placeHint" hidden>Klicke auf das Modell, um eine Anmerkung zu setzen</div>
         <div class="overlay maskhead" id="maskBar" role="region" aria-label="Werkzeug-Optionen" hidden>
-          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Bearbeitungsmodus</option></select>
+          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Edit</option><option value="retopo">Retopo</option><option value="sculpt">Sculptmodus</option></select>
           <span class="mdot" id="maskDot"></span>
           <span class="mtitle" id="maskTitle"></span>
           <div class="vseg selmode" id="maskSelMode" role="group" aria-label="Auswählen nach">
@@ -121,7 +272,7 @@
             <button type="button" data-sel="f" aria-pressed="false" title="Flächen auswählen (3)" aria-label="Fläche"><span data-icon="sel_face"></span></button>
           </div>
           <div class="mopts" id="maskOpts">
-            <div class="mopt" data-opts="edit"><button type="button" class="btn btn-small" id="maskSplit" hidden>An gewählten Kanten trennen</button><label class="itog" title="Magnet: Einrasten beim Verschieben und Extrudieren"><input type="checkbox" id="transformMagnet" checked><span data-icon="magnet"></span><span class="sr">Magnet</span></label><label class="itog" title="Automatisch verbinden: G und E verwenden nach der Projektion die Auto-Merge-Distanz der Blender-Szene im Kontrollgitter. Schnittufer bleiben getrennt."><input type="checkbox" id="transformMerge"><span data-icon="auto_merge"></span><span class="sr">Automatisch verbinden</span></label>
+            <div class="mopt" data-opts="edit"><button type="button" class="btn btn-small" id="maskSplit" hidden><span data-icon="edit_split_edges"></span>An gewählten Kanten trennen</button><label class="itog" title="Magnet: Einrasten beim Verschieben und Extrudieren"><input type="checkbox" id="transformMagnet" checked><span data-icon="magnet"></span><span class="sr">Magnet</span></label><label class="itog" title="Automatisch verbinden: G und E verwenden nach der Projektion die Auto-Merge-Distanz der Blender-Szene im Kontrollgitter. Schnittufer bleiben getrennt."><input type="checkbox" id="transformMerge"><span data-icon="auto_merge"></span><span class="sr">Automatisch verbinden</span></label>
               <select class="mmode" id="transformTarget" aria-label="Snap-Ziel für E und G"><option value="point">Punkt</option><option value="edge">Kante</option><option value="face">Fläche</option></select>
               <span class="mtip" id="transformFeedback" role="status" hidden></span></div>
             <div class="mopt" data-opts="rings" hidden><b>Ringe</b><label class="mini-slider" title="Punkte pro Ring (gerade Zahl)">Punkte pro Ring <input type="number" id="ringCount" min="4" max="64" step="2" value="8" style="width:52px"></label></div>
@@ -134,6 +285,7 @@
             <div class="mopt" data-opts="create" hidden><b>Neue Maske</b><span class="mtip" id="createTip"></span></div>
           </div>
           <label class="itog" title="Spiegeln an X"><input type="checkbox" id="maskMirror"><span data-icon="mirror"></span><span class="sr">Spiegeln</span></label>
+          <button id="editMirrorApply" type="button" class="btn btn-small" hidden>Spiegelung anwenden</button>
           <label class="itog" title="Gerade: flache Teile der Maske werden exakt eben, Knickkanten gerade. Rundungen und Bevels bleiben. Vorher kommt eine Vorschau."><input type="checkbox" id="maskStraight"><span data-icon="straight"></span><span class="sr">Gerade</span></label>
           <button type="button" class="btn btn-small btn-ico" id="maskUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><span data-icon="undo"></span></button>
           <button type="button" class="btn btn-small" id="maskCancelCreate" hidden>Abbrechen</button>
@@ -163,7 +315,7 @@
           <span class="mstatus" id="guideStatus" role="status" hidden></span>
         </div>
         <div class="overlay maskhead" id="maskObjBar" role="region" aria-label="Objektmodus" hidden>
-          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Bearbeitungsmodus</option></select>
+          <select class="mmode" data-mode-select aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Edit</option><option value="retopo">Retopo</option><option value="sculpt">Sculptmodus</option></select>
           <span class="mdot" id="objBarDot"></span>
           <span class="mtitle" id="objBarTitle"></span>
           <div class="mopts"><div class="mopt">
@@ -173,13 +325,117 @@
           </div></div>
         </div>
         <div class="overlay masktools" id="maskObjTools" role="toolbar" aria-orientation="vertical" aria-label="Werkzeuge im Objektmodus" hidden>
-          <button type="button" class="mtool" data-obj="select" aria-pressed="true" title="Auswählen (Klick)" aria-label="Auswählen"><span data-icon="select"></span></button>
-          <button type="button" class="mtool" data-obj="grab" aria-pressed="false" title="Verschieben (Pfeile an den Masken, Taste G)" aria-label="Verschieben"><span data-icon="move"></span></button>
-          <button type="button" class="mtool" data-obj="rotate" aria-pressed="false" title="Drehen (R)" aria-label="Drehen"><span data-icon="obj_rotate"></span></button>
-          <button type="button" class="mtool" data-obj="scale" aria-pressed="false" title="Skalieren (S)" aria-label="Skalieren"><span data-icon="obj_scale"></span></button>
+          <button type="button" class="mtool" data-obj="select" aria-pressed="true" title="Auswählen (Klick)" aria-label="Auswählen"><span data-icon="select"></span><span class="object-tool-label">Auswählen</span></button>
+          <button type="button" class="mtool" data-obj="grab" aria-pressed="false" title="Verschieben (Pfeile an den Masken, Taste G)" aria-label="Verschieben"><span data-icon="move"></span><span class="object-tool-label">Verschieben</span></button>
+          <button type="button" class="mtool" data-obj="rotate" aria-pressed="false" title="Drehen (R)" aria-label="Drehen"><span data-icon="obj_rotate"></span><span class="object-tool-label">Drehen</span></button>
+          <button type="button" class="mtool" data-obj="scale" aria-pressed="false" title="Skalieren (S)" aria-label="Skalieren"><span data-icon="obj_scale"></span><span class="object-tool-label">Skalieren</span></button>
           <span class="msep" aria-hidden="true"></span>
-          <button type="button" class="mtool" data-obj="dup" aria-pressed="false" title="Duplizieren (Umschalt+D)" aria-label="Duplizieren"><span data-icon="obj_duplicate"></span></button>
-          <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><span data-icon="obj_mirror"></span></button>
+          <button type="button" class="mtool" data-obj="dup" aria-pressed="false" title="Duplizieren (Umschalt+D)" aria-label="Duplizieren"><span data-icon="obj_duplicate"></span><span class="object-tool-label">Duplizieren</span></button>
+          <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><span data-icon="obj_mirror"></span><span class="object-tool-label">Spiegeln</span></button>
+        </div>
+        <div class="overlay masktools sculpttools" id="sculptTools" role="toolbar" aria-orientation="vertical" aria-label="Pinsel" hidden>
+          <div class="scsec">Pinseleinstellungen</div>
+          <label class="scslider" title="Pinselgröße auf dem Bildschirm (Strg+Mausrad, [ und ])"><span class="scslider-head"><span>Größe</span><b class="mono" id="sculptRadiusVal"></b></span><input type="range" id="sculptRadius" min="4" max="400" step="1"></label>
+          <label class="scslider" title="Wie stark ein Strich formt"><span class="scslider-head"><span>Stärke</span><b class="mono" id="sculptStrengthVal"></b></span><input type="range" id="sculptStrength" min="1" max="100" step="1"></label>
+          <div class="scsec">Richtung</div>
+          <div class="scdir" id="sculptDir" role="group" aria-label="Richtung">
+            <button type="button" data-dir="add" aria-pressed="true" title="Aufbauen"><span data-icon="sc_add"></span>Aufbauen</button>
+            <button type="button" data-dir="sub" aria-pressed="false" title="Abtragen (oder Alt halten)"><span data-icon="sc_sub"></span>Abtragen</button>
+          </div>
+          <label class="scmirror" title="Spiegeln an X (Symmetrie, Taste X)"><span data-icon="mirror"></span><span class="scmirror-name">X-Symmetrie</span><kbd>X</kbd><input type="checkbox" id="sculptMirror"><i class="scswitch" aria-hidden="true"></i></label>
+          <hr class="scdiv">
+          <div class="scsec">Pinsel</div>
+          <div class="scgrid" id="sculptBrushes" role="group" aria-label="Pinsel">
+            <button type="button" class="scbrush" id="sculptStrand" aria-pressed="false">
+              <img src="img/sculpt/sc_strand.svg" alt="" width="32" height="32">
+              <span class="scname">Strang</span>
+            </button>
+          </div>
+          <hr class="scdiv">
+          <div id="strandControls" hidden>
+            <label class="scslider" id="strandPickRow">
+              <span class="scslider-head">Gespeicherte Stränge</span>
+              <select id="strandPick"></select>
+            </label>
+            <button type="button" class="scchip" id="strandNew">+ Neuer Strang</button>
+            <details class="strand-profile" id="strandProfile">
+              <summary class="scchip"><span>Profil</span> <b id="strandProfileName">Rund</b><img src="img/sculpt/sc_strand_chevron.svg" alt="" width="11" height="7"></summary>
+              <div class="strand-profile-options">
+                <small>Durchgehend</small>
+                <button type="button" class="scchip" data-strand-profile="round"><img src="img/sculpt/sc_strand_round.svg" alt="" width="88"><span>Rund</span><img class="strand-check" src="img/sculpt/sc_strand_check.svg" alt="" width="14" height="12"></button>
+                <button type="button" class="scchip" data-strand-profile="flat"><img src="img/sculpt/sc_strand_flat.svg" alt="" width="88"><span>Flach</span><img class="strand-check" src="img/sculpt/sc_strand_check.svg" alt="" width="14" height="12"></button>
+                <small>Wiederholt</small>
+                <button type="button" class="scchip" data-strand-profile="stitch"><img src="img/sculpt/sc_strand_stitch.svg" alt="" width="88" height="35"><span>Steppnaht</span><img class="strand-check" src="img/sculpt/sc_strand_check.svg" alt="" width="14" height="12"></button>
+                <button type="button" class="scchip" data-strand-profile="zipper"><img src="img/sculpt/sc_strand_zipper.svg" alt="" width="88" height="35"><span>Reißverschluss</span><img class="strand-check" src="img/sculpt/sc_strand_check.svg" alt="" width="14" height="12"></button>
+                <button type="button" class="scchip" data-strand-profile="stud"><img src="img/sculpt/sc_strand_stud.svg" alt="" width="88" height="35"><span>Nieten</span><img class="strand-check" src="img/sculpt/sc_strand_check.svg" alt="" width="14" height="12"></button>
+              </div>
+            </details>
+            <div id="strandRepeat" hidden>
+              <label class="scslider"><span class="scslider-head"><span>Abstand</span><output class="mono" id="strandSpacingVal"></output></span><input id="strandSpacing" type="range" min="1" max="2.5" step="0.05" value="1"></label>
+              <label class="scslider"><span class="scslider-head"><span>Größe</span><output class="mono" id="strandSizeVal"></output></span><input id="strandSize" type="range" min="0.5" max="1.6" step="0.05" value="1"></label>
+              <span id="strandRepeatStatus" class="scmuted" role="status"></span>
+            </div>
+            <label class="scslider strand-mirror">
+              <span class="scslider-head">Spiegeln</span>
+              <select id="strandMirror">
+                <option value="off">Aus</option>
+                <option value="center">Objektmitte</option>
+                <option value="points">Mitte zwischen zwei Punkten</option>
+              </select>
+              <span id="strandMirrorStatus" class="scmuted" role="status"></span>
+            </label>
+            <label class="scslider strand-radius">
+              <span class="scslider-head"><span>Radius</span><output class="mono" id="strandRadiusVal" for="strandRadius"></output></span>
+              <span class="strand-radius-caption">Am gewählten Punkt</span>
+              <input id="strandRadius" type="range" min="0" max="1000" value="0" step="1" disabled>
+              <span class="strand-radius-ends" aria-hidden="true"><span>Klein</span><span>Groß</span></span>
+            </label>
+            <div class="row">
+              <button type="button" class="scchip" id="strandUndo">Rückgängig</button>
+              <button type="button" class="scchip" id="strandRedo">Wiederholen</button>
+            </div>
+            <div class="row">
+              <button type="button" class="scchip" id="strandSave">Strang speichern</button>
+              <button type="button" class="scchip" id="strandDiscard">Schließen</button>
+            </div>
+          </div>
+        </div>
+        <section class="overlay ref-ui" id="refStudio" aria-label="Referenzen" hidden></section>
+        <section class="overlay ref-ui" id="refBoard" aria-label="Bilder ausrichten" hidden></section>
+        <div class="overlay sctopright" id="sculptTopRight" hidden>
+          <button type="button" class="scchip" id="sculptReferences" aria-controls="refStudio" aria-expanded="false">Referenzen ▾</button>
+          <button type="button" class="scchip" id="sculptPartsBtn" aria-expanded="false" aria-controls="sculptDrawer" title="Die Teile dieses Schritts: wechseln, markieren, Kugeln, Fäden">Teile <span class="chev" aria-hidden="true">▾</span></button>
+        </div>
+        <div class="overlay scdrawer" id="sculptDrawer" role="region" aria-label="Teile" hidden>
+          <div class="scdrawer-head">
+            <b>Teile</b>
+            <span class="grow"></span>
+            <button type="button" class="scchip" id="sculptThreads" aria-pressed="false" title="Fäden (T): Teile verbinden und posen. Rechtsklick auf ein Teil: Verbinden. Punkt gedrückt halten und ziehen: Stärke, Alt+Ziehen: Punkt verschieben. Faden anklicken: G verschieben, S skalieren, Rechtsklick: Set Parent. Teil ziehen: posen, Umschalt: drehen.">Fäden <kbd>T</kbd></button>
+            <button type="button" class="scchip" id="sculptBall" aria-pressed="false" title="Kugel hinzufügen (K): auf die Form klicken und ziehen, die Ziehweite ist die Größe. Wird ein eigenes Teil."><span data-icon="sc_add"></span>Kugel <kbd>K</kbd></button>
+          </div>
+          <div class="scplist" id="sculptParts" aria-label="Teile"></div>
+          <p class="scphint">Kugel platzieren: auf der Form klicken und ziehen.<br>Strg/⌘ + Klick markiert mehrere Teile.</p>
+          <p class="scphint" id="sculptMergeHint"></p>
+        </div>
+        <div class="overlay" id="scMaskPanel" hidden>
+          <button type="button" class="scchip" id="scMaskPaint" title="Alt zum Freigeben einzelner Punkte">Maske malen</button>
+          <button type="button" class="scchip" id="scMaskInvert">Umkehren</button>
+          <button type="button" class="scchip" id="scMaskClear">Aufheben</button>
+          <button type="button" class="scchip" id="scMaskVis" data-noi18n></button>
+          <button type="button" class="scchip" id="scMaskClose" aria-label="Schließen">×</button>
+          <small>Nur Pinsel am aktuellen Teil · endet bei Remesh oder Teil- und Moduswechsel</small>
+        </div>
+        <div class="overlay scstart" id="sculptPick" hidden>
+          <h3>Noch kein Mesh zum Sculpten</h3>
+          <p>Wähle ein vorhandenes Mesh oder starte mit einer Form.</p>
+          <div class="scstart-row">
+            <select id="sculptObj" aria-label="Mesh zum Formen" title="Ein Objekt des Schritts formen"></select>
+            <button type="button" class="scbtn" id="sculptStart">Formen</button>
+          </div>
+          <div class="scstart-row">
+            <select id="sculptDetail" aria-label="Auflösung des Blobs" title="Wie fein der Blob ist: mehr Punkte = feinere Details"><option value="2">Grob (10 k)</option><option value="3" selected>Mittel (41 k)</option><option value="4">Fein (164 k)</option></select>
+            <button type="button" class="scbtn scbtn-primary" id="sculptBlob" title="Eine Kugel aus Ton zum Formen, steht im Ursprung">Neuer Blob</button>
+          </div>
         </div>
         <div class="overlay foldermenu" id="maskFolderMenu" role="menu" aria-label="In Ordner verschieben" hidden></div>
         <div class="overlay masktools" id="maskCreateTools" role="toolbar" aria-orientation="vertical" aria-label="Neue Maske" hidden>
@@ -188,7 +444,7 @@
         </div>
         <div class="overlay masktools" id="maskTools" role="toolbar" aria-orientation="vertical" aria-label="Masken-Werkzeuge" hidden>
           <button type="button" class="mtool" data-tool="edit" aria-pressed="true" title="Auswählen (Klick, Ziehen)" aria-label="Auswählen"><span data-icon="select"></span></button>
-          <button type="button" class="mtool" data-act="move" aria-pressed="false" title="Verschieben (Pfeile an der Auswahl, Taste G)" aria-label="Verschieben"><span data-icon="move"></span></button>
+          <button type="button" class="mtool" data-act="move" aria-pressed="false" title="Verschieben (Pfeile an der Auswahl, Taste G)" aria-label="Verschiebepfeile"><span data-icon="move"></span></button>
           <button type="button" class="mtool" data-act="inset" aria-pressed="false" title="Flächen einfügen (I)" aria-label="Flächen einfügen"><span data-icon="inset"></span></button>
           <span class="msep" aria-hidden="true"></span>
           <button type="button" class="mtool" data-tool="rings" aria-pressed="false" title="Ringe" aria-label="Ringe"><span data-icon="rings"></span></button>
@@ -246,13 +502,33 @@
           <label class="turn"><input type="checkbox" id="turntable"> Drehen</label>
         </div>
       </section>
+      <section class="uvpane" id="uvPane" aria-label="UV-Vorschau" hidden>
+        <div class="uvhead"><b>UV-Vorschau</b><span class="grow"></span><button type="button" class="edit-chip" id="uvClose">Schließen</button></div>
+        <div class="uvscope"><b>Alle gespeicherten Masken</b><p>Kontrollgitter der Retopo-Masken</p></div>
+        <div class="uvcanvas"><canvas id="uvCanvas" aria-label="UV-Layout im 0–1-Raster"></canvas></div>
+        <div class="uvfoot" id="uvInfo" role="status"></div>
+        <div class="uvhead uvactions">
+          <button type="button" class="edit-chip" id="uvRefresh">Neu abwickeln</button>
+          <select id="uvFormat" aria-label="Format"><option value="glb">GLB</option><option value="obj">OBJ</option><option value="fbx">FBX</option></select>
+          <button type="button" class="edit-chip" id="uvExport">UV exportieren …</button>
+        </div>
+        <p class="uvexport-note">GLB, OBJ oder FBX mit Layoutbild</p>
+      </section>
       </div>
 
-    </main>
-
-    <aside class="vcol">
-      <section class="card" id="versionsCard" aria-label="Szene">
-        <div class="vcur">
+      <section class="bdock" id="bottomDock" aria-label="Verlauf, Referenzen, Notizen, Netz und KI">
+        <div class="bdtabs" role="tablist" aria-label="Unteres Dock">
+          <button type="button" role="tab" data-bd="hist" aria-selected="true">Verlauf</button>
+          <button type="button" role="tab" data-bd="refs" aria-selected="false">Referenzen <span class="bdn" id="bdRefsN"></span></button>
+          <button type="button" role="tab" data-bd="notes" aria-selected="false">Notizen <span class="bdn" id="bdNotesN"></span></button>
+          <button type="button" role="tab" data-bd="ai" aria-selected="false">KI</button>
+          <button type="button" role="tab" data-bd="mesh" aria-selected="false">Netz</button>
+          <span class="grow"></span>
+          <button type="button" class="bdfold" id="bdFold" aria-expanded="true" title="Dock ein- oder ausklappen">einklappen</button>
+        </div>
+        <div class="bdpanel bdhist" data-bd="hist" role="tabpanel">
+          <section class="bdcur" id="versionsCard" aria-label="Szene">
+          <div class="vcur">
           <div class="vcur-top">
             <h2 class="eyebrow">Szene</h2>
             <button type="button" class="btn btn-small" id="restore" hidden>In Blender laden</button>
@@ -260,13 +536,9 @@
           <div id="vTitle" class="vcur-title">–</div>
           <div id="vMeta" class="muted vcur-meta"></div>
         </div>
-        <div class="vsec-head">
-          <span class="vsec-title">Objekte</span>
-          <span class="muted mono" id="objCount"></span>
-        </div>
-        <div class="objlist" id="objects" role="list"></div>
-        <p class="muted vtip" id="objTip" hidden></p>
-        <div class="vsec-head vhead">
+          </section>
+          <div class="bdhistlist">
+          <div class="vsec-head vhead">
           <span class="vsec-title">Verlauf</span>
           <div class="vseg" id="verView" role="group" aria-label="Ansicht der Versionen">
             <button type="button" data-view="milestones">Meilensteine</button>
@@ -279,162 +551,9 @@
           <span id="verHiddenText"></span>
           <button type="button" class="btn btn-small" id="verShowHidden">Anzeigen</button>
         </div>
-      </section>
-    </aside>
-
-    <aside class="side">
-      <section class="card" id="maskProps" aria-label="Maske" hidden>
-        <details class="psec" open><summary><span data-icon="sec_mask"></span>Maske</summary>
-          <dl class="pinfo" id="maskInfo"></dl>
-        </details>
-        <details class="psec" id="rigidSec" open><summary><span data-icon="sec_form"></span>Form</summary>
-          <div class="pbody">
-            <span class="plabel">Flächenbindung</span>
-            <div class="tiles">
-              <button type="button" class="tile" id="ruleSurface" title="Die gewählten Flächen liegen genau auf dem Modell, mit allen Unebenheiten"><span data-icon="bind_model"></span>Exakt</button>
-              <button type="button" class="tile" id="ruleSmooth" title="Die gewählten Flächen liegen auf einer geglätteten Form des Modells: sie folgen seiner Gestalt, aber nicht jeder Delle"><span data-icon="bind_smooth"></span>Glatt</button>
-              <button type="button" class="tile" id="ruleFree" title="Die gewählten Flächen dürfen frei vom Modell abstehen"><span data-icon="bind_free"></span>Frei</button>
-            </div>
-            <span class="plabel">Ganze Maske</span>
-            <div class="tiles">
-              <label class="tile" title="Die ganze Maske frei im Raum modellieren, wie ein Mesh in Blender: kein Punkt wird aufs Modell gelegt, neue Punkte liegen auf den Kanten, die du schneidest. Der Magnet rastet nur, wenn du ihn nutzt."><input type="checkbox" id="maskSpace"><span data-icon="bind_space"></span>Frei im Raum</label>
-            </div>
-            <span class="muted tip">Im Bild: Glatt blau getönt, Frei violett, Frei im Raum grün, Exakt ohne Tönung.</span>
-            <label class="mini-slider" title="Wie groß die Unebenheiten sein dürfen, die „Glatt“ ignoriert. Gilt für die ganze Maske.">Glättung <input type="number" id="smoothMm" min="0.5" max="100" step="0.5" value="6" style="width:56px"> mm</label>
-            <span class="plabel">Lokale Form</span>
-            <div class="tiles">
-              <button type="button" class="tile" id="rigidFlat" title="Die gewählten Flächen werden eben, wie Flatten in Blender"><span data-icon="planarize"></span>Planarisieren</button>
-              <button type="button" class="tile" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst"><span data-icon="symmetrize"></span>Gegenseite angleichen</button>
-            </div>
-            <label class="mini-slider"><span data-icon="target_plane" class="ico-inline"></span>Zielebene <select id="rigidAxis"><option value="">beste Ebene</option><option value="x">quer zu X</option><option value="y">quer zu Y</option><option value="z">quer zu Z</option></select></label>
-            <details class="adv"><summary>Erweitert</summary>
-              <div class="pbody">
-                <div class="tiles">
-                  <button type="button" class="tile" id="rulePlane"><span data-icon="protect_plane"></span>Ebene schützen</button>
-                  <button type="button" class="tile" id="ruleLine"><span data-icon="straight_edge"></span>Kante gerade</button>
-                  <button type="button" class="tile" id="ruleRelease"><span data-icon="release_rule"></span>Formregel lösen</button>
-                </div>
-                <span class="plabel">Kästchen „Gerade“</span>
-                <label class="mini-slider" title="Wie stark sich das Modell unter einem Bereich insgesamt biegen darf, um noch als eben zu gelten. Klein halten: Rundungen und Zylinder bleiben dann rund.">Knick <input type="number" id="straightAngle" min="0.5" max="45" step="0.5" value="3" style="width:52px"> °</label>
-                <label class="mini-slider" title="Wie weit das Modell unter einer Ebene davon abweichen darf">Abweichung <input type="number" id="straightDev" min="0.01" max="5" step="0.05" value="0.3" style="width:60px"> mm</label>
-              </div>
-            </details>
-            <span class="muted" id="rigidInfo"></span>
-          </div>
-        </details>
-        <dialog id="straightPreview" aria-labelledby="straightTitle">
-          <strong id="straightTitle">Gerade: Vorschau</strong><p id="straightSummary"></p>
-          <button type="button" class="btn" id="straightCancel">Abbrechen</button>
-          <button type="button" class="btn btn-primary" id="straightApply">Übernehmen</button>
-        </dialog>
-        <details class="psec" id="modSec" open><summary><span data-icon="sec_modifier"></span>Modifier</summary>
-          <div class="pbody" id="modList"></div>
-        </details>
-        <dialog id="rulePreview" aria-labelledby="ruleTitle">
-          <strong id="ruleTitle">Vorschau</strong><p id="ruleSummary"></p>
-          <label id="ruleConflict" hidden><input type="checkbox" id="ruleAllow"> Gemeinsame Grenze mitbewegen</label>
-          <button type="button" class="btn" id="ruleCancel">Abbrechen</button>
-          <button type="button" class="btn btn-primary" id="ruleApply">Bestätigen</button>
-        </dialog>
-        <details class="psec" open><summary><span data-icon="sec_tidy"></span>Ordnen</summary>
-          <div class="pbody">
-            <div class="tiles">
-              <button type="button" class="tile" id="cleanRun" title="Positionsgleiche Punkte verbinden und doppelte oder entartete Flächen entfernen. Glätten separat mit Umschalt+Ziehen."><span data-icon="cleanup"></span>Netz aufräumen</button>
-              <button type="button" class="tile" id="quadRun" title="Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter."><span data-icon="quads"></span>Vierecke bilden</button>
-              <label class="tile"><input type="checkbox" id="cleanPoles"><span data-icon="poles"></span>Pole zeigen</label>
-            </div>
-            <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
-            <label class="mini-slider" title="Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden">Knick <input type="number" id="quadWarp" min="0" max="90" step="5" value="30" style="width:56px"> °</label>
-          </div>
-        </details>
-        <details class="psec" id="checkSec"><summary><span data-icon="check"></span>Prüfen</summary>
-          <div class="pbody">
-            <p class="muted tip">Wie Cleanup in Maya. Mit Markierung nur dort.</p>
-            <div id="checkList"></div>
-            <label class="check"><input type="checkbox" id="checkShow"> Treffer im Netz zeigen</label>
-            <button type="button" class="btn btn-small" id="checkFix" title="Repariert die angehakten Prüfungen, die sich reparieren lassen – ein Rückgängig-Schritt">Reparieren</button>
-          </div>
-        </details>
-        <details class="psec"><summary><span data-icon="sec_display"></span>Anzeige</summary>
-          <div class="pbody">
-            <label class="mini-slider" title="Zieht das Netz zur Kamera hin, wie der Offset von Blenders Retopologie-Overlay: Größe und Umriss bleiben gleich, Beulen der Form verdecken es nicht mehr. 0 = anliegend.">Vor der Form <input type="range" id="maskPull" min="0" max="10" step="1" value="3"> <span class="mono" id="maskPullVal">3</span></label>
-            <label class="mini-slider" title="Hebt das Netz zusätzlich entlang der Form an, wie eine Hülle (an dünnen Teilen steht es dann sichtbar ab). Nur Anzeige: die Punkte und das Netz für Blender ändern sich nicht.">Abstand <input type="number" id="maskLift" min="0" max="20" step="0.5" value="0" style="width:56px"> mm</label>
-          </div>
-        </details>
-        <details class="psec"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
-          <div class="pbody">
-            <p class="muted tip">Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.</p>
-            <label class="mini-slider">Kante <input type="number" id="meshEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
-            <button type="button" class="btn btn-small" id="meshRun">Netz erzeugen</button>
-          </div>
-        </details>
-      </section>
-
-      <section class="card" id="maskObjCard" aria-label="Gewählte Masken" hidden>
-        <details class="psec" open><summary>Gewählte Masken</summary>
-          <div class="pbody">
-            <p class="muted tip" id="objInfo"></p>
-            <button type="button" class="btn btn-small btn-primary" id="objEdit" title="Tab">Bearbeiten</button>
-            <button type="button" class="btn btn-small" id="objDelete" title="X / Entf">Löschen</button>
-          </div>
-        </details>
-        <details class="psec"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
-          <div class="pbody">
-            <p class="muted tip">Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.</p>
-            <label class="mini-slider">Kante <input type="number" id="objEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
-            <button type="button" class="btn btn-small" id="objMesh">Netz erzeugen</button>
-          </div>
-        </details>
-      </section>
-
-      <section class="card" id="layersCard" aria-label="Ebenen" hidden>
-        <h2 class="eyebrow">Ebenen</h2>
-        <div class="layertree">
-          <div class="guides" id="guidesList" role="tree" aria-label="Hilfslinien"></div>
-          <div class="folders" id="folders" role="tree" aria-label="Ordner"></div>
-          <div class="lrow mainrow" id="mainRow">
-            <button type="button" class="eye" id="mainEye" aria-pressed="true" aria-label="Hauptnetz ein- oder ausblenden"></button>
-            <span class="ficon" id="mainIcon"></span>
-            <span class="name">Hauptnetz</span>
-            <span class="lock" title="Das Originalmodell – fest, wird nicht verändert">fest</span>
           </div>
         </div>
-        <label class="slider fold-slider">Hauptnetz-Deckkraft <input type="range" id="mainOpacity" min="0" max="100" step="5" value="100"> <span id="mainOpacityVal">100 %</span></label>
-        <div class="looks" role="group" aria-label="Farbe des Hauptnetzes beim Bearbeiten" id="mainLook">
-          <span class="looks-label">Hauptnetz-Farbe</span>
-          <button type="button" data-look="grau" aria-pressed="true" title="Neutrales Grau: Form und Maskenfarben gut lesbar"><i style="background:#9a9ea6"></i>Grau</button>
-          <button type="button" data-look="dunkel" aria-pressed="false" title="Dunkel: Netzlinien und helle Masken stechen heraus"><i style="background:#5b5f66"></i>Dunkel</button>
-          <button type="button" data-look="ton" aria-pressed="false" title="Ton: wie beim Zuschauen"><i style="background:#c9bba8"></i>Ton</button>
-        </div>
-        <p class="muted tip" id="foldersTip" style="margin:8px 0 0;font-size:12px;line-height:1.45">Rechtsklick auf das Modell → <b>Origin setzen</b> legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt. <b>+</b> am Ordner legt eine Maske an (4 Punkte klicken). Ein Klick wählt eine Maske (Umschalt/Strg+Klick mehrere), Tab bearbeitet sie, Tab wieder zurück. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick auf den Namen benennt um.</p>
-      </section>
-
-      <section class="card" id="guideProps" aria-label="Hilfslinie" hidden></section>
-
-
-      <section class="card" data-dock="mesh">
-        <div class="dock-head">
-          <h2 class="eyebrow">Mesh</h2>
-          <button type="button" class="btn btn-small" id="analyze">Analysieren</button>
-        </div>
-        <dl class="stats" id="stats"></dl>
-      </section>
-
-      <section class="card" id="modelCard" data-dock="models">
-        <h2 class="eyebrow">Generatoren (lokale KI)</h2>
-        <div class="models" id="models"></div>
-        <form class="scanform" id="scanForm">
-          <label for="scanRoots" class="muted" style="font-size:12px">Durchsuchen (mehrere mit ; trennen)</label>
-          <div class="row">
-            <input id="scanRoots" value="D:\" spellcheck="false">
-            <button type="submit" class="btn btn-small" id="scanBtn">Scannen</button>
-          </div>
-          <p class="muted" style="margin:0;font-size:11.5px">Gesucht wird nur nach bekannten Modellen, es wird keine Dateiliste weitergegeben.</p>
-        </form>
-      </section>
-
-      <section class="card" id="refCard" data-dock="refs">
-        <h2 class="eyebrow">Referenzen</h2>
+        <div class="bdpanel bdrefs" data-bd="refs" role="tabpanel" hidden>
         <div class="refs" id="refs"></div>
         <form class="refform" id="refForm">
           <label class="drop" id="refDrop" for="refFile">
@@ -460,20 +579,207 @@
         <label class="muted" style="display:flex;align-items:center;gap:8px;margin-top:10px">
           <input type="checkbox" id="refOverlay" checked style="width:18px;height:18px;accent-color:var(--mint)"> In Achsenansicht hinter dem Modell zeigen
         </label>
-      </section>
 
-      <section class="card" data-dock="notes">
-        <h2 class="eyebrow">Anmerkungen für den Agenten</h2>
+        </div>
+        <div class="bdpanel bdnotes" data-bd="notes" role="tabpanel" hidden>
         <div class="notes" id="notes"></div>
         <label class="muted" style="display:flex;align-items:center;gap:8px;margin-top:12px">
           <input type="checkbox" id="showResolved" style="width:18px;height:18px;accent-color:var(--mint)"> Erledigte zeigen
         </label>
-      </section>
+
+        </div>
+        <div class="bdpanel bdmesh" data-bd="mesh" role="tabpanel" hidden>
+        <div class="bdrow">
+          <button type="button" class="btn btn-small" id="analyze">Analysieren</button>
+        </div>
+        <dl class="stats" id="stats"></dl>
+
+        </div>
+        <div class="bdpanel bdai" id="modelCard" data-bd="ai" role="tabpanel" hidden>
+          <div class="bdaihead"><h2 class="eyebrow">Generatoren (lokale KI)</h2><button type="button" class="btn btn-small" id="objectImage">Bild öffnen</button></div>
+        <div class="models" id="models"></div>
+        <form class="scanform" id="scanForm">
+          <label for="scanRoots" class="muted" style="font-size:12px">Durchsuchen (mehrere mit ; trennen)</label>
+          <div class="row">
+            <input id="scanRoots" value="D:\" spellcheck="false">
+            <button type="submit" class="btn btn-small" id="scanBtn">Scannen</button>
+          </div>
+          <p class="muted" style="margin:0;font-size:11.5px">Gesucht wird nur nach bekannten Modellen, es wird keine Dateiliste weitergegeben.</p>
+        </form>
 
       <p class="muted" style="margin:0 4px;font-size:12px;line-height:1.5">MCP-Endpunkt: <span class="mono" id="mcpUrl"></span></p>
+
+        </div>
+      </section>
+    </main>
+
+
+    <aside class="side">
+      <section class="card" id="sceneCard" aria-label="Ebenen">
+        <h2 class="eyebrow">Ebenen</h2>
+        <div class="vsec-head">
+          <span class="vsec-title">Szenenobjekte</span>
+          <span class="muted mono" id="objCount"></span>
+        </div>
+        <div class="objlist" id="objects" role="list"></div>
+        <p class="muted vtip" id="objTip" hidden></p>
+      </section>
+      <section class="card" id="maskProps" aria-label="Maske" hidden>
+        <details class="psec" open><summary><span data-icon="sec_mask"></span>Maske</summary>
+          <dl class="pinfo" id="maskInfo"></dl>
+        </details>
+        <details class="psec" id="rigidSec" open><summary><span data-icon="sec_form"></span><span id="editFormTitle">Form</span></summary>
+          <div class="pbody">
+            <span class="plabel">Ausgewählte Flächen</span>
+            <div class="tiles">
+              <button type="button" class="tile" id="ruleSurface" title="Die gewählten Flächen liegen genau auf dem Modell, mit allen Unebenheiten"><span data-icon="bind_model"></span>Exakt</button>
+              <button type="button" class="tile" id="ruleSmooth" title="Die gewählten Flächen liegen auf einer geglätteten Form des Modells: sie folgen seiner Gestalt, aber nicht jeder Delle"><span data-icon="bind_smooth"></span>Glatt</button>
+              <button type="button" class="tile" id="ruleFree" title="Die gewählten Flächen dürfen frei vom Modell abstehen"><span data-icon="bind_free"></span>Frei</button>
+            </div>
+            <label class="mini-slider" id="editSmoothRow" title="Wie groß die Unebenheiten sein dürfen, die „Glatt“ ignoriert. Gilt für die Glatt-Bereiche der ganzen Maske.">Glättung · ganze Maske <input type="number" id="smoothMm" min="0.5" max="100" step="0.5" value="6" style="width:56px"> mm</label>
+            <span class="plabel">Ganze Maske</span>
+            <div class="tiles" id="editSpaceRow">
+              <label class="tile" title="Die ganze Maske frei im Raum modellieren, wie ein Mesh in Blender: kein Punkt wird aufs Modell gelegt, neue Punkte liegen auf den Kanten, die du schneidest. Der Magnet rastet nur, wenn du ihn nutzt."><input type="checkbox" id="maskSpace"><span data-icon="bind_space"></span>Frei im Raum<i class="edit-space-switch" aria-hidden="true"></i></label>
+            </div>
+            <span class="muted tip">Im Bild: Glatt blau getönt, Frei violett, Frei im Raum grün, Exakt ohne Tönung.</span>
+
+            <span class="plabel">Formwerkzeuge</span>
+            <div class="tiles" id="editPlanarTools">
+              <button type="button" class="tile" id="rigidFlat" title="Die gewählten Flächen werden eben, wie Flatten in Blender"><span data-icon="planarize"></span>Planarisieren</button>
+              <button type="button" class="tile" id="maskSymmetrize" title="Baut die abgewandte Seite neu als Spiegelbild der Seite auf, die du gerade ansiehst"><span data-icon="symmetrize"></span>Gegenseite angleichen</button>
+            </div>
+            <label class="mini-slider"><span data-icon="target_plane" class="ico-inline"></span>Zielebene <select id="rigidAxis"><option value="">beste Ebene</option><option value="x">quer zu X</option><option value="y">quer zu Y</option><option value="z">quer zu Z</option></select></label>
+            <details class="adv"><summary>Erweitert</summary>
+              <div class="pbody">
+                <div class="tiles">
+                  <button type="button" class="tile" id="rulePlane"><span data-icon="protect_plane"></span>Ebene schützen</button>
+                  <button type="button" class="tile" id="ruleLine"><span data-icon="straight_edge"></span>Kante gerade</button>
+                  <button type="button" class="tile" id="ruleRelease"><span data-icon="release_rule"></span>Formregel lösen</button>
+                </div>
+                <span class="plabel">Kästchen „Gerade“</span>
+                <label class="mini-slider" title="Wie stark sich das Modell unter einem Bereich insgesamt biegen darf, um noch als eben zu gelten. Klein halten: Rundungen und Zylinder bleiben dann rund.">Knick <input type="number" id="straightAngle" min="0.5" max="45" step="0.5" value="3" style="width:52px"> °</label>
+                <label class="mini-slider" title="Wie weit das Modell unter einer Ebene davon abweichen darf">Abweichung <input type="number" id="straightDev" min="0.01" max="5" step="0.05" value="0.3" style="width:60px"> mm</label>
+              </div>
+            </details>
+            <span class="muted" id="rigidInfo"></span>
+          </div>
+        </details>
+        <dialog id="straightPreview" aria-labelledby="straightTitle">
+          <strong id="straightTitle">Gerade: Vorschau</strong><p id="straightSummary"></p>
+          <button type="button" class="btn" id="straightCancel">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="straightApply">Übernehmen</button>
+        </dialog>
+        <details class="psec" id="modSec" open><summary><span data-icon="sec_modifier"></span>Modifier</summary>
+          <div class="pbody" id="editMirrorPanel" hidden>
+            <label><input type="checkbox" id="editMirrorShow">Spiegelvorschau</label>
+            <label>Bezug<select id="editMirrorRef"></select></label>
+            <label>Lokale Achse<select id="editMirrorAxis"><option>X</option><option>Y</option><option>Z</option></select></label>
+            <small id="editMirrorNote"></small>
+            <button type="button" class="btn btn-small" id="editMirrorCommit">Spiegelung anwenden</button>
+          </div>
+          <div class="pbody" id="modList"></div>
+        </details>
+        <dialog id="rulePreview" aria-labelledby="ruleTitle">
+          <strong id="ruleTitle">Vorschau</strong><p id="ruleSummary"></p>
+          <label id="ruleConflict" hidden><input type="checkbox" id="ruleAllow"> Gemeinsame Grenze mitbewegen</label>
+          <button type="button" class="btn" id="ruleCancel">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="ruleApply">Bestätigen</button>
+        </dialog>
+        <details class="psec" id="editOrganize" open><summary><span data-icon="sec_tidy"></span>Ordnen</summary>
+          <div class="pbody">
+            <div class="tiles">
+              <button type="button" class="tile" id="cleanRun" title="Positionsgleiche Punkte verbinden und doppelte oder entartete Flächen entfernen. Glätten separat mit Umschalt+Ziehen."><span data-icon="cleanup"></span>Netz aufräumen</button>
+              <button type="button" class="tile" id="quadRun" title="Wie Quadrangulate in Maya: N-Ecke und Dreieckspaare werden Vierecke, bei ungerader Eckenzahl bleibt ein Dreieck. Mit Markierung nur dort (und an den N-Ecken direkt daneben). Führt keinen Schnitt weiter."><span data-icon="quads"></span>Vierecke bilden</button>
+              <button type="button" class="tile" id="seamRun" title="Die Ränder dieser Maske und der sichtbaren Masken daneben bekommen dieselben Punkte: kleine Lücken schließen sich, die Vielecke an der Naht werden wieder Vierecke. Ändert auch die Nachbarmasken."><span data-icon="auto_merge"></span>Nähte angleichen</button>
+              <label class="tile"><input type="checkbox" id="cleanPoles"><span data-icon="poles"></span>Pole zeigen</label>
+            </div>
+            <label class="check"><input type="checkbox" id="cleanDelete"> lose Punkte löschen</label>
+            <label class="mini-slider" title="Wie stark zwei Dreiecke geknickt sein dürfen, um noch ein Viereck zu werden">Knick <input type="number" id="quadWarp" min="0" max="90" step="5" value="30" style="width:56px"> °</label>
+          </div>
+        </details>
+        <details class="psec" id="checkSec"><summary><span data-icon="check"></span>Prüfen</summary>
+          <div class="pbody">
+            <p class="muted tip">Wie Cleanup in Maya. Mit Markierung nur dort.</p>
+            <div id="checkList"></div>
+            <label class="check"><input type="checkbox" id="checkShow"> Treffer im Netz zeigen</label>
+            <button type="button" class="btn btn-small" id="checkFix" title="Repariert die angehakten Prüfungen, die sich reparieren lassen – ein Rückgängig-Schritt">Reparieren</button>
+          </div>
+        </details>
+        <details class="psec" id="editMaskDisplay"><summary><span data-icon="sec_display"></span>Anzeige</summary>
+          <div class="pbody">
+            <label class="mini-slider" title="Zieht das Netz zur Kamera hin, wie der Offset von Blenders Retopologie-Overlay: Größe und Umriss bleiben gleich, Beulen der Form verdecken es nicht mehr. 0 = anliegend.">Vor der Form <input type="range" id="maskPull" min="0" max="10" step="1" value="3"> <span class="mono" id="maskPullVal">3</span></label>
+            <label class="mini-slider" title="Hebt das Netz zusätzlich entlang der Form an, wie eine Hülle (an dünnen Teilen steht es dann sichtbar ab). Nur Anzeige: die Punkte und das Netz für Blender ändern sich nicht.">Vorschau-Abstand <input type="number" id="maskLift" min="0" max="20" step="0.5" value="0" style="width:56px"> mm</label>
+          </div>
+        </details>
+        <details class="psec" id="editGenerate"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
+          <div class="pbody">
+            <p class="muted tip" id="editMeshScope" hidden></p>
+            <p class="muted tip">Unterteilt und auf die Form gelegt, als eigenes Objekt. Die Maske bleibt.</p>
+            <label class="mini-slider">Ziel-Kantenlänge <input type="number" aria-label="Ziel-Kantenlänge (mm)" id="meshEdge" min="0.2" max="50" step="0.5" placeholder="Automatisch" style="width:64px"> mm</label>
+            <button type="button" class="btn btn-small" id="meshRun">Blender-Netz erzeugen</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="maskObjCard" aria-label="Gewählte Masken" hidden>
+        <details class="psec" open><summary>Gewählte Masken</summary>
+          <div class="pbody">
+            <p class="muted tip" id="objInfo"></p>
+            <button type="button" class="btn btn-small btn-primary" id="objEdit" title="Tab">Bearbeiten</button>
+            <button type="button" class="btn btn-small" id="objDelete" title="X / Entf">Löschen</button>
+          </div>
+        </details>
+        <details class="psec"><summary><span data-icon="sec_blender"></span>Für Blender</summary>
+          <div class="pbody">
+            <p class="muted tip">Alle gewählten Masken werden EIN Netz: eingerastete Punkte verschweißt, die Grenzen bleiben.</p>
+            <label class="mini-slider">Kante <input type="number" id="objEdge" min="0.2" max="50" step="0.5" placeholder="auto" style="width:64px"> mm</label>
+            <button type="button" class="btn btn-small" id="objMesh">Netz erzeugen</button>
+          </div>
+        </details>
+      </section>
+
+      <section class="card" id="layersCard" aria-label="Masken und Hilfslinien" hidden>
+        <h2 class="eyebrow" id="editLayersTitle">Ursprünge und Masken</h2>
+        <div class="layertree">
+          <div class="guides" id="guidesList" role="tree" aria-label="Hilfslinien"></div>
+          <div class="folders" id="folders" role="tree" aria-label="Ordner"></div>
+          <div class="lrow mainrow" id="mainRow">
+            <button type="button" class="eye" id="mainEye" aria-pressed="true" aria-label="Hauptnetz ein- oder ausblenden"></button>
+            <span class="ficon" id="mainIcon"></span>
+            <span class="name">Hauptnetz</span>
+            <span class="lock" title="Das Originalmodell – fest, wird nicht verändert">fest</span>
+          </div>
+        </div>
+        <label class="slider fold-slider">Hauptnetz-Deckkraft <input type="range" id="mainOpacity" min="0" max="100" step="5" value="100"> <span id="mainOpacityVal">100 %</span></label>
+        <div class="looks" role="group" aria-label="Farbe des Hauptnetzes beim Bearbeiten" id="mainLook">
+          <span class="looks-label">Hauptnetz-Farbe</span>
+          <button type="button" data-look="grau" aria-pressed="true" title="Neutrales Grau: Form und Maskenfarben gut lesbar"><i style="background:#9a9ea6"></i>Grau</button>
+          <button type="button" data-look="dunkel" aria-pressed="false" title="Dunkel: Netzlinien und helle Masken stechen heraus"><i style="background:#5b5f66"></i>Dunkel</button>
+          <button type="button" data-look="ton" aria-pressed="false" title="Ton: wie beim Zuschauen"><i style="background:#c9bba8"></i>Ton</button>
+        </div>
+        <p class="muted tip" id="foldersTip" style="margin:8px 0 0;font-size:12px;line-height:1.45">Rechtsklick auf das Modell → <b>Origin setzen</b> legt einen Ordner an. Die Ansicht dreht sich dann um diesen Punkt. <b>+</b> am Ordner legt eine Maske an (4 Punkte klicken). Ein Klick wählt eine Maske (Umschalt/Strg+Klick mehrere), Tab bearbeitet sie, Tab wieder zurück. Pfeil klappt auf und zu, das Auge blendet aus, Doppelklick auf den Namen benennt um.</p>
+      </section>
+
+      <section class="card" id="guideProps" aria-label="Hilfslinie" hidden></section>
+
+
+
+
+
+
+
+
+
+
     </aside>
   </div>
 
+  <footer class="scfoot" id="sculptFoot" hidden>
+    <span class="mkeys" id="sculptHint"></span>
+    <span class="grow"></span>
+    <span class="mstatus" id="sculptStatus" role="status" hidden></span>
+    <span class="scdirty" id="sculptDirty" hidden>Striche noch nicht gespeichert</span>
+  </footer>
   <div class="iws" id="imageWs" role="tabpanel" aria-label="Bild erzeugen" hidden>
     <section class="card iform">
       <div class="row between">
@@ -571,9 +877,105 @@
     </section>
   </div>
 </div>
+<dialog id="rpDialog" class="rpdialog" aria-labelledby="rpTitle">
+  <div class="rphead">
+    <strong id="rpTitle">Teile im Bild</strong>
+    <select id="rpKind" aria-label="Art">
+      <option value="humanoid">Mensch / Humanoid</option><option value="quadruped">Vierbeiner</option>
+      <option value="furniture">Möbel</option><option value="vehicle">Fahrzeug</option><option value="other">Sonstiges</option>
+    </select>
+    <button type="button" class="btn btn-small" id="rpToolView" title="Einen Kasten um eine ganze Figur oder ein Detailfeld ziehen">Ansicht ziehen</button>
+    <select id="rpViewType" aria-label="Ansicht">
+      <option value="front">Vorne</option><option value="back">Hinten</option><option value="side">Seite (+X, linke Seite der Figur)</option>
+      <option value="left">Seite (−X, rechte Seite der Figur)</option><option value="three_quarter">Dreiviertel</option>
+      <option value="top">Oben</option><option value="bottom">Unten</option><option value="detail">Detail (ein Teil)</option>
+    </select>
+    <button type="button" class="btn btn-small" id="rpToolPart" title="Einen Kasten um ein Teil ziehen; es gehört zur Ansicht, in der es liegt">Teil ziehen</button>
+    <button type="button" class="btn btn-small" id="rpToolPolygon" aria-pressed="false">Polygon</button>
+    <input id="rpLabel" list="rpLabels" placeholder="Teilname, z. B. hand_L" aria-label="Teilname" autocomplete="off">
+    <datalist id="rpLabels"></datalist>
+    <label class="muted"><input type="checkbox" id="rpTint" checked> Färbung</label>
+  </div>
+  <div class="rpstage"><img id="rpImg" alt=""><img id="rpOver" alt="" hidden><svg id="rpSvg" tabindex="-1" aria-label="Kästen der Ansichten und Teile"></svg></div>
+  <ul id="rpWarn" class="rpwarn" hidden></ul>
+  <div class="rpfoot">
+    <span id="rpSel" class="muted"></span>
+    <button type="button" class="btn btn-small" id="rpDel" disabled>Löschen</button>
+    <button type="button" class="btn btn-small" id="rpReplaceBox" hidden>Kasten durch Polygon ersetzen</button>
+    <button type="button" class="btn btn-small" id="rpFinishPolygon" hidden>Polygon schließen</button>
+    <span id="rpStatus" class="muted" role="status"></span>
+    <button type="button" class="btn btn-small" id="rpClear">Alle entfernen</button>
+    <button type="button" class="btn btn-small" id="rpClose">Schließen</button>
+    <button type="button" class="btn btn-small btn-primary" id="rpSave">Speichern</button>
+  </div>
+</dialog>
+<section class="start" id="startScreen" aria-label="Projektübersicht" hidden>
+  <header class="start-head">
+    <img src="img/start/logo.svg" width="23" height="23" alt="">
+    <b class="start-brand">CHISEL</b>
+    <span class="start-sep" aria-hidden="true"></span>
+    <span class="start-where">Projektübersicht</span>
+  </header>
+  <nav class="start-nav" aria-label="Projekte">
+    <button type="button" class="start-new" id="startNew"><span aria-hidden="true">+</span>Neues Projekt</button>
+    <div class="start-open">
+      <button type="button" class="start-openbtn" id="startOpenBtn" aria-haspopup="menu" aria-expanded="false"><span>Vorhandenes öffnen …</span><i aria-hidden="true"></i></button>
+      <div class="start-menu" id="startOpenList" role="menu" hidden>
+        <button type="button" role="menuitem" id="startOpenBlend">Blender-Datei öffnen (.blend)</button>
+        <button type="button" role="menuitem" id="startLinkFolder">Blender-Ordner hinzufügen</button>
+      </div>
+    </div>
+    <hr>
+    <div class="start-label">Zeitraum</div>
+    <button type="button" data-filter="recent" aria-pressed="true">Zuletzt geöffnet</button>
+    <button type="button" data-filter="yesterday" aria-pressed="false">Gestern</button>
+    <button type="button" data-filter="days" aria-pressed="false">Letzte Tage</button>
+    <button type="button" data-filter="week" aria-pressed="false">Letzte Woche</button>
+    <button type="button" data-filter="month" aria-pressed="false">Letzter Monat</button>
+    <button type="button" data-filter="older" aria-pressed="false">Ältere Projekte</button>
+    <hr>
+    <button type="button" data-filter="archive" aria-pressed="false">Archiv</button>
+  </nav>
+  <main class="start-main" id="startMain"></main>
+</section>
+<dialog class="start-dialog start-newdlg" id="startNewDialog" aria-label="Neues Projekt">
+  <h2>Womit möchtest du anfangen?</h2>
+  <div class="start-ways">
+    <button type="button" data-start="edit"><b>Edit</b><span>Frei modellieren. Starte mit einer Ebene, einem Würfel oder einem Zylinder.</span><img src="img/edit/sel_face.svg" width="32" height="32" alt=""></button>
+    <button type="button" data-start="retopo"><b>Retopo</b><span>Quads auf einem Scan setzen. Öffne zuerst das Referenznetz.</span><img src="img/start/relax.svg" width="32" height="32" alt=""></button>
+    <button type="button" data-start="sculpt"><b>Sculpt</b><span>Eine Form mit Pinseln bearbeiten oder mit einer Kugel beginnen.</span><img src="img/start/sc_draw.svg" width="32" height="32" alt=""></button>
+    <button type="button" data-start="ai"><b>KI · Bild &amp; 3D</b><span>In den KI-Bereich. Dort wählst du zwischen Bild und 3D.</span><img src="img/start/project_ai_image_3d.svg" width="32" height="32" alt=""></button>
+  </div>
+  <div class="start-dlgfoot">
+    <p>Die Auswahl bestimmt die Startansicht. Du kannst später im selben Projekt den Modus wechseln. Bestehende Masken bleiben in Retopo erhalten.</p>
+    <button type="button" class="start-btn" id="startNewCancel">Abbrechen</button>
+  </div>
+</dialog>
+<dialog class="start-dialog start-confirm" id="startConfirm" aria-label="Projekt löschen">
+  <h2 id="startConfirmTitle"></h2>
+  <p>Das Chisel-Projekt und seine Arbeitskopie werden gelöscht. Verknüpfte Blender-Originale bleiben unverändert.</p>
+  <div class="start-dlgfoot">
+    <button type="button" class="start-btn" id="startConfirmNo">Abbrechen</button>
+    <button type="button" class="start-btn danger" id="startConfirmYes">Löschen</button>
+  </div>
+</dialog>
+<dialog class="bodialog" id="blendDialog" aria-label="Blender-Datei öffnen">
+  <div class="bohead"><b id="boTitle">Blender-Datei öffnen</b><span class="mtip" id="boTip">Wird ein neues Projekt. Die Datei selbst bleibt unverändert, Chisel arbeitet auf einer Kopie.</span><button type="button" class="btn btn-small" id="boClose" aria-label="Schließen">✕</button></div>
+  <div class="bobody">
+    <nav class="boplaces" id="boPlaces" aria-label="Orte"></nav>
+    <div class="bomain">
+      <div class="bopath"><button type="button" class="btn btn-small" id="boUp" title="Eine Ebene höher">↑</button><input type="text" id="boDir" spellcheck="false" aria-label="Ordner" title="Pfad eingeben und Enter drücken"></div>
+      <div class="bolist" id="boList" role="listbox" aria-label="Ordner und Blender-Dateien"></div>
+    </div>
+  </div>
+  <div class="bofoot"><span class="mtip boSel" id="boSel">Keine Datei gewählt</span><button type="button" class="btn btn-small" id="boCancel">Abbrechen</button><button type="button" class="btn btn-small btn-primary" id="boOpen" disabled>Öffnen</button><button type="button" class="btn btn-small btn-primary" id="boLink" hidden>Diesen Ordner verknüpfen</button></div>
+</dialog>
 <script src="js/i18n_masks.js"></script>
 <script src="js/i18n_masks2.js"></script>
+<script src="js/i18n_refparts.js"></script>
+<script src="js/i18n_sculpt.js"></script>
+<script src="js/i18n_start.js"></script>
 <script src="js/i18n.js"></script>
-<script type="module" src="app.js"></script>
+<script type="module" src="launch.js"></script>
 </body>
 </html>

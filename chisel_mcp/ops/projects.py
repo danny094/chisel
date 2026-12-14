@@ -3,10 +3,11 @@
 """Opening and switching project scenes."""
 
 import shutil
+from pathlib import Path
 
 import bpy
 
-from .base import ensure_object_mode, op_ctx
+from .base import ToolError, ensure_object_mode, op_ctx
 from .inspect import quick_stats
 from .owner import claim_scene, scene_belongs
 from .references import reference_place
@@ -78,3 +79,28 @@ def project_switch(old, new, create):
         return {"project": new.name, "created": True, "version": meta["id"]}
     loaded = open_project_scene(new)
     return {"project": new.name, "created": False, "loaded": loaded, "stats": quick_stats()}
+
+
+def project_from_blend(old, new, path):
+    """A Blender file of the person's own as a new project: save the old project's scene, open the file, make its
+    paths absolute (textures keep working from the project's copies), and from then on work on the project's own
+    working.blend, so Chisel never writes into the original file. Main thread only."""
+    ensure_object_mode()
+    src = Path(path)
+    if src.suffix.lower() != ".blend" or not src.is_file():
+        raise ToolError(f"Not a Blender file: {src}")
+    if old is not None and scene_belongs(old):
+        with op_ctx():
+            bpy.ops.wm.save_as_mainfile(filepath=str(old.root / "working.blend"), copy=True, check_existing=False)
+    with op_ctx():
+        bpy.ops.wm.open_mainfile(filepath=str(src))
+    try:
+        with op_ctx():
+            bpy.ops.file.make_paths_absolute()
+    except Exception as error:  # no linked files: nothing to fix
+        print("Chisel: make_paths_absolute:", error)
+    new.root.mkdir(parents=True, exist_ok=True)
+    with op_ctx():
+        bpy.ops.wm.save_as_mainfile(filepath=str(new.root / "working.blend"), check_existing=False)
+    meta = checkpoint(new, f"Opened from {src.name}", author="user", tool="project_open_blend", claim=True)
+    return {"project": new.name, "created": True, "source": str(src), "version": meta["id"], "stats": quick_stats()}

@@ -5,7 +5,7 @@
 // The choice is kept per browser.
 import * as THREE from 'three';
 import { $, ui } from './core.js';
-import { applyShading, camera, controls, key, materials, scene } from './scene.js';
+import { applyShading, camera, controls, key, materials, mk, scene } from './scene.js';
 
 const LOOKS = {  // radial matcap stops: highlight, body, shadow, edge
   ton: ['#f6efe4', '#c9bba8', '#5d554c', '#2c2824'],
@@ -37,6 +37,7 @@ export function applyLook() {
   const name = ui.mode === 'full' ? editLook : 'ton';
   materials.matcap.matcap = matcap(name);
   materials.matcap.needsUpdate = true;
+  if (mk.xray && ui.shade === 'matcap') applyShading();
   document.querySelectorAll('#mainLook button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.look === editLook)));
 }
 

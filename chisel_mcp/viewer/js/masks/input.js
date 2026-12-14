@@ -1,19 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-import { previewOn } from './modview.js';
+import { showMirror } from './editmirror.js';
+import { applyMirror } from './mirrorcommit.js';
+import { previewInput } from './modview.js';
 import { previewClick, previewHover } from './modinput.js';
 import { rulePosition } from './formrules.js';
 import { planeHit } from './select.js';
 import { planeOf, rayOnPlane } from './rigid.js';
-import { $, ui } from '../core.js';
+import { $, hooks, ui } from '../core.js';
 import { closeCtx, renderFolders } from '../folders.js';
 import { snap } from '../gizmo.js';
 import { cancelCreate, finishCreate, maskStatus, selectMask, updateMaskBar } from './bar.js';
-import { autoPair, dragExtrude, insertOnEdge, moveVertex, pushHistory, snapOwnOrOther, snapshot, startExtrude } from './edit.js';
+import { autoPair, dragExtrude, insertOnEdge, moveVertex, pushHistory, restore, snapOwnOrOther, snapshot, startExtrude } from './edit.js';
+import { freeMesh } from './workmode.js';
 import { fillHoleAt } from './fill.js';
 import { edgePoint } from './draw.js';
 import { finishKnife, knifeNode, knifePreview } from './knife.js';
-import { pickEdge, pickFace, pickVertex, screenOf } from './pick.js';
+import { toggleBevelEdge } from './bevelmodal.js';
+import { overPreview, pickEdge, pickFace, pickVertex, screenOf } from './pick.js';
 import { relax, relaxAt, relaxCursor, relaxStart } from './relax.js';
 import { finishStroke, ring, strokePreview } from './rings.js';
 import { clearSel, extrudeToCursor, modalDown, modalMove, modalUp, cancelModal, selectEdge, selectFace, selectLoop, selectPoint, startGrab, updateSelection } from './select.js';
@@ -27,7 +31,7 @@ import { paint } from '../paint.js';
 import { controls, maskGroup, mk, renderer, root, vp } from '../scene.js';
 
 // ---- mouse: a capture listener on the viewport runs before the orbit controls and takes the gesture over
-export function maskActive() { return ui.mode === 'full' && !!root && !paint.on && (!!mk.creating || !!maskById(mk.sel)); }
+export function maskActive() { return ui.mode === 'full' && (!!root || !!maskById(mk.sel)?.space) && !paint.on && (!!mk.creating || !!maskById(mk.sel)); }
 
 function elementAt(e, m) {
   if (mk.selMode === 'e') {
@@ -40,7 +44,7 @@ function elementAt(e, m) {
 
 function updatePathPreview(e, m) {
   // Pointer move supplies fresh coordinates. Key events also update a stationary cursor.
-  const active = m && !previewOn(m) && maskActive() && !mk.modal && !mk.drag && !ring.on && mk.tool === 'edit';
+  const active = m && !previewInput(m) && maskActive() && !mk.modal && !mk.drag && !ring.on && mk.tool === 'edit';
   const hitCanvas = active && document.elementFromPoint(mk.mouse.clientX, mk.mouse.clientY) === renderer.domElement;
   const candidate = hitCanvas && pathGesture(e) ? elementAt(mk.mouse, m) : null;
   const ids = candidate == null ? null : pathTo(m, candidate);
@@ -67,18 +71,31 @@ function clearPreview() {
 window.addEventListener('blur', clearPreview);
 renderer.domElement.addEventListener('pointerleave', clearPreview);
 vp.addEventListener('pointerdown', (e) => {
-  if (e.target !== renderer.domElement || !maskActive()) return;
+  if (e.target !== renderer.domElement) return;
+  const active = maskActive();
+  // OrbitControls starts on canvas pointerdown, even on a selection miss. Keep
+  // the primary mouse gesture in Edit, including empty space and preview misses.
+  // Other capture listeners on vp (origin, tools, radial dismissal) still run.
+  if (e.button === 0 && e.pointerType !== 'touch' && !paint.on && !ui.placing &&
+      (active || mk.prepareMask) && document.body.classList.contains('edit-studio')) e.stopPropagation();
+  if (!active || mk.joinPending) return;
   closeCtx();
   mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
   if (mk.modal) {  // a running action (G, S, E, B, C): left button confirms or works, right button cancels
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.button === 2) { cancelModal(); mk.eatMenu = true; }
-    else if (e.button === 0) modalDown(e);
+    else if (e.button === 0) {
+      if (mk.modal.kind === 'box') {
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
+      }
+      if (mk.modal.excludeMode) toggleBevelEdge(mk.modal,pickEdge(e,mk.modal.m));
+      else modalDown(e);
+    }
     return;
   }
   const preview = !mk.creating && maskById(mk.sel);
-  if (previewOn(preview) && (e.button === 0 || (e.button === 2 && (e.ctrlKey || e.metaKey)))) {
+  if (previewInput(preview) && (e.button === 0 || (e.button === 2 && (e.ctrlKey || e.metaKey)))) {
     if (previewClick(e,preview) !== false) { e.preventDefault(); e.stopImmediatePropagation(); }
     return;
   }
@@ -99,12 +116,12 @@ vp.addEventListener('pointerdown', (e) => {
     mk.drag = { kind: 'ring', ...base };
     return;
   }
-  if (mk.creating) {  // a point already set can be dragged; elsewhere a click sets one and dragging turns the view
+  if (mk.creating) {  // a point already set can be dragged; elsewhere a click sets one
     const k = mk.creating.pts.findIndex((q) => { const [x, y, z] = screenOf(q.p); return z <= 1 && Math.hypot(x - e.clientX, y - e.clientY) < 12; });
     if (k >= 0) {
       controls.enabled = false;
       try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* lost */ }
-      mk.drag = { kind: 'cpoint', k, ...base };
+      mk.drag = { kind: 'cpoint', k, original: mk.creating.pts[k], ...base };
     } else mk.drag = { kind: 'click', ...base };
     return;
   }
@@ -126,11 +143,11 @@ vp.addEventListener('pointerdown', (e) => {
   }
   if (tool === 'fill') {  // fill the hole whose border is under the cursor
     const ed = pickEdge(e, m);
-    if (ed && ed.border) { take(); mk.drag = { kind: 'none', ...base }; fillHoleAt(m, ed.a, ed.b); return; }
+    if (!freeMesh(m) && ed && ed.border) { take(); mk.drag = { kind: 'none', ...base }; fillHoleAt(m, ed.a, ed.b); return; }
     if (tool === 'fill') { maskStatus('Auf den Rand eines Lochs klicken (eine Kante ohne Nachbarfläche).'); mk.drag = { kind: 'none', ...base }; return; }
   }
-  const add = e.shiftKey || ((e.ctrlKey || e.metaKey) && tool === 'edit');  // Shift or Ctrl+click adds to the selection
-  if (add || tool === 'relax') {  // smoothing brush; with Shift / Ctrl a plain click on a point, edge or face adds it
+  const add = e.shiftKey;  // Ctrl/Cmd+click was handled by pathGesture above.
+  if (add || tool === 'relax') {  // smoothing brush; with Shift a plain click on a point, edge or face adds it
     take();
     mk.drag = { kind: 'relax', m, ...base, before: snapshot(m), st: relaxStart(m), go: !add,
       pt: add && mk.selMode === 'v' ? pickVertex(e, m) : -1,
@@ -141,12 +158,13 @@ vp.addEventListener('pointerdown', (e) => {
   }
   if (tool === 'knife') {  // knife: every click adds a point of the line, a drag adds a straight piece
     take();
+    const priorNodes = mk.knife?.nodes.length;
     if (!mk.knife) { mk.knife = { nodes: [] }; mk.pick = null; }
     const n = knifeNode(e, m);
     if (n) mk.knife.nodes.push(n);
     knifePreview();
     updateMaskBar();
-    mk.drag = { kind: 'knife', ...base, lx: e.clientX, ly: e.clientY };
+    mk.drag = { kind: 'knife', ...base, lx: e.clientX, ly: e.clientY, priorNodes };
     return;
   }
   if (mk.selMode === 'e' || mk.selMode === 'f') {
@@ -156,7 +174,12 @@ vp.addEventListener('pointerdown', (e) => {
     return;
   }
   const i = pickVertex(e, m);
-  if (i >= 0 && mk.selPts.has(i) && mk.selPts.size > 1) { take(); startGrab(true); return; }  // drag the whole selection
+  if (i >= 0 && mk.selPts.has(i) && mk.selPts.size > 1) {
+    take();
+    startGrab(true);
+    if (mk.modal?.kind === 'grab') mk.modal.clickedPoint = i;
+    return;
+  }  // drag the whole selection
   if (i >= 0) { take(); mk.drag = { kind: 'vertex', m, i, ...base, moved: false, before: snapshot(m) }; return; }
   const ed = pickEdge(e, m);
   if (ed) { take(); mk.drag = { kind: 'edge', m, ed, ...base, before: snapshot(m), ex: null, start: surfaceHit(e)?.p || ed.p }; return; }
@@ -164,8 +187,31 @@ vp.addEventListener('pointerdown', (e) => {
 }, true);
 
 export let maskMove = null;
+(hooks.webglPause ||= []).push(() => {
+  maskMove = null;
+  cancelModal();
+  const d = mk.drag;
+  mk.drag = null;
+  if (d?.before) { restore(d.m, d.before); mk.dirty.add(d.m.id); }
+  if (d?.kind === 'ring') strokePreview(null);
+  if (d?.kind === 'cpoint' && mk.creating) {
+    mk.creating.pts[d.k] = d.original;
+    drawCreation();
+  }
+  if (d?.kind === 'knife' && mk.knife) {
+    if (d.priorNodes == null) mk.knife = null;
+    else mk.knife.nodes.length = d.priorNodes;
+    knifePreview();
+  }
+  if (d) controls.enabled = true;
+  mk.eatMenu = false;
+  clearPreview();
+  snapMark(null);
+});
 window.addEventListener('pointermove', (e) => {
   if (!maskGroup.visible) return;
+  if (mk.modal && !mk.modal.fromDrag && (e.target.closest?.('#editQuick') ||
+      (mk.modal.kind!=='loopcut' && document.activeElement?.closest?.('#editQuick')) || mk.modal.invalidField)) return;
   mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
   const queued = !!maskMove;
   maskMove = e;
@@ -174,7 +220,10 @@ window.addEventListener('pointermove', (e) => {
     const ev = maskMove;
     maskMove = null;
     if (!ev) return;
-    if (mk.modal) { modalMove(ev); return; }
+    if (mk.modal) {
+      if (mk.modal.kind === 'loopcut' && mk.modal.m.grouped && (ev.target !== renderer.domElement || ev.timeStamp < mk.modal.started)) return;
+      modalMove(ev); return;
+    }
     const d = mk.drag;
     const m = maskById(mk.sel);
     if (d && d.kind === 'ring') { strokePreview(d.x, d.y, ev.clientX, ev.clientY); return; }
@@ -186,7 +235,7 @@ window.addEventListener('pointermove', (e) => {
       if (hit) { mk.creating.pts[d.k] = hit; d.moved = true; drawCreation(); }
       return;
     }
-    if (!d && previewOn(m) && !mk.creating && ev.target === renderer.domElement && !ev.buttons) {
+    if (!d && previewInput(m) && !mk.creating && ev.target === renderer.domElement && !ev.buttons) {
       previewHover(ev,m);
       return;
     }
@@ -217,6 +266,15 @@ window.addEventListener('pointermove', (e) => {
     }
     if (d && (d.kind === 'vertex' || d.kind === 'edge')) {
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 4 && !d.moved) return;
+      if (d.kind === 'vertex' && d.m.space) {
+        // Free polygon points have no reference surface. Use the normal G
+        // transaction, including its magnet, merge toggle and cancel rules.
+        selectPoint(d.i, false);
+        mk.drag = null;
+        startGrab(true, null, { clientX: d.x, clientY: d.y });
+        modalMove(ev);
+        return;
+      }
       const q = d.kind === 'vertex' ? planeOf(d.m, d.i) : null;  // a rigid point slides in its plane
       const point = d.kind === 'vertex' && d.m.v[d.i];
       const hit = q ? { p: rayOnPlane(ev,q) } : point && rulePosition(d.m,d.i,point) ? { p: planeHit(ev,d.before.v[d.i]) } : surfaceHit(ev);
@@ -265,16 +323,20 @@ window.addEventListener('pointerup', (e) => {
   const click = Math.hypot(e.clientX - d.x, e.clientY - d.y) <= 4 && !d.moved;
   if (d.kind === 'ring') { finishStroke(d.x, d.y, e.clientX, e.clientY); return; }
   if (d.kind === 'cpoint') return;
-  if (d.kind === 'none') return;
+  // Alt+click selects during pointerdown. Re-enable the toolbar after capture ends.
+  if (d.kind === 'none') { updateMaskBar(); return; }
   if (d.kind === 'path') {
     clearPreview();
     if (!click || maskById(mk.sel) !== d.m || mk.selMode !== d.mode) return;
     const target = elementAt(e, d.m);
     if (target == null) return;
-    const start = selectionFor(d.m)?.anchor;
+    const previous = selectionFor(d.m);
+    const start = previous?.anchor;
     const path = start == null ? [target] : pathTo(d.m, target);
     if (!path) { maskStatus('Kein zusammenhängender Pfad zum Ziel.', true); return; }
-    setElements(d.m, path, start ?? target);
+    // Extend a chain from its last confirmed element. Recomputing from the
+    // original anchor flips a closed ring at the halfway point.
+    setElements(d.m, [...(previous?.selected || []), ...path], target, previous?.loose);
     updateSelection(d.m);
     maskStatus('');
     return;
@@ -305,12 +367,13 @@ window.addEventListener('pointerup', (e) => {
     return;
   }
   if (d.kind === 'empty') {
+    if (click && mk.selPts.size && overPreview(e,maskById(mk.sel))) return;
     if (click) { clearSel(); if (mk.pick != null) { mk.pick = null; mk.dirty.add(mk.sel); } updateMaskBar(); }
     return;
   }
   const m = d.m;
   if (d.kind === 'vertex') {
-    if (click) { selectPoint(d.i, false); return; }  // a click selects (J connects two selected points)
+    if (click || !d.moved) { selectPoint(d.i, false); return; }  // a click selects (J connects two selected points)
     dropSnaps(m, [d.snap]);  // onto an own point: merged, onto another mask: shared
     pushHistory(m, d.before);
     saveMask(m);
@@ -343,6 +406,7 @@ vp.addEventListener('contextmenu', (e) => {
   }
 }, true);
 
+$('editMirrorApply').addEventListener('click',applyMirror);
 $('maskMirror').addEventListener('change', (e) => {
   if (mk.creating) {
     if (mk.creating.saving) return;
@@ -353,6 +417,13 @@ $('maskMirror').addEventListener('change', (e) => {
   }
   const m = maskById(mk.sel);
   if (!m) return;
+  if (freeMesh(m)) {
+    showMirror(m,e.target.checked);
+    mk.dirty.add(m.id);
+    updateMaskBar();
+    return;
+  }
+  if (mk.modal || mk.drag || mk.knife || mk.modPreview || mk.joinPending) { updateMaskBar(); return; }
   pushHistory(m, snapshot(m));
   m.mirror = e.target.checked;
   if (m.mirror) autoPair(m);

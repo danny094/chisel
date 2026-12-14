@@ -15,10 +15,12 @@ export function fromServer(g, positions = new Map()) {
   return { color: '#F5B041', ...g, pts };
 }
 
-export function editedPoints(g, removed) {
+export function editedPoints(g, removed, inserted = null) {
   const kept = g.points.filter((_, i) => i !== removed);
+  if (inserted !== null) kept.splice(inserted, 0, null);  // a new point: nothing saved for it yet
   return g.pts.map((q, i) => {
     const old = kept[i];
+    if (!old) return { p: toBlender(q.p), smooth: !!q.smooth };
     // Preserve saved coordinates with more precision than the viewer's input.
     const p = q.p.equals(toThree(old.p)) ? old.p : toBlender(q.p);
     return { ...old, p, smooth: !!q.smooth };

@@ -12,9 +12,10 @@ import { editActive } from './pick.js';
 import { snapLabel } from './snap.js';
 import { createGuide, deleteGuide, emit, gl, guideById, onGuides, patchGuide, removePoint, undoGuideMove } from './state.js';
 
-// a key in a text field belongs to the field; checkboxes and buttons (Spiegeln X, the + in the layers) do not hold it
-export const typing = (t) => !!t.closest?.('textarea, select, [contenteditable="true"]')
-  || (t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range', 'color', 'submit'].includes(t.type));
+// a key in a text field belongs to the field; checkboxes, sliders and buttons do not hold it (core.js)
+// imported as well as re-exported: the keydown handler below uses it in this module too
+import { isTyping as typing } from '../core.js';
+export { typing };
 
 let statusTimer = 0;
 export function guideStatus(text, error = false) {
@@ -38,7 +39,7 @@ export function showAngle() {
 }
 
 export function setGuideTool(on) {
-  if (on && ui.mode !== 'full') return;
+  if (on && (ui.mode !== 'full' || document.body.dataset.meshMode === 'edit')) return;
   if (on) { cancelCreate(); selectMask(null); }
   if (!on && gl.draft) finishDraft(false);  // "Fertig" or L keeps what was drawn; only Esc throws it away
   if (!on) { gl.hover = null; gl.axis = null; gl.selPt = null; gl.snap = null; }

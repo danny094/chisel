@@ -5,7 +5,7 @@
 // in metres along the locked axis (- flips). Click or Enter keeps it, right click or Esc puts everything back.
 // A free single point slides on the surface; a free whole line moves parallel to the screen.
 import * as THREE from 'three';
-import { $ } from '../core.js';
+import { $, hooks } from '../core.js';
 import { rayFrom, surfaceHit } from '../masks/surface.js';
 import { raycaster } from '../notes.js';
 import { camera, controls, renderer, toThree, vp } from '../scene.js';
@@ -74,6 +74,8 @@ function show(d) {
   const snap = gl.snap ? ` · eingerastet ${snapLabel()}` : '';
   $('guideAngle').textContent = `G · ${what}${ax}${num} · Weg ${d.length().toFixed(3)} m${snap}`;
 }
+
+(hooks.webglPause ||= []).push(() => { if (grab.on) end(false); grab.eatMenu = false; });
 
 function end(keep) {
   if (!keep) grab.idx.forEach((i, k) => { grab.g.pts[i].p.copy(grab.orig[k]); });

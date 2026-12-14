@@ -44,6 +44,31 @@ export function topology(vertexCount, faces, mode) {
   return { ids, has: id => neighbours.has(id), next: id => [...neighbours.get(id)].sort(compare) };
 }
 
+// Walk the strip across the clicked edge in both directions. At a pole
+// the opposite edge of a quad is still unique. Never guess across a triangle,
+// a boundary or an edge with more than two incident faces.
+export function faceLoop(faces, edges, a, b) {
+  const seed = edgeKey(a,b);
+  const start = edges.get(seed) || [];
+  const result = new Set();
+  if (start.length > 2) return result;
+  for (let fi of start) {
+    let incoming = seed;
+    while (!result.has(fi)) {
+      const f = faces[fi];
+      if (f.length !== 4 || new Set(f).size !== 4) break;
+      const i = f.findIndex((v,k) => edgeKey(v,f[(k+1)%4]) === incoming);
+      if (i < 0) break;
+      result.add(fi);
+      incoming = edgeKey(f[(i+2)%4],f[(i+3)%4]);
+      const pair = edges.get(incoming);
+      if (pair?.length !== 2) break;
+      fi = pair[0] === fi ? pair[1] : pair[0];
+    }
+  }
+  return result;
+}
+
 // Breadth first: fewest topology steps. Equal-length routes use ascending element IDs.
 export function pathsFrom(graph, start) {
   const parent = new Map();

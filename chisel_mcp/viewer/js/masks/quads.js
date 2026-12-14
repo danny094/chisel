@@ -4,6 +4,7 @@
 // cutting the best quad off an n-gon, joining triangle pairs.
 import * as THREE from 'three';
 import { splitFace } from './edit.js';
+import { copyGroup } from './facegroups.js';
 import { edgesOf } from './pick.js';
 import { ekey } from './state.js';
 
@@ -92,13 +93,13 @@ export function trisToQuads(m, opt = {}) {  // opt.inside(face): only faces it a
     }
     if (!best) break;
     const drop = new Set(best.fs);
-    const add = [best.quad];
+    const add = [copyGroup(m.faces[best.fs[0]], best.quad)];
     if (m.mirror) {  // the same pair on the other side (else the sides drift apart and mirroring stops working)
       const [a, r2, b, r1] = best.quad;
       const want = new Set([a, r2, b, r1].map((i) => m.mir[i]));
       if (want.size === 4 && ![...want].every((i) => [a, r2, b, r1].includes(i))) {
         const tw = m.faces.map((f, i) => [f, i]).filter(([f, i]) => f.length === 3 && !drop.has(i) && f.every((x) => want.has(x)));
-        if (tw.length === 2) { tw.forEach(([, i]) => drop.add(i)); add.push([m.mir[r1], m.mir[b], m.mir[r2], m.mir[a]]); }
+        if (tw.length === 2) { tw.forEach(([, i]) => drop.add(i)); add.push(copyGroup(tw[0][0], [m.mir[r1], m.mir[b], m.mir[r2], m.mir[a]])); }
       }
     }
     m.faces = m.faces.filter((_, i) => !drop.has(i));

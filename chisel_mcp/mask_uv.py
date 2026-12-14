@@ -9,10 +9,12 @@ mask (named after its folder path, in the mask's colour), an "ID" colour attribu
 layout as a picture, to the project's exports folder. The temporary object is always removed again.
 """
 
+from contextlib import contextmanager
+
 import bpy
 import bmesh
 
-from .blender_ops import ToolError, ensure_object_mode, op_ctx
+from .blender_ops import ToolError, op_ctx
 from .mask_objects import _paths
 
 TMP = "chisel_uv_tmp"
@@ -48,8 +50,27 @@ def _build(masks):
     return obj, where
 
 
+@contextmanager
+def _temporary_mesh(masks):
+    with op_ctx():
+        if bpy.context.mode != "OBJECT":
+            raise ToolError("Switch Blender to Object Mode to preview or export UVs.")
+        layer = bpy.context.view_layer
+        active = layer.objects.active
+        selected = [obj for obj in layer.objects if obj.select_get()]
+        temp, where = _build(masks)
+        try:
+            yield temp, where
+        finally:
+            if layer.objects.active == temp and temp.mode != "OBJECT":
+                bpy.ops.object.mode_set(mode="OBJECT")
+            _drop(temp)
+            for obj in layer.objects:
+                obj.select_set(obj in selected)
+            layer.objects.active = active
+
+
 def _unwrap(obj):
-    ensure_object_mode()
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
     obj.select_set(True)
@@ -74,8 +95,7 @@ def layout(project, ids=None):
     """{masks: [{id, name, path, color, faces: [[[u, v] per corner] or None per mask face]}]}"""
     masks = _pick(project, ids)
     paths = _paths(project.folders())
-    obj, where = _build(masks)
-    try:
+    with _temporary_mesh(masks) as (obj, where):
         _unwrap(obj)
         me = obj.data
         uv = me.uv_layers.active.data
@@ -84,8 +104,6 @@ def layout(project, ids=None):
         for poly, (k, j) in zip(me.polygons, where):
             out[k]["faces"][j] = [[round(uv[li].uv[0], 6), round(uv[li].uv[1], 6)] for li in poly.loop_indices]
         return {"masks": out}
-    finally:
-        _drop(obj)
 
 
 def _hex_rgb(color):
@@ -100,52 +118,52 @@ def export(project, ids=None, fmt="glb", stem="masks_uv"):
         raise ToolError("format must be glb, obj or fbx")
     masks = _pick(project, ids)
     paths = _paths(project.folders())
-    obj, where = _build(masks)
     made = []
+    mats = []
     try:
-        _unwrap(obj)
-        me = obj.data
-        for m in masks:  # one material per mask, named after its folder path, in its colour
-            name = "/".join(p for p in (paths.get(m["folder"], ""), m["name"]) if p)
-            mat = bpy.data.materials.new(name)
-            rgb = _hex_rgb(m.get("color"))
-            mat.diffuse_color = (*rgb, 1.0)
-            mat.use_nodes = True
-            bsdf = mat.node_tree.nodes.get("Principled BSDF")
-            if bsdf is not None:
-                bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
-            me.materials.append(mat)
-        ids_attr = me.color_attributes.new("ID", "BYTE_COLOR", "CORNER")  # an ID map for texturing tools
-        for poly, (k, _j) in zip(me.polygons, where):
-            poly.material_index = k
-            rgb = _hex_rgb(masks[k].get("color"))
-            for li in poly.loop_indices:
-                ids_attr.data[li].color = (*rgb, 1.0)
-        obj.name = stem
-        folder = project.exports_dir
-        folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"{stem}.{fmt}"
-        for o in bpy.context.view_layer.objects:
-            o.select_set(o is obj)
-        bpy.context.view_layer.objects.active = obj
-        with op_ctx():
-            if fmt == "glb":
-                bpy.ops.export_scene.gltf(filepath=str(target), export_format="GLB", use_selection=True)
-            elif fmt == "obj":
-                bpy.ops.wm.obj_export(filepath=str(target), export_selected_objects=True, export_uv=True,
-                                      export_materials=True, export_colors=True)
-            else:
-                bpy.ops.export_scene.fbx(filepath=str(target), use_selection=True)
-        made.append(target.name)
-        if fmt == "obj" and (folder / f"{stem}.mtl").is_file():
-            made.append(f"{stem}.mtl")  # the colours of the materials
-        made += _layout_picture(obj, folder / f"{stem}_layout")
-        return {"files": sorted(set(made)), "folder": str(folder)}
+        with _temporary_mesh(masks) as (obj, where):
+            _unwrap(obj)
+            me = obj.data
+            for m in masks:  # one material per mask, named after its folder path, in its colour
+                name = "/".join(p for p in (paths.get(m["folder"], ""), m["name"]) if p)
+                mat = bpy.data.materials.new(name)
+                mats.append(mat)
+                rgb = _hex_rgb(m.get("color"))
+                mat.diffuse_color = (*rgb, 1.0)
+                mat.use_nodes = True
+                bsdf = mat.node_tree.nodes.get("Principled BSDF")
+                if bsdf is not None:
+                    bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
+                me.materials.append(mat)
+            ids_attr = me.color_attributes.new("ID", "BYTE_COLOR", "CORNER")  # an ID map for texturing tools
+            for poly, (k, _j) in zip(me.polygons, where):
+                poly.material_index = k
+                rgb = _hex_rgb(masks[k].get("color"))
+                for li in poly.loop_indices:
+                    ids_attr.data[li].color = (*rgb, 1.0)
+            obj.name = stem
+            folder = project.exports_dir
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / f"{stem}.{fmt}"
+            for o in bpy.context.view_layer.objects:
+                o.select_set(o is obj)
+            bpy.context.view_layer.objects.active = obj
+            with op_ctx():
+                if fmt == "glb":
+                    bpy.ops.export_scene.gltf(filepath=str(target), export_format="GLB", use_selection=True)
+                elif fmt == "obj":
+                    bpy.ops.wm.obj_export(filepath=str(target), export_selected_objects=True, export_uv=True,
+                                          export_materials=True, export_colors=True)
+                else:
+                    bpy.ops.export_scene.fbx(filepath=str(target), use_selection=True)
+            made.append(target.name)
+            if fmt == "obj" and (folder / f"{stem}.mtl").is_file():
+                made.append(f"{stem}.mtl")  # the colours of the materials
+            made += _layout_picture(obj, folder / f"{stem}_layout")
+            return {"files": sorted(set(made)), "folder": str(folder)}
     finally:
-        mats = list(obj.data.materials)
-        _drop(obj)
         for mat in mats:
-            if mat and mat.users == 0:
+            if mat.users == 0:
                 bpy.data.materials.remove(mat)
 
 
@@ -155,6 +173,10 @@ def _layout_picture(obj, base):
         bpy.ops.object.mode_set(mode="EDIT")
         bpy.ops.mesh.select_all(action="SELECT")
         try:
+            if bpy.app.background:
+                bpy.ops.uv.export_layout(filepath=str(base) + ".svg", mode="SVG", size=(2048, 2048), opacity=0.4,
+                                         export_all=True)
+                return [base.name + ".svg"]
             bpy.ops.uv.export_layout(filepath=str(base) + ".png", mode="PNG", size=(2048, 2048), opacity=0.4,
                                      export_all=True)
             name = base.name + ".png"

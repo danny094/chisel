@@ -6,6 +6,7 @@ import { maskStatus, updateMaskBar } from './bar.js';
 import { compact, pushHistory, restore, snapshot } from './edit.js';
 import './checkpanel.js';  // the "Prüfen" panel under "Ordnen"
 import './quadrangulate.js';
+import './seamjoin.js';  // "Nähte angleichen": borders of neighbouring masks get the same points
 import './uvpane.js';
 import './modview.js';  // the bevel modifiers' preview, computed by Blender
 import './modpanel.js';  // "Modifier": the bevel rows
@@ -76,16 +77,25 @@ export function runCleanup() {
     return;
   }
   if (!out.merged && !out.loose && !out.faces) {
-    maskStatus('Aufgeräumt: nichts zu tun.');
+    if (!$('cleanDelete').checked) {
+      maskStatus('Aufgeräumt: nichts zu tun.');
+    } else {
+      const used=new Set(m.faces.flat());
+      maskStatus(used.size<m.v.length
+        ? 'Keine löschbaren losen Punkte. Schnitt- und Spiegelpunkte bleiben geschützt.'
+        : 'Keine losen Punkte. Pole und verbundene Randpunkte gehören zum Netz.');
+    }
     return;
   }
+  mk.hover=mk.pick=mk.pathPreview=null;
   pushHistory(m,before);
   m.preciseFormEdit = true;
   mk.dirty.add(m.id);
   if (!saveMask(m, {}, { topologyOnly:true })) return;
   renderFolders();
   updateMaskBar();
-  maskStatus(`Aufgeräumt: ${out.merged} doppelte Punkte verbunden, ${out.faces} Flächen und ${out.loose} lose Punkte entfernt.`);
+  if (!out.merged && !out.faces && out.loose===1) maskStatus('Ein loser Punkt entfernt.');
+  else maskStatus(`Aufgeräumt: ${out.merged} doppelte Punkte verbunden, ${out.faces} Flächen und ${out.loose} lose Punkte entfernt.`);
 }
 $('cleanRun').addEventListener('click', runCleanup);
 $('cleanPoles').addEventListener('change', (e) => { mk.showPoles = e.target.checked; if (mk.sel) mk.dirty.add(mk.sel); });

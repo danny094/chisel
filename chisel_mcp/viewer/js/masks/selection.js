@@ -5,7 +5,7 @@ import { endpoints, pathsFrom, topology } from './selectpath.js';
 
 // The selected IDs are authoritative. selPts remains the vertex union for existing edit commands.
 let current = null;
-export const pathGesture = e => e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey;
+export const pathGesture = e => (e.ctrlKey || e.metaKey) && !e.altKey;
 const stamp = m => JSON.stringify([m.v.length, m.faces]);
 
 export function clearElements() {
@@ -28,10 +28,15 @@ export function selectionFor(m) {
 
 export function setElements(m, ids, anchor = null, loose = new Set()) {
   const mode = mk.selMode;
-  const selected = new Set(ids);
+  const scope = m.isolation;
+  const selected = new Set(scope ? [...ids].filter(i => scope[mode].has(i)) : ids);
+  if (scope && !selected.has(anchor)) anchor = null;
+  if (scope) loose = new Set([...loose].filter(i => scope.v.has(i)));
+  // Endpoints covered by explicit selections are no longer loose points.
+  loose = new Set(loose);
   const vertices = new Set(loose);
   const corners = id => mode === 'v' ? [id] : mode === 'e' ? endpoints(id) : m.faces[id];
-  for (const id of selected) for (const i of corners(id)) vertices.add(i);
+  for (const id of selected) for (const i of corners(id)) { vertices.add(i); loose.delete(i); }
   mk.selPts = new Set(vertices);
   current = { mask: m, mode, signature: stamp(m), selected, anchor, loose, vertices, union: mk.selPts, route: null };
   mk.pathPreview = null;
@@ -52,6 +57,6 @@ export function toggleElement(m, id, add) {
 export function pathTo(m, id) {
   const selection = selectionFor(m);
   if (selection?.anchor == null || id == null) return null;
-  selection.route ||= pathsFrom(topology(m.v.length, m.faces, selection.mode), selection.anchor);
+  selection.route ||= pathsFrom(topology(m.v.length, m.isolation ? m.faces.map((f,i) => m.isolation.f.has(i) ? f : []) : m.faces, selection.mode), selection.anchor);
   return selection.route(id);
 }

@@ -32,8 +32,12 @@ def update_points(guides, old, new, changes):
     previous = before
     if len(before) != len(after):
         removed = changes.get("removed")
+        inserted = changes.get("inserted")
         if type(removed) is int and 0 <= removed < len(before) and len(before) == len(after) + 1:
             previous = before[:removed] + before[removed + 1:]
+        elif type(inserted) is int and 0 <= inserted < len(after) and len(after) == len(before) + 1:
+            # a new point (double click on the line): it has no node; the others keep theirs
+            previous = before[:inserted] + [{}] + before[inserted:]
         elif any(p.get("node") for p in before):
             raise ValueError("Cannot identify the remaining connected endpoints.")
         else:

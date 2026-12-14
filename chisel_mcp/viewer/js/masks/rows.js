@@ -74,6 +74,7 @@ export function maskRow(m, depth) {
   const name = document.createElement('span');
   name.className = 'name';
   name.textContent = m.name;
+  name.dataset.noi18nText = '';
   name.title = 'Doppelklick zum Umbenennen';
   const rename = () => inlineRename(name, m.name, 40, (n) => patchMask(m, { name: n }));
   name.addEventListener('dblclick', (e) => { e.stopPropagation(); rename(); });
@@ -84,12 +85,14 @@ export function maskRow(m, depth) {
   const ren = document.createElement('button');
   ren.type = 'button';
   ren.className = 'mini';
+  ren.dataset.editAction = 'rename';
   ren.textContent = '✎';
   ren.setAttribute('aria-label', `Maske „${m.name}“ umbenennen`);
   ren.addEventListener('click', (e) => { e.stopPropagation(); rename(); });
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'mini';
+  del.dataset.editAction = 'delete';
   del.textContent = '×';
   del.setAttribute('aria-label', `Maske „${m.name}“ löschen`);
   del.addEventListener('click', (e) => { e.stopPropagation(); deleteMask(m); });

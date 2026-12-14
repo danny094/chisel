@@ -16,6 +16,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 
 from . import mask_bevel, mask_objects, surface_smooth
+from .face_groups import GROUP_ATTR
 
 NETS = "Chisel Netze"
 FROM_KEY = "chisel_from_mask"
@@ -170,7 +171,7 @@ def _subdivide(V, faces, target_len, fixed_cuts=None, straight=(), held=None):
     return out, new_faces, sorted(set(cuts_of.values())), owner
 
 
-def _joined_cage(masks, free_faces=None, straight=None, smooth=None):
+def _joined_cage(masks, free_faces=None, straight=None, smooth=None, groups=None):
     """the cages of several masks as ONE cage: points of neighbouring masks that lie on the same spot (the viewer
     snaps a point onto the other mask's point) become one point, so their common border is shared. Also returns
     the mask index of every cage face, which masks use each point and the near misses (border points < 3 mm
@@ -220,6 +221,8 @@ def _joined_cage(masks, free_faces=None, straight=None, smooth=None):
                     free_faces.add(len(faces))
                 faces.append(ff)
                 part.append(k)
+                if groups is not None:
+                    groups.append(m["face_groups"][fi] if m.get("face_groups") is not None else 0)
                 planes = {rigid[i] if i < len(rigid) else -1 for i in f}
                 r = min(planes)
                 flat.append((Vector(planes_m[r]["o"]), Vector(planes_m[r]["n"]).normalized())
@@ -266,28 +269,43 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
         masks.append(mask_bevel.with_modifiers(mask))  # visible bevel modifiers, by Blender's bmesh bevel
     if not masks:
         raise ValueError("No mask given.")
+    free_polygon = len(masks) == 1 and masks[0].get("space") and masks[0].get("face_groups") is not None
     targets = {}
-    for mask in masks:
+    for mask in ([] if free_polygon else masks):
         t = _target(mask)
         if t is None:
             raise ValueError(f"No model object under the mask '{mask['name']}' to lay the net onto.")
         targets.setdefault(t.name, []).append(mask["name"])
     if len(targets) > 1:
         raise ValueError(f"The masks lie on different objects {targets}: make one net per object.")
-    target = bpy.data.objects[next(iter(targets))]
-    tree = _bvh(target)
+    target = bpy.data.objects[next(iter(targets))] if targets else None
+    tree = _bvh(target) if target is not None else None
 
     free_faces, straight, held, smooth_cage = set(), set(), set(), {}
-    cage_v, cage_f, cage_part, cage_use, near, cage_flat = _joined_cage(masks, free_faces, straight, smooth_cage)
+    grouped = any(mask.get("face_groups") is not None for mask in masks)
+    cage_groups = [] if grouped else None
+    if free_polygon:
+        mask = masks[0]
+        cage_v, cage_f = list(map(Vector, mask["verts"])), mask["faces"]
+        cage_part, cage_flat = [0]*len(cage_f), [None]*len(cage_f)
+        cage_groups = mask["face_groups"]
+        free_faces.update(range(len(cage_f)))
+    else:
+        cage_v, cage_f, cage_part, cage_use, near, cage_flat = _joined_cage(masks, free_faces, straight, smooth_cage, cage_groups)
     lengths = sorted((Vector(m["verts"][f[k]]) - Vector(m["verts"][f[(k + 1) % len(f)]])).length
                      for m in sharp for f in m["faces"] for k in range(len(f)))
     median = lengths[len(lengths) // 2] if lengths else 0.01
     target_len = (edge_mm / 1000.0) if edge_mm else median / 3
-    verts, faces, ring_cuts, owner = _subdivide(cage_v, cage_f, target_len, cuts, straight, held)
+    if free_polygon and not edge_mm and cuts is None:
+        target_len = median
+        verts, faces, ring_cuts, owner = cage_v, cage_f, [], range(len(cage_f))
+    else:
+        verts, faces, ring_cuts, owner = _subdivide(cage_v, cage_f, target_len, cuts, straight, held)
 
     bm = bmesh.new()
     vs = [bm.verts.new(v) for v in verts]
     part_layer = bm.faces.layers.int.new(PART_ATTR)
+    group_layer = bm.faces.layers.int.new(GROUP_ATTR) if grouped else None
     rigid_v = {}  # point of a face from a rigid (flat) mask face -> its plane: put exactly on it, not on the form
     legacy_constraints = []
     for f, o in zip(faces, owner):
@@ -296,6 +314,8 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
         except ValueError:
             continue  # a duplicate face: skip
         bf[part_layer] = cage_part[o]
+        if group_layer is not None:
+            bf[group_layer] = cage_groups[o]
         if o in free_faces:
             held.update(f)
         if cage_flat[o]:
@@ -319,7 +339,7 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
         return tree if n is None else trees[n]
     # outward like the surface below (the cage was drawn on it)
     out_dir = 0.0
-    for f in bm.faces:
+    for f in (bm.faces if tree else ()):
         hit = tree.find_nearest(f.calc_center_median())
         if hit[1] is not None:
             out_dir += f.normal.dot(hit[1])
@@ -371,7 +391,7 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
     edges = [e.calc_length() for e in bm.edges]
     dev = 0.0
     for v in bm.verts:
-        loc = tree_of(v).find_nearest(v.co)[0]
+        loc = tree_of(v).find_nearest(v.co)[0] if tree else None
         if loc is not None:
             dev = max(dev, (loc - v.co).length)
     stats = {"verts": len(bm.verts), "faces": len(bm.faces), "quads": quads, "other_faces": len(bm.faces) - quads,
@@ -379,7 +399,7 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
              "edge_mm_mean": round(sum(edges) / len(edges) * 1000, 2) if edges else 0,
              "edge_mm_min": round(min(edges) * 1000, 2) if edges else 0,
              "edge_mm_max": round(max(edges) * 1000, 2) if edges else 0,
-             "off_surface_mm_max": round(dev * 1000, 3), "lies_on": target.name}
+             "off_surface_mm_max": round(dev * 1000, 3), "lies_on": target.name if target is not None else None}
     if smooth_v:
         stats["smooth_points"] = len(smooth_v)  # on the smoothed model (binding "Glatt"), measured against it
     if len(masks) > 1:
@@ -406,12 +426,13 @@ def densify(project, mask_ids, edge_mm=None, cuts=None, smooth=3, name=None):
     bm.to_mesh(me)
     bm.free()
     for p in me.polygons:
-        p.use_smooth = True
+        p.use_smooth = not free_polygon
     obj = bpy.data.objects.new(name, me)
     obj[FROM_KEY] = key
     obj["chisel_net_masks"] = [m["name"] for m in masks]  # face attribute chisel_net_part = index in this list
     obj["chisel_net_edge_mm"] = round(target_len * 1000, 3)
-    obj["chisel_retopo_source"] = target.name  # normal_bake / texture_bake take details and color from here
+    if target is not None:
+        obj["chisel_retopo_source"] = target.name  # normal_bake / texture_bake take details and color from here
     coll = bpy.data.collections.get(NETS)
     if coll is None:
         coll = bpy.data.collections.new(NETS)

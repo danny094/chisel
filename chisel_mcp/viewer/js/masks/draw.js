@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
+import { freeMesh } from './workmode.js';
+import { bevelLines } from './bevellines.js';
+import { mirrorVisible, mirrorPlaneFor } from './editmirror.js';
+import { cageTest } from './cagevisibility.js';
+import { groupColor } from './facegroups.js';
 import { meshForDraw } from './modview.js';
 import { drawChecks } from './checkview.js';
 import { rigidEnforce } from './rigid.js';
@@ -58,7 +63,7 @@ export function maskNormals(m) {
   // on a rounded edge (a roof rim), so neighbouring points got normals up to 173 degrees apart.
   const vn = m.v.map(() => new THREE.Vector3());
   const sn = [];  // the surface normal under each point, asked once per point (not once per face corner)
-  const surfN = (i) => { if (sn[i] === undefined) sn[i] = surfSnap(m.v[i]).n; return sn[i]; };
+  const surfN = (i) => { if (sn[i] === undefined) sn[i] = m.grouped && m.space ? null : surfSnap(m.v[i]).n; return sn[i]; };
   const root = m.v.map((_, i) => i);
   const find = (i) => { while (root[i] !== i) { root[i] = root[root[i]]; i = root[i]; } return i; };
   for (const f of m.faces) for (const i of f) root[find(i)] = find(f[0]);
@@ -90,12 +95,12 @@ export function maskNormals(m) {
   }
   let len = 0; let cnt = 0;
   for (const f of m.faces) for (let k = 0; k < f.length; k++) { len += m.v[f[k]].distanceTo(m.v[f[(k + 1) % f.length]]); cnt++; }
-  const edge = cnt ? len / cnt : mk.surface.r * 0.02;
+  const edge = cnt ? len / cnt : (mk.surface?.r ?? 1) * 0.02;
   // the net is drawn where Blender has it: no lift along the normals (that moved neighbouring points apart where the
   // normals differ); "Vor der Form" keeps it in front along the view rays, which changes no shape. Only the person's
   // own "Abstand" (a shell offset) still lifts it.
   const lift = extraLift();
-  return { vn, reach: Math.max(edge * 0.6, mk.surface.r * 0.01), lift };
+  return { vn, reach: Math.max(edge * 0.6, (mk.surface?.r ?? 1) * 0.01), lift };
 }
 // Every sample of the net is laid onto the original ALONG the net's own smooth normal (a shrinkwrap in project
 // mode): it follows the form, and unlike "closest point" it cannot jump between the two sides of a hollow
@@ -155,16 +160,20 @@ function sharedBorder(m, P, vn, lift) {
 }
 
 // the smooth skin over a list of triangles, N steps per side (also used for the chosen faces, selview.js)
-export function skinGeometry(tris, N, at) {
+export function skinGeometry(tris, N, at, colors = null) {
   const pos = [];
+  const rgb = [];
+  let ti = 0;
   const index = [];
   for (const [ta, tb, tc] of tris) {
+    const color = colors?.[ti++];
     const row = [];
     for (let i = 0; i <= N; i++) {
       row.push(pos.length / 3);
       for (let j = 0; j <= N - i; j++) {
         const q = at(ta, tb, tc, 1 - (i + j) / N, i / N, j / N);
         pos.push(q.x, q.y, q.z);
+        if (color) rgb.push(color.r,color.g,color.b);
       }
     }
     for (let i = 0; i < N; i++) {
@@ -179,16 +188,39 @@ export function skinGeometry(tris, N, at) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(index);
+  if (colors) g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
   return g;
 }
 
+// A visible, unambiguous pick target even when another face covers the
+// whole projected polygon. Keep the dot inside concave n-gons as well.
+function faceCenter(face, triangles, points) {
+  const mean = ids => ids.reduce((p,i) => p.add(points[i]), new THREE.Vector3()).multiplyScalar(1/ids.length);
+  if (face.length === 3) return mean(face);
+  const center = mean(face);
+  const triangle = new THREE.Triangle();
+  let largest = 0, inside = null;
+  for (const [a,b,c] of triangles) {
+    triangle.set(points[a],points[b],points[c]);
+    if (triangle.containsPoint(center)) return center;
+    const area = triangle.getArea();
+    if (area > largest) { largest = area; inside = [a,b,c]; }
+  }
+  return inside ? mean(inside) : center;
+}
+
 export function buildMaskView(base) {
+  const scope = base.id === mk.sel && base.isolation;
+  const ready = scope || base.groupPreview ? base : meshForDraw(base);
+  // Only replace the shaded surface. Control points, wire, visibility tests,
+  // hover, face centres and all selection indices stay on the same base mesh.
+  const separate = freeMesh(base) && !!mk.sel && ready && ready!==base;
+  const m = separate ? base : ready ?? base;
   disposeMaskView(base.id);
-  const m = meshForDraw(base);
-  if (!m) return;
-  if (m === base) rigidEnforce(m);  // rigid points on their planes, new points decided (rigid.js)
+  if (ready === base && !freeMesh(m)) rigidEnforce(m);  // rigid points on their planes, new points decided (rigid.js)
   const group = new THREE.Group();
   group.userData.mask = m.id;
+  group.userData.preview = ready && ready!==base ? ready : null;
   group.userData.evaluated = m === base ? null : m;
   const sel = m.id === mk.sel;
   const picked = !mk.sel && mk.objSel.has(m.id);  // Object Mode: chosen = orange outline, the active one lighter
@@ -197,23 +229,76 @@ export function buildMaskView(base) {
   // the points exactly as stored (and as Blender builds the mask object), faces flat between them (skin.js ALPHA)
   const P = m.v.map((p) => p.clone());
   sharedBorder(m, P, vn, lift);
-  const tris = m.faces.flatMap((f) => faceTriangles(m, f));
+  if (scope) group.userData.scope = scope;
+  const faceTris = m.faces.map((f,i) => scope && !scope.f.has(i) ? [] : faceTriangles(m,f));
+  const tris = faceTris.flat();
+  const polygon = !!m.grouped;
+  const seen = new Map();
+  const displayed = scope ? m.faces.filter((_,i) => scope.f.has(i)) : m.faces;
+  for (const f of displayed) for (let k = 0; k < f.length; k++) {
+    const key = ekey(f[k], f[(k + 1) % f.length]);
+    seen.set(key, (seen.get(key) || 0) + 1);
+  }
+  // An open polygon sheet has no solid interior. Both windings are visible,
+  // but still depth-tested, even after extruding toward the back.
+  group.userData.openSheet = polygon && m.space && [...seen.values()].includes(1);
+  const showGroups = polygon && (m.groupPreview || (mk.groupColors ?? true));
+  const palette = new Map();
+  const colors = showGroups ? faceTris.flatMap((parts,i) => {
+    const tone = groupColor(m.faces[i], m.groupPreview?.[i]) || m.color;
+    if (!palette.has(tone)) palette.set(tone,new THREE.Color(tone));
+    return parts.map(() => palette.get(tone));
+  }) : null;
   const N = Math.max(2, Math.min(6, Math.floor(Math.sqrt(40000 / Math.max(tris.length, 1) / 2))));
   const at = (A, B, C, a, b, c) => skinPoint(P[A], P[B], P[C], vn[A], vn[B], vn[C], a, b, c, lift);
   const on = (i) => P[i].clone().addScaledVector(vn[i], lift);  // a point of the net as drawn
   group.userData.skin = { P, vn, lift };  // for previews that have to lie exactly on the drawn net (skinline.js)
-  const skin = skinGeometry(tris, N, at);
+  const skin = skinGeometry(tris, polygon ? 1 : N, at, colors);
   const dim = !!mk.sel && !sel;  // Edit Mode: the other masks step back (Blender's "Fade Inactive Geometry")
   if (skin) {
-    const fill = new THREE.Mesh(skin, withPull(new THREE.MeshBasicMaterial({ color, transparent: true, opacity: (sel || picked ? 0.5 : 0.38) * (mk.xray ? 0.6 : 1) * (dim ? 0.45 : 1), depthTest: !mk.xray,
-      side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -600 })));  // wins over skin bumps between samples
+    const fill = new THREE.Mesh(skin, withPull(new THREE.MeshBasicMaterial({ color: showGroups ? 0xffffff : color, vertexColors: showGroups, transparent: !polygon || mk.xray, opacity: polygon && !mk.xray ? 1 : (sel || picked ? 0.5 : 0.38) * (mk.xray ? 0.42 : 1) * (dim ? 0.45 : 1), depthTest: !mk.xray,
+      side: polygon && !group.userData.openSheet && !mk.xray ? THREE.FrontSide : THREE.DoubleSide, depthWrite: polygon && !mk.xray, polygonOffset: true, polygonOffsetFactor: polygon ? 1 : -4, polygonOffsetUnits: polygon ? 1 : -600 })));  // wins over skin bumps between samples
     fill.renderOrder = 6;
     group.add(fill);
-  }
-  const seen = new Map();
-  for (const f of m.faces) for (let k = 0; k < f.length; k++) {
-    const key = ekey(f[k], f[(k + 1) % f.length]);
-    seen.set(key, (seen.get(key) || 0) + 1);
+    let displayed = skin;
+    if (separate) {
+      const resultTris = [], tones = [];
+      ready.faces.forEach(f => {
+        const tone = new THREE.Color(groupColor(f) || ready.color);
+        for (const tri of faceTriangles(ready,f)) { resultTris.push(tri); tones.push(tone); }
+      });
+      const result = skinGeometry(resultTris,1,(a,b,c,x,y,z) =>
+        ready.v[a].clone().multiplyScalar(x).addScaledVector(ready.v[b],y).addScaledVector(ready.v[c],z),
+        showGroups ? tones : null);
+      if (result) {
+        displayed=result;
+        fill.visible=false; // keep it for cageTest; no second layer of faces
+        const surface=new THREE.Mesh(result,fill.material.clone());
+        surface.renderOrder=fill.renderOrder;
+        group.add(surface);
+        if (sel) {
+          const wires=bevelLines(ready,mk.xray);
+          if (wires) group.add(wires);
+        }
+      }
+    }
+    const plane=sel && mirrorVisible(base) && mirrorPlaneFor(base);
+    if (plane) {
+      const ghost = new THREE.Mesh(displayed.clone(), new THREE.MeshBasicMaterial({
+        color:0x7de3c2, transparent:true, opacity:.34, depthWrite:false, side:THREE.DoubleSide
+      }));
+      const {x,y,z,d}=plane;
+      ghost.matrixAutoUpdate=false;
+      ghost.matrix.set(
+        1-2*x*x,-2*x*y,-2*x*z,2*d*x,
+        -2*x*y,1-2*y*y,-2*y*z,2*d*y,
+        -2*x*z,-2*y*z,1-2*z*z,2*d*z,
+        0,0,0,1);
+      ghost.name='Edit mirror preview';
+      ghost.renderOrder=6;
+      group.add(ghost);
+    }
+    if (sel) group.userData.cageVisible = cageTest(fill);
   }
   const inner = [];
   const border = [];
@@ -234,7 +319,7 @@ export function buildMaskView(base) {
   }
   group.userData.epoly = epoly;
   const hot = mk.uvHot === m.id;  // pointed at in the UV view (uvpane.js)
-  const lineColor = hot ? new THREE.Color(0x7de3c2) : sel ? new THREE.Color(0xffffff) : picked ? new THREE.Color(mk.active === m.id ? 0xffb347 : 0xf06a0f)
+  const lineColor = sel && mk.xray ? new THREE.Color(0xd2dce2) : polygon && !picked ? new THREE.Color(0x343638) : hot ? new THREE.Color(0x7de3c2) : sel ? new THREE.Color(0xffffff) : picked ? new THREE.Color(mk.active === m.id ? 0xffb347 : 0xf06a0f)
     : color.clone().lerp(new THREE.Color(0xffffff), 0.35);
   for (const [arr, op] of [[inner, sel ? 0.55 : picked ? 0.5 : 0.4], [border, sel || picked ? 1 : 0.8]]) {
     if (!arr.length) continue;
@@ -243,13 +328,25 @@ export function buildMaskView(base) {
     const lines = new THREE.LineSegments(g, withPull(new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: dim ? op * 0.45 : op, depthTest: !mk.xray })));
     lines.renderOrder = 7;
     group.add(lines);
-    if (!mk.xray) {  // where a bump of the model rises over the smooth skin, the net still shows, faintly
+    if (!mk.xray && !polygon) {  // where a bump of the model rises over the smooth skin, the net still shows, faintly
       const ghost = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: lineColor, transparent: true, opacity: op * 0.22, depthTest: false }));
       ghost.renderOrder = 5;
       group.add(ghost);
     }
   }
   group.userData.vpos = m.v.map((p, i) => on(i));
+  if (sel && (mk.xray || polygon)) {
+    const centers = [];
+    m.faces.forEach((f,i) => { if (!scope || scope.f.has(i)) centers[i]=faceCenter(f,faceTris[i],group.userData.vpos); });
+    group.userData.faceCenters = centers;
+  }
+  if (sel && mk.xray) {
+    const dots = new THREE.Points(new THREE.BufferGeometry().setFromPoints(group.userData.faceCenters.filter(Boolean)),
+      dotMaterial(0xf4f5fa, 7, { opacity: 0.9 }));
+    dots.renderOrder = 8;
+    group.userData.faceDots = dots;
+    group.add(dots);
+  }
   group.userData.keys = new Set(m.v.map(pkey));  // which other masks share points with it (see stepMasks)
   const target = !sel && (mk.sel || mk.creating);  // another mask while one is edited: its points are snap targets
   if (sel || target) {  // anchor points: drawn on top, only those in view (see pointVis)
@@ -259,9 +356,9 @@ export function buildMaskView(base) {
     group.userData.points = points;
     group.add(points);
   }
-  if (sel && m === base) bindingTint(group, m, N, at);  // "Glatt" blue, "Frei" violet (bindview.js)
+  if (sel && m === base && !polygon) bindingTint(group, m, N, at);  // "Glatt" blue, "Frei" violet (bindview.js)
   if (sel) {
-    group.userData.selectionContext = { at, on, N, epoly };
+    group.userData.selectionContext = { at, on, N: polygon ? 1 : N, epoly };
     refreshSelection(base, group);
   }
   if (sel) {  // the selection: orange like in Blender, filled by pointVis with the points in view
@@ -271,6 +368,7 @@ export function buildMaskView(base) {
     group.add(sp);
   }
   if (sel) {
+    const helpers = group.userData.pointHelpers = [];
     const mark = [m === base ? mk.pick : null].filter((i) => i != null && m.v[i]);
     if (mark.length) {
       const hg = new THREE.BufferGeometry();
@@ -278,9 +376,10 @@ export function buildMaskView(base) {
       const hp = new THREE.Points(hg, dotMaterial(0x7de3c2, 10));
       hp.renderOrder = 9;
       group.add(hp);
+      helpers.push([hp,mark]);
     }
     const marks = [];
-    for (const f of m.faces) if (f.length !== 4 || isSliver(m, f)) {  // not a quad, or a sliver: a dot in its middle
+    for (const f of displayed) if (f.length !== 4 || isSliver(m, f)) {  // not a quad, or a sliver: a dot in its middle
       const c = f.reduce((a, i) => a.add(m.v[i]), new THREE.Vector3()).multiplyScalar(1 / f.length);
       marks.push(...draped(c).toArray());
     }
@@ -291,28 +390,33 @@ export function buildMaskView(base) {
       pts.renderOrder = 9;
       group.add(pts);
     }
-    const rigidPts = m.rigid ? m.v.flatMap((_, i) => (m.rigid[i] >= 0 ? on(i).toArray() : [])) : [];
+    const rigidIds = m.rigid ? m.v.flatMap((_, i) => m.rigid[i] >= 0 ? [i] : []) : [];
+    const rigidPts = rigidIds.flatMap(i => on(i).toArray());
     if (rigidPts.length) {  // rigid points: blue, so it shows what is flat and what follows the form
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(rigidPts, 3));
       const pts = new THREE.Points(g, dotMaterial(0x5aa9ff, 9, { opacity: 0.9 }));
+      // Only vertex overlays have point IDs. Yellow face centres use their own depth test.
+      helpers.push([pts, rigidIds]);
       pts.renderOrder = 9;
       group.add(pts);
     }
     if (mk.showPoles) {
-      const poles = polesOf(m).flatMap((i) => on(i).toArray());
+      const ids = polesOf(m);
+      const poles = ids.flatMap((i) => on(i).toArray());
       if (poles.length) {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(poles, 3));
         const pts = new THREE.Points(g, dotMaterial(0xff8a3d, 11, { opacity: 0.85 }));
+        helpers.push([pts,ids]);
         pts.renderOrder = 8;
         group.add(pts);
       }
     }
-    if (m === base) drawChecks(group, m, on);  // hits of the "Prüfen" panel
+    if (m === base && !scope) drawChecks(group, m, on);  // hits of the "Prüfen" panel
   }
   group.traverse((o) => { o.raycast = () => {}; });
-  group.visible = maskVisible(m);
+  group.visible = m.id!==mk.presetHidden && maskVisible(m);
   maskGroup.add(group);
   mk.views.set(m.id, group);
   if (sel || target) pointVis(group);

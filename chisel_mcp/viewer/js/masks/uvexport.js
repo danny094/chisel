@@ -3,13 +3,16 @@
 // ---- "UV exportieren" (UV view): Blender writes the masks with their UVs, one material per mask in its colour and
 // an "ID" colour attribute (glb / obj / fbx), plus the UV layout as a picture, to the project's exports folder
 // (mask_uv.py); the footer then offers each file as a download, for painting the texture somewhere else.
-import { $, api, withToken } from '../core.js';
+import { $, api, ui, withToken } from '../core.js';
 
 $('uvExport').addEventListener('click', async () => {
-  const box = $('uvInfo');
+  if ($('uvPane').hidden || $('uvToggle').disabled) return;
+  const box = $('uvInfo'), button = $('uvExport'), project = ui.state?.project;
+  button.disabled = true;
   box.textContent = 'Exportiere …';
   try {
     const r = await api('/api/masks/uv/export', { method: 'POST', body: JSON.stringify({ format: $('uvFormat').value }) });
+    if ($('uvPane').hidden || project !== ui.state?.project) return;
     box.textContent = '';
     const lead = document.createElement('span');
     lead.textContent = 'Exportiert: ';
@@ -22,6 +25,8 @@ $('uvExport').addEventListener('click', async () => {
       box.append(a);
     }
   } catch (err) {
-    box.textContent = 'Export fehlgeschlagen: ' + err.message;
+    if (!$('uvPane').hidden && project === ui.state?.project) box.textContent = 'Export fehlgeschlagen: ' + err.message;
+  } finally {
+    button.disabled = false;
   }
 });

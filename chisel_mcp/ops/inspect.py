@@ -19,7 +19,9 @@ def scene_inspect(project=None):
             "name": o.name,
             "type": o.type,
             "location": r3(o.location),
-            "rotation_deg": r3([math.degrees(a) for a in o.rotation_euler], 2),
+            # the rotation Blender really uses (quaternion / axis-angle objects ignore rotation_euler)
+            "rotation_deg": r3([math.degrees(a) for a in (o.rotation_euler if o.rotation_mode == "XYZ"
+                                                          else o.matrix_basis.to_3x3().to_euler("XYZ"))], 2),
             "scale": r3(o.scale),
             "dimensions": r3(o.dimensions),
             "visible": o.visible_get(),

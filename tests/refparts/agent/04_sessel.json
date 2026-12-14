@@ -1,0 +1,239 @@
+{
+ "views": [
+  {
+   "id": "front",
+   "view": "front",
+   "box": [
+    16,
+    184,
+    328,
+    528
+   ],
+   "kind": "furniture"
+  },
+  {
+   "id": "side",
+   "view": "side",
+   "box": [
+    360,
+    176,
+    672,
+    528
+   ],
+   "kind": "furniture"
+  },
+  {
+   "id": "top",
+   "view": "top",
+   "box": [
+    708,
+    184,
+    1000,
+    504
+   ],
+   "kind": "furniture"
+  }
+ ],
+ "parts": [
+  {
+   "view": "front",
+   "label": "back",
+   "box": [
+    60,
+    184,
+    285,
+    345
+   ]
+  },
+  {
+   "view": "front",
+   "label": "seat",
+   "box": [
+    50,
+    340,
+    295,
+    420
+   ]
+  },
+  {
+   "view": "front",
+   "label": "armrest_R",
+   "box": [
+    16,
+    288,
+    72,
+    320
+   ]
+  },
+  {
+   "view": "front",
+   "label": "armrest_L",
+   "box": [
+    272,
+    288,
+    328,
+    320
+   ]
+  },
+  {
+   "view": "front",
+   "label": "frame",
+   "box": [
+    50,
+    415,
+    295,
+    452
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_FR",
+   "box": [
+    28,
+    318,
+    56,
+    528
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_FL",
+   "box": [
+    288,
+    318,
+    318,
+    528
+   ]
+  },
+  {
+   "view": "side",
+   "label": "back",
+   "box": [
+    540,
+    176,
+    655,
+    355
+   ]
+  },
+  {
+   "view": "side",
+   "label": "seat",
+   "box": [
+    362,
+    340,
+    600,
+    416
+   ]
+  },
+  {
+   "view": "side",
+   "label": "armrest_L",
+   "box": [
+    362,
+    290,
+    645,
+    314
+   ]
+  },
+  {
+   "view": "side",
+   "label": "frame",
+   "box": [
+    400,
+    414,
+    600,
+    452
+   ]
+  },
+  {
+   "view": "side",
+   "label": "leg_FL",
+   "box": [
+    374,
+    305,
+    406,
+    528
+   ]
+  },
+  {
+   "view": "side",
+   "label": "leg_BL",
+   "points": [
+    [
+     650,
+     205
+    ],
+    [
+     670,
+     212
+    ],
+    [
+     640,
+     528
+    ],
+    [
+     612,
+     528
+    ],
+    [
+     597,
+     440
+    ],
+    [
+     615,
+     330
+    ]
+   ]
+  },
+  {
+   "view": "top",
+   "label": "back",
+   "box": [
+    735,
+    200,
+    975,
+    315
+   ]
+  },
+  {
+   "view": "top",
+   "label": "seat",
+   "box": [
+    745,
+    300,
+    965,
+    500
+   ]
+  },
+  {
+   "view": "top",
+   "label": "armrest_R",
+   "box": [
+    708,
+    222,
+    748,
+    502
+   ]
+  },
+  {
+   "view": "top",
+   "label": "armrest_L",
+   "box": [
+    960,
+    222,
+    1000,
+    502
+   ]
+  },
+  {
+   "view": "top",
+   "label": "frame",
+   "box": [
+    728,
+    184,
+    980,
+    208
+   ]
+  }
+ ]
+}

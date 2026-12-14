@@ -21,6 +21,13 @@ function say(md) {
 function build(md) {  // the topology for region or individual, from the faces as they were
   restore(md.m, md.before);
   md.plan = insetFaces(md.m, md.faces, md.individual);
+  if (!md.plan) {
+    mk.modal = null;
+    controls.enabled = true;
+    mk.dirty.add(md.m.id);
+    maskStatus('Die Auswahl berührt sich an einem Punkt. Die Bereiche einzeln einsetzen.', true);
+    return;
+  }
   apply(md);
 }
 function apply(md) {
@@ -41,12 +48,18 @@ export function startInset() {
   const side = ndc.clone();
   side.x += 2 / renderer.domElement.getBoundingClientRect().width;
   const perPixel = side.unproject(camera).distanceTo(c);
-  mk.modal = { kind: 'inset', m, before: snapshot(m), faces, individual: false, t: 0, number: null, perPixel,
+  mk.modal = { kind: 'inset', m, before: snapshot(m), c, faces, individual: false, t: 0, number: null, perPixel,
     lastX: mk.mouse.clientX, sel: new Set(mk.selPts),
     elements: ex ? { selected: new Set(ex.selected), anchor: ex.anchor, loose: new Set(ex.loose) } : null };
   controls.enabled = false;
   build(mk.modal);
   updateMaskBar();
+}
+
+export function setInsetWidth(md,mm) {
+  md.number = String(mm);
+  md.t = mm / 1000;
+  apply(md);
 }
 
 export function insetMove(ev) {

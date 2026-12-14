@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+.vp {--ref-width:min(410px,34%,max(322px,26vw))}
+.vp .ref-ui {box-sizing:border-box;color:#ededec;line-height:1.45;font:13px/1.45 var(--sans);z-index:10;overscroll-behavior:contain}
+.vp .ref-ui[hidden],.ref-ui [hidden] {display:none}
+.ref-ui h2 {font-size:19px;margin:0 0 4px;font-weight:600}
+.ref-ui h3 {margin:12px 0;font-weight:600}
+.ref-ui p {margin:4px 0 12px;color:#b5b5ba}
+.ref-ui b,.ref-ui strong {font-weight:600}
+#refStudio {
+  right:14px;top:58px;width:var(--ref-width);max-height:calc(100% - 80px);
+  padding:16px 16px 0;background:#202125;border:1px solid #414249;
+  border-radius:13px;box-shadow:0 8px 28px #0005;overflow:auto;scrollbar-width:thin
+}
+#refStudio .ref-body {padding-top:12px;border-top:1px solid #393a40}
+.ref-ui .ref-tile {padding:11px;background:#28292d;border:1px solid #3a3b40;border-radius:9px;margin-bottom:10px}
+.ref-ui .ref-line {display:flex;gap:9px;align-items:center;justify-content:space-between;min-width:0}
+.ref-line+.ref-line,.ref-line+label {margin-top:10px}
+.ref-line img {width:50px;height:64px;object-fit:contain;border-radius:5px}
+.ref-line img+div {flex:1;min-width:0}
+.ref-file,.ref-line img+div b {display:block;color:#e6e6e4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ref-file {max-width:55%;font-size:12px;color:#b5b5ba}
+.ref-line img+div b {margin-bottom:6px}
+.ref-ui button,.ref-ui summary,.ref-ui select,.ref-size input {
+  font:inherit;font-size:13px;font-weight:500;cursor:pointer;border-radius:7px;border:1px solid #45464a;
+  background:#252629;color:#e6e6e5;min-height:34px;padding:6px 10px;min-width:0
+}
+.ref-ui button:hover,.ref-ui details[open] summary,.ref-ui summary:hover,#sculptReferences[aria-expanded=true] {
+  color:#ffb468;border-color:#925c32;background:#392c23
+}
+.ref-ui details {margin-bottom:12px}
+.ref-ui summary {margin-bottom:10px}
+.ref-ui select,.ref-line button:first-child {flex:1}
+.ref-ui .ref-size {font-weight:600;border-top:1px solid #414249;padding-top:16px}
+.ref-size input {cursor:text;width:32%;margin-left:auto;background:#191a1d;text-align:right}
+.ref-ui label {display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.ref-ui input {accent-color:#ffad56}
+.ref-ui input[type=range] {width:100%;margin:5px 0}
+.ref-ui input[type=checkbox] {margin:0;width:16px;height:16px}
+.ref-ui output {margin-left:auto;font-variant-numeric:tabular-nums}
+.ref-ui footer {display:flex;flex-wrap:wrap;gap:6px;position:sticky;bottom:0;padding:12px 0;background:#202125;border-top:1px solid #393a40}
+.ref-ui #refApply {flex:1;background:#ffaf57;color:#191a1d;font-weight:600;border-color:transparent}
+.ref-ui #refApply:disabled {opacity:.45}
+.ref-ui [role=alert],.ref-ui .second {color:#ffb468}
+.ref-ui [role=alert]:empty {display:none}
+.ref-ui .first {color:#86dac5}
+#refBoard {
+  inset:58px calc(var(--ref-width) + 38px) 22px 16px;padding:20px;
+  background:#17181b;border-radius:10px;display:flex;flex-direction:column;container-type:size
+}
+.ref-grid {flex:1;min-height:0;display:flex;gap:14px;overflow:auto}
+.ref-figure {display:flex;flex-direction:column;flex:1;min-width:145px;gap:10px;padding:14px;background:#202125;border-radius:10px;border:1px solid #393a40}
+.ref-mat {flex:1;min-height:0;display:grid;place-items:center;container-type:size}
+.ref-picture {position:relative;line-height:0;border-radius:5px;overflow:hidden;user-select:none}
+.ref-picture img {max-width:100cqw;max-height:100cqh;display:block;width:auto;height:auto}
+.ref-picture.placing {cursor:crosshair}
+.ref-picture i {position:absolute;width:12px;height:12px;border-radius:50%;border:1.5px solid #191a1d;color:#86dac5;background:currentColor;transform:translate(-50%,-50%);pointer-events:none}
+.ref-picture i::before {content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:220vw;height:1px;background:currentColor}
+.ref-picture i.across::before {height:220vh;width:1px}
+.ref-figure>span {color:#ffb468}
+@media(max-width:1050px) {
+  .vp {--ref-width: min(310px,46%)}
+  .sculpt-studio #refBoard {left:10px}
+  #refBoard {padding:10px}
+  .ref-figure {padding:8px}
+  .ref-ui button,.ref-ui select {padding:5px;font-size:12px}
+}

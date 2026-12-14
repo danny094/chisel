@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img" aria-labelledby="sc_draw_title">
+  <title id="sc_draw_title">Zeichnen</title>
+  <desc>Eine weiche Spur anheben.</desc>
+  <defs><radialGradient id="sc_draw_body" gradientUnits="userSpaceOnUse" cx="12" cy="10" r="20" fx="9" fy="8"><stop offset="0" stop-color="#e6dcc8"/><stop offset=".36" stop-color="#c8bba6"/><stop offset=".71" stop-color="#a09382"/><stop offset="1" stop-color="#635e5b"/></radialGradient><linearGradient id="sc_draw_stroke" gradientUnits="userSpaceOnUse" x1="12" y1="11" x2="17" y2="21"><stop offset="0" stop-color="#ffe4ad"/><stop offset=".38" stop-color="#f7bc73"/><stop offset=".76" stop-color="#d88d4c"/><stop offset="1" stop-color="#9b613f"/></linearGradient></defs>
+  <g id="sc_draw_Grundform">
+    <path d="M2.6 19.6C2.5 13.1 9.2 8.3 17.8 8.2C24.4 8.1 29.8 12.3 29.6 18.4C29.4 24.6 23.8 28 15.4 27.8C8.6 27.6 2.8 25.1 2.6 19.6Z" fill="url(#sc_draw_body)"/>
+  </g>
+  <g id="sc_draw_Auftrag">
+    <path d="M4.5 21.6C9 21.3 12.2 18 15.3 14.2C18.3 10.7 23.6 9.5 26.7 10.7C27.6 12.8 26 15.1 23.5 16.1C18.6 17.7 17.6 21.1 13.8 23C10.4 24.6 6.7 24.1 4.5 21.6Z" fill="#817365"/>
+    <path d="M4.6 21.4C8.2 20.5 10.4 17.3 12.7 13.6C15.7 8.9 19.2 5.7 23 5.9C26.9 6.1 28 9.5 26.1 12.1C24.6 14.4 20.6 14.3 18 17.5C14 22.5 10.3 24.7 4.6 21.4Z" fill="url(#sc_draw_stroke)"/>
+    <path d="M8.1 20.8C11.7 18.6 13.3 12.9 18.2 9.4C20.1 8.1 22.9 7.2 24.4 8.2C20.4 8.8 17.8 11.7 15.6 14.7C13.2 18.3 10.9 20.3 8.1 20.8Z" fill="#ffe6bc"/>
+  </g>
+</svg>

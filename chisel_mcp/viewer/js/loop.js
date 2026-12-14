@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-import { $, fmtTime } from './core.js';
+import { $, fmtTime, hooks } from './core.js';
+import { reportFrameError, viewportContext } from './framewatch.js';
 import { stepFolderAnim } from './folders.js';
-import { stepSnap, updateGizmo } from './gizmo.js';
+import { stepSnap, stopSnap, updateGizmo } from './gizmo.js';
+import { stepMeasures } from './masks/measureview.js';
 import { stepMoveGizmo } from './masks/movegizmo.js';
 import { stepMasks } from './masks/snap.js';
 import { followLight } from './look.js';
+import { stepBackground } from './reference-background.js';
 import { updateRefPlanes } from './references.js';
-import { action, camera, clips, clock, controls, mixer, playing, renderer, scene, speed, updatePins } from './scene.js';
+import { action, camera, clips, clock, controls, fitViewport, fold, mixer, playing, renderer, scene, speed, updatePins } from './scene.js';
 
 // ------------------------------------------------------------------ jobs
 export const jobs = new Map();
@@ -21,8 +24,23 @@ export function onJob(data) {
   }
 }
 
+hooks.viewportReady = viewportContext.ready;
+(hooks.webglPause ||= []).push(() => { stopSnap(); fold.anim = null; });
+
 export function tick() {
+  requestAnimationFrame(tick);  // first: an error in one step must not stop drawing for good
   const dt = clock.getDelta();
+  try {
+    if (viewportContext.ready()) step(dt);
+    else viewportContext.recover(() => {
+      fitViewport();
+      stepMasks();
+      renderer.render(scene, camera);
+    });
+  } catch (err) { reportFrameError(err); }
+}
+
+function step(dt) {
   stepSnap();
   updateRefPlanes();
   if (mixer && playing) mixer.update(dt * speed);
@@ -37,8 +55,10 @@ export function tick() {
   stepMoveGizmo();
   controls.update();
   followLight();
+  stepBackground();
   renderer.render(scene, camera);
+  stepMeasures();
+  hooks.stepQuick?.();
   updatePins();
   updateGizmo();
-  requestAnimationFrame(tick);
 }

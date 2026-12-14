@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
-import { $, api, showError, ui } from '../core.js';
+import { $, api, hooks, showError, ui } from '../core.js';
 import { folderById, renderFolders } from '../folders.js';
 import { snap } from '../gizmo.js';
 import { faceNewell } from './draw.js';
@@ -18,13 +18,17 @@ import { planSplit, splitBanks } from './split.js';
 import { edgesOf } from './pick.js';
 import { refreshSelection } from './selview.js';
 import { finishRingCreate, ring } from './rings.js';
+import { mirrorFrame, mirrorPlaneFor, mirrorVisible } from './editmirror.js';
+import { changingGeometry, freeMesh, workspace } from './workmode.js';
 import { editActive, objectMode, preparingMask, updateObjBar, updateObjCard } from './objmode.js';
 import { PALETTE } from '../paint.js';
-import { camera, controls, fold, mk, root, toBlender, vp } from '../scene.js';
+import { applyShading, camera, controls, fold, mk, root, toBlender, vp } from '../scene.js';
 
 // ---- the head bar (options of the active tool), the tool strip, the key line below and the properties on the right
 let statusTimer = 0;
-export function maskStatus(text, error = false) {
+let boundaryWarning;
+export function maskStatus(text, error = false, context) {
+  boundaryWarning = context;
   const el = $('maskStatus');
   el.textContent = text;
   el.hidden = !text;
@@ -51,10 +55,13 @@ function objKeys() {
 }
 // the mode menu in both head bars (Blender: top left of the 3D view); Tab switches as before
 export function setMaskMode(mode) {
-  if (mode === 'edit') editActive();
+  if (changingGeometry(mk)) { maskStatus('Laufende Bearbeitung zuerst bestätigen oder abbrechen.',true); return; }
+  if (mk.creating) cancelCreate();
+  if (mode === 'edit' || mode === 'retopo') editActive(mode);
   else { mk.prepareMask = false; selectMask(null); }
 }
 document.querySelectorAll('[data-mode-select]').forEach((s) => s.addEventListener('change', () => {
+  if (s.value === 'sculpt') { s.blur(); hooks.enterSculpt?.(); return; }  // sculpt/ui.js
   setMaskMode(s.value);
   s.blur();  // the keys belong to the 3D view again
   updateMaskBar();
@@ -97,7 +104,7 @@ $('maskSplit').addEventListener('click', () => {
 });
 
 // what the mouse and the keys do right now - Blender shows the same in its status bar
-function keysFor(c) {
+function keysFor(c, visibleActions) {
   if (c) return [
     c.rings ? ['Ziehen', 'Ring zeichnen'] : ['Klick', `Punkt setzen (${c.pts.length}/4)`],
     ...(!c.rings ? [['Ziehen', 'gesetzten Punkt verschieben']] : []),
@@ -105,14 +112,17 @@ function keysFor(c) {
   ];
   const md = mk.modal;
   if (md) {
+    const falloff = md.influence ? [['Rad / + −', `Radius ${String(Number((md.influence.radius*1000).toPrecision(4))).replace('.', window.chiselLang === 'en' ? '.' : ',')} mm`]] : [];
     const done = [['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
     if (md.kind === 'bevel') return [['Maus', 'weg von der Mitte = breiter'], ['Rad', 'Segmente'], ['1–9  + −', 'Segmente'], ['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
     if (md.kind === 'inset') return [['Maus', 'links/rechts = Breite'], ['Shift', 'fein'], ['Zahl', 'Breite in mm'], ['I', md.individual ? 'als Region' : 'jede Fläche einzeln'], ...done, ['Mitte', 'Ansicht drehen']];
     if (md.kind === 'loopcut') return [['Rad', 'Anzahl der Schnitte'], ['1–9  + −', 'Anzahl'], ['Klick / Enter', 'schneiden'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
     if (md.follow && md.kind === 'grab') return [['X Y Z', 'Zugrichtung'], ['F', 'zur exakten Bewegung'], ...done];
-    if (md.kind === 'grab' || md.kind === 'extrude') return [['X Y Z', 'Achse sperren'], ...(!md.fromDrag ? [['P', 'In dieser Ebene']] : []), ...(md.kind === 'extrude' && md.reference ? [['R', '90° zur Kante']] : []), ...(canFollow(md) ? [['F', 'Der Oberfläche folgen']] : []), ['Strg', 'Magnet umkehren'], ['B', 'Bezugspunkt wählen'], ...(md.kind === 'grab' ? [['G', 'Kantengleiten']] : []), ...done];
+    if (md.kind === 'grab' || md.kind === 'extrude') return [...falloff, ['X Y Z', 'Achse sperren'], ...(!md.fromDrag ? [['P', 'In dieser Ebene']] : []), ...(md.kind === 'extrude' && md.reference ? [['R', '90° zur Kante']] : []), ...(canFollow(md) ? [['F', 'Der Oberfläche folgen']] : []), ['Strg', 'Magnet umkehren'], ['B', 'Bezugspunkt wählen'], ...(md.kind === 'grab' ? [['G', 'Kantengleiten']] : []), ...done];
     if (md.kind === 'slide') return [['Maus', 'entlang der Kanten gleiten'], ...done];
-    if (md.kind === 'scale') return [['Maus', 'weg von der Mitte = größer'], ...done];
+    if (md.kind === 'rotate') return [...falloff,['Maus','drehen'],['X Y Z','Achse sperren'],['Zahl','Winkel in Grad'],...done];
+    if (md.kind === 'box' && md.free) return [['Ziehen','Rahmen: auswählen'],['Umschalt+Ziehen','dazu'],['Alt+Ziehen','abwählen'],['Esc','abbrechen']];
+    if (md.kind === 'scale') return [...falloff, ['X Y Z','Achse sperren'], ['Maus', 'weg von der Mitte = größer'], ...done];
     if (md.kind === 'box') return [['Ziehen', 'Rahmen: auswählen'], ['Umschalt+Ziehen', 'abwählen'], ['Esc', 'abbrechen']];
     if (md.kind === 'circle') return [['Malen', 'auswählen'], ['Umschalt+Malen', 'abwählen'], ['Rad', 'Kreisgröße'], ['Rechtsklick / Esc', 'fertig']];
   }
@@ -123,19 +133,23 @@ function keysFor(c) {
   if (mk.tool === 'relax') return [['Ziehen', 'glätten'], ['Mitte', 'Ansicht drehen'], ['Esc', 'zurück zu Auswählen']];
   if (mk.tool === 'fill') return [['Klick', 'auf einen Lochrand: Loch füllen'], ['Esc', 'zurück zu Auswählen']];
   const n = mk.selPts?.size || 0;
-  const path = ['Strg+Umschalt+Klick', 'kürzesten Pfad zum Ziel wählen'];
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const chord = mac ? '⌘+Klick' : 'Strg+Klick';
+  const path = [chord, 'kürzesten Pfad zum Ziel wählen'];
   const what = { v: 'Punkt', e: 'Kante', f: 'Fläche' }[mk.selMode];
   const del = { v: 'Punkte löschen', e: 'Kanten löschen', f: 'Flächen löschen' }[mk.selMode];
-  if (n) return [[`${n} Punkte gewählt`, ''], path, ...(mk.moveTool ? [['Pfeil ziehen', 'entlang der Achse'], ['Kreis ziehen', 'frei']] : []), ['G', 'verschieben (G G gleiten)'], ['S', 'skalieren'], ['E', 'Auswahl herausziehen'], ['I', 'Flächen einfügen'], ['Strg+Rechtsklick', 'bis zur Maus'],
-    ['M', 'zusammenführen'], ['J', 'verbinden'], ['X', del], ['Alt+A', 'nichts wählen']];
-  return [['1 2 3', 'Punkt / Kante / Fläche'], ['Klick', `${what} wählen`], ['Umschalt/Strg+Klick', 'dazu'], path, ['Ziehen', `${what} verschieben`],
-    ['Alt+Klick', 'Kantenschleife'], ['A B C L', 'auswählen'], ['K', 'Messer'], ['Strg+R', 'Ring-Schnitt'], ['F', 'Loch füllen'],
+  if (n) return [[n === 1 ? '1 Punkt gewählt' : `${n} Punkte gewählt`, ''], path, ...(mk.moveTool ? [['Pfeil ziehen', 'entlang der Achse'], ['Kreis ziehen', 'frei']] : []), ['G', 'verschieben (G G gleiten)'], ...(freeMesh(maskById(mk.sel)) ? [['R','drehen']] : []), ['S', 'skalieren'], ['E', 'Auswahl herausziehen'], ['I', 'Flächen einfügen'], ['Strg+Rechtsklick', 'bis zur Maus'],
+    ['M', 'zusammenführen'], ...(visibleActions?.has('connect') ? [['J', 'verbinden']] : []), ['X', del], ['Alt+A', 'nichts wählen']];
+  return [['1 2 3', 'Punkt / Kante / Fläche'], ['Klick', `${what} wählen`], ['Umschalt+Klick', 'dazu'], path, ['Ziehen', `${what} verschieben`],
+    ['Alt+Klick', 'Kantenschleife'], ['A B C L', 'auswählen'], ['K', 'Messer'], ['Strg+R', 'Ring-Schnitt'], ['F', workspace(maskById(mk.sel)) === 'edit' ? 'Rand füllen' : 'Loch füllen'],
     ['Umschalt+Ziehen', 'glätten'], ['Tab', 'Objektmodus']];
 }
 
 export function updateMaskBar() {
   const m = maskById(mk.sel);
   const c = mk.creating;
+  if (boundaryWarning && (!m || m!==boundaryWarning.m || mk.tool!==boundaryWarning.tool ||
+      boundaryWarning.selection!==selectionFor(m) || mk.selMode!==boundaryWarning.mode)) maskStatus('');
   const on = ui.mode === 'full' && (!!m || !!c);
   updateObjCard();
   const preparing = preparingMask();
@@ -149,30 +163,35 @@ export function updateMaskBar() {
     b.disabled = started;
     b.setAttribute('aria-pressed', String((b.dataset.create === 'rings') === (c ? !!c.rings : ring.on)));
   }
-  if (preparing) $('maskHint').replaceChildren(...hintSpans([['+', 'Neue Maske im Ordner'], ['Tab', 'Objektmodus']]));
+  if (preparing) $('maskHint').replaceChildren(...hintSpans([mk.prepareMask === 'edit' ? ['', 'Grundform wählen'] : ['+', 'Neue Maske im Ordner'], ['Tab', 'Objektmodus']]));
   if (obj) $('maskHint').replaceChildren(...hintSpans(objKeys()));
   $('maskTools').hidden = !on || !!c;
   $('maskProps').hidden = !on || !!c;
   vp.classList.toggle('masking', on || obj);
-  document.querySelectorAll('[data-mode-select]').forEach((s) => { s.value = on || preparing ? 'edit' : 'object'; });
-  if (!on) return;
+  document.querySelectorAll('[data-mode-select]').forEach((s) => { s.value = on || preparing ? workspace(m, mk.prepareMask) : 'object'; });
+  if (!on) { hooks.maskStudio?.(null, c, preparing); return; }
   $('maskBar').querySelector('[data-mode-select]').hidden = !!c;
   $('maskSelMode').hidden = !!c;
   $('maskSplit').hidden = !!c || mk.selMode !== 'e' || mk.tool !== 'edit';
   const f = folderById(c ? c.folder : m.folder);
   $('maskTitle').textContent = c ? `Neue Maske in „${f?.name || '?'}“` : m.name;
   $('maskDot').style.background = c ? 'transparent' : m.color;
-  $('maskMirror').checked = c ? c.mirror : !!m.mirror;
-  $('maskMirror').disabled = !!c?.saving;
+  const preview = !c && freeMesh(m);
+  $('maskMirror').checked = c ? c.mirror : preview ? mirrorVisible(m) : !!m.mirror;
+  $('maskMirror').disabled = !!c?.saving || !!mk.joinPending || (!c && !preview && changingGeometry(mk));
+  $('maskMirror').parentElement.title = preview ? 'Spiegelvorschau an '+mirrorFrame(m).axis : 'Spiegeln an X';
+  $('editMirrorApply').hidden = !preview || !mirrorVisible(m);
+  $('editMirrorApply').disabled = changingGeometry(mk) || !!mk.presetHidden || (preview && !mirrorPlaneFor(m));
   $('maskDone').disabled = !!c && (!draftReady(c) || !!c.saving);
   $('maskDone').title = c ? 'Enter' : 'Esc';
   $('maskCancelCreate').hidden = !c;
   $('maskCancelCreate').disabled = !!c?.saving;
-  $('maskUndo').disabled = !!c || !(mk.history.get(m?.id) || []).length;
+  $('maskUndo').disabled = !!mk.joinPending || !!mk.modal || !!mk.drag || !!c || !(mk.history.get(m?.id) || []).length;
   const shown = c ? 'create' : mk.tool;
   document.querySelectorAll('#maskOpts .mopt').forEach((el) => { el.hidden = el.dataset.opts !== shown; });
   if (c) $('createTip').textContent = c.rings ? 'Zwei Ringe zeichnen, dann bestätigen' : 'Vier Punkte setzen, dann bestätigen';
-  $('maskHint').replaceChildren(...hintSpans(keysFor(c)));
+  const visibleActions = hooks.maskStudio?.(m, c, preparing);
+  $('maskHint').replaceChildren(...hintSpans(keysFor(c, visibleActions)));
   if (!m) return;
   const bad = m.faces.filter((x) => x.length !== 4).length;
   const lone = unpaired(m);
@@ -186,11 +205,19 @@ export function updateMaskBar() {
 }
 
 export function selectMask(id) {  // id = Edit Mode on that mask; null = back to Object Mode, the mask stays chosen
-  if (mk.creating?.saving) return;
-  if (translating(mk.modal)) cancelModal();
+  if (mk.creating?.saving || (id && mk.joinPending)) return;
+  if (id && id !== mk.sel && mk.sel && changingGeometry(mk)) {
+    maskStatus('Laufende Bearbeitung zuerst bestätigen oder abbrechen.',true); return;
+  }
+  if (translating(mk.modal) || mk.modal?.kind === 'scale' || mk.modal?.kind === 'rotate') cancelModal();
   if (id) mk.prepareMask = null;
   const prev = mk.sel;
   mk.sel = id;
+  if (!id) {
+    const restore = mk.xray;
+    mk.xray = mk.proportional = false;
+    if (restore) applyShading();
+  }
   if (id || prev) { mk.objSel = new Set([id || prev]); mk.active = id || prev; }
   rememberSymmetry(maskById(id));  // a later step that loses mirror partners is reported
   mk.pick = null;

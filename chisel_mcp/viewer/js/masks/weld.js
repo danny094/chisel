@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { copyGroup } from './facegroups.js';
 import { cleanFaces, compact } from './edit.js';
 
 // Apply one target map simultaneously. A mirror pair must agree on both sides;
@@ -13,7 +14,7 @@ export function weldPairs(m, pairs, selection) {
     into.set(a,b);
   }
   if (!into.size) return 0;
-  m.faces = m.faces.map(face => face.map(i => into.get(i) ?? i));
+  m.faces = m.faces.map(face => copyGroup(face,face.map(i => into.get(i) ?? i)));
   cleanFaces(m);
   const survivors = new Set(), rank = new Map();
   m.v.forEach((_,i) => { if (!into.has(i)) { rank.set(i, survivors.size); survivors.add(i); } });

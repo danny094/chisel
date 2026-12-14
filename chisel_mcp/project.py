@@ -3,10 +3,12 @@
 """Project folder: checkpoints, annotations and live events. No bpy here."""
 
 import json
+import math
 import os
 import queue
 import re
 import threading
+import uuid
 import time
 from datetime import datetime
 from pathlib import Path
@@ -60,6 +62,25 @@ RESERVED = {"backends"}
 HEX_COLOR = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
+def _object_rotation(q):
+    # Blender (w,x,y,z). Store only a normalised object frame, never infer it
+    # from face normals or from the current viewport.
+    if not (isinstance(q, list) and len(q) == 4 and
+            all(type(x) in (int, float) and -2 < x < 2 for x in q)):
+        raise ValueError("Invalid object rotation.")
+    length = math.hypot(*q)
+    if abs(length - 1) > 1e-5:
+        raise ValueError("Invalid object rotation.")
+    return [x / length for x in q] if abs(length-1) > 1e-12 else list(q)
+
+
+def _object_origin(point):
+    if not (isinstance(point, list) and len(point) == 3 and all(
+            type(c) in (int, float) and -1e12 < c < 1e12 and math.isfinite(c) for c in point)):
+        raise ValueError("Invalid object origin.")
+    return [round(float(c), 5) for c in point]
+
+
 def _color(value):
     value = str(value or "").strip()
     if not HEX_COLOR.match(value):
@@ -97,6 +118,8 @@ def remember_current(projects_root, name):
         (Path(projects_root) / PROJECT_FILE).write_text(json.dumps({"current": name}), encoding="utf-8")
     except OSError:
         pass
+    from .project_shelf import touch  # here, not at the top: project_shelf imports this module
+    touch(projects_root, name)
 
 
 def last_current(projects_root):
@@ -114,6 +137,7 @@ class Project:
         self.versions_dir = self.root / "versions"
         self.renders_dir = self.root / "renders"
         self.exports_dir = self.root / "exports"
+        self.reference_scope = uuid.uuid4().hex  # cache namespace for project-local r0001, ...
         self.references_dir = self.root / "references"
         for folder in (self.versions_dir, self.renders_dir, self.exports_dir, self.references_dir):
             folder.mkdir(parents=True, exist_ok=True)
@@ -121,7 +145,9 @@ class Project:
         self.events = events or EventHub()
         self._lock = threading.RLock()
         self.user_lock = None  # {"since": ts} while the human edits (Full Mode)
+        self.saved_fp = None  # fingerprint of the scene at the last step (ops/fingerprint.py): leaving Full Mode saves only changes
         self.state = self._load()
+        self._join_undo = {}  # session only, like the viewer's object history
 
     # ------------------------------------------------------------ persistence
     def _load(self):
@@ -158,17 +184,27 @@ class Project:
         with self._lock:
             vid = "v%04d" % self.state["next_version"]
             self.state["next_version"] += 1
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self.state["next_version"] -= 1
+                raise
         folder = self.versions_dir / vid
         folder.mkdir(parents=True, exist_ok=True)
         return vid, folder
 
     def add_version(self, meta):
         with self._lock:
-            meta.setdefault("parent", self.state.get("active"))
+            previous = self.state.get("active")
+            meta.setdefault("parent", previous)
             self.state["versions"].append(meta)
             self.state["active"] = meta["id"]
-            self._save()
+            try:
+                self._save()
+            except Exception:
+                self.state["versions"].pop()
+                self.state["active"] = previous
+                raise
         self.events.publish("version", {"id": meta["id"], "label": meta["label"], "author": meta["author"]})
 
     def set_active(self, vid):
@@ -379,8 +415,16 @@ class Project:
             raise ValueError("cut_verts: expected valid vertex indices")
         return sorted(set(indices))
 
-    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False, rigid=None, planes=None, cut_verts=None, form_rules=None, modifiers=None, smooth=None, space=False):
+    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False, rigid=None, planes=None, cut_verts=None, form_rules=None, modifiers=None, smooth=None, space=False, face_groups=None, object_origin=None, object_rotation=None):
         verts, faces, mir = self._check_net(verts, faces, mir)
+        from .face_groups import checked_groups
+        groups = checked_groups(face_groups, faces)
+        # A free part has its own pivot, independent of its folder and image calibration.
+        pivot = None
+        if space and groups is not None and not mirror and verts:
+            pivot = _object_origin(object_origin if object_origin is not None else
+                                   [(min(axis) + max(axis)) / 2 for axis in zip(*verts)])
+        rotation = _object_rotation(object_rotation) if pivot and object_rotation is not None else None
         smooth = checked_smooth(smooth, len(verts))
         modifiers = checked_modifiers(modifiers, faces)
         rigid, planes = self._check_rigid(rigid, planes, len(verts))
@@ -396,6 +440,12 @@ class Project:
             self.state["next_mask"] += 1
             mask = {"id": mid, "folder": folder, "name": name, "color": _color(color), "mirror": bool(mirror),
                     "verts": verts, "faces": faces, "mir": mir, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            if pivot is not None:
+                mask["object_origin"] = pivot
+                if rotation:
+                    mask["object_rotation"] = rotation
+            if groups is not None:
+                mask["face_groups"] = groups
             if rules:
                 mask["form_rules"] = rules
             if cut_verts:
@@ -413,11 +463,29 @@ class Project:
         self.events.publish("masks", {"id": mid})
         return dict(mask)
 
-    def update_mask(self, mid, changes):
+    def update_mask(self, mid, changes, *, join_revisions=None, expected_revision=None):
         with self._lock:
             mask = next((m for m in self.state.setdefault("masks", []) if m["id"] == mid), None)
             if mask is None:
                 return None
+            if expected_revision is not None and expected_revision != mask.get("changed", mask.get("created")):
+                raise ValueError("Mask revision changed. Reload the masks before saving.")
+            if join_revisions is not None:
+                masks = self.state["masks"]
+                if (mid not in join_revisions or len(join_revisions) < 2 or
+                        {m["id"]: m.get("changed", m.get("created")) for m in masks
+                         if m["id"] in join_revisions} != join_revisions):
+                    raise ValueError("The masks have changed. Reload before joining.")
+            # Applying an external plane must still refer to the part shown
+            # in preview. Check it under the same lock as the target revision.
+            if "mirror_reference" in changes:
+                ref = changes["mirror_reference"]
+                other = next((m for m in self.state["masks"] if isinstance(ref, dict)
+                              and m["id"] == ref.get("id") and m["id"] != mid), None)
+                if (not other or not other.get("space") or not other.get("object_origin")
+                        or other.get("face_groups") is None or other.get("mirror")
+                        or (other.get("changed") or other["created"]) != ref.get("revision")):
+                    raise ValueError("Mirror reference changed. Check the preview again.")
             new = dict(mask)
             if "folder" in changes and changes["folder"] != mask["folder"]:  # M in the viewer: move to a folder
                 if not any(f["id"] == changes["folder"] for f in self.state.setdefault("folders", [])):
@@ -429,6 +497,16 @@ class Project:
                 new["color"] = _color(changes["color"])
             if "mirror" in changes:
                 new["mirror"] = bool(changes["mirror"])
+            if "object_origin" in changes and "verts" in changes:
+                if changes["object_origin"] is None:
+                    new.pop("object_origin", None)
+                elif mask.get("space") and mask.get("face_groups") is not None and not mask.get("mirror"):
+                    new["object_origin"] = _object_origin(changes["object_origin"])
+            if "verts" in changes and "object_rotation" in changes:
+                if changes["object_rotation"] is None:
+                    new.pop("object_rotation", None)
+                elif new.get("object_origin") and mask.get("space") and mask.get("face_groups") is not None and not mask.get("mirror"):
+                    new["object_rotation"] = _object_rotation(changes["object_rotation"])
             if "verts" in changes or "faces" in changes:
                 new["verts"], new["faces"], new["mir"] = self._check_net(
                     changes.get("verts", mask["verts"]), changes.get("faces", mask["faces"]),
@@ -442,6 +520,15 @@ class Project:
                 new.pop("rigid", None); new.pop("planes", None)
                 if rigid is not None:
                     new["rigid"], new["planes"] = rigid, planes
+            if "face_groups" in changes or ("faces" in changes and mask.get("face_groups") is not None):
+                from .face_groups import checked_groups
+                if "face_groups" not in changes and new["faces"] != mask["faces"]:
+                    raise ValueError("Topology changes to grouped faces must provide face_groups.")
+                groups = checked_groups(changes.get("face_groups", mask.get("face_groups")), new["faces"])
+                if groups is None:
+                    new.pop("face_groups", None)
+                else:
+                    new["face_groups"] = groups
             if "straight" in changes:  # the "Gerade" box: {angle (deg), dev (mm)} or off
                 new.pop("straight", None)
                 s = changes["straight"]
@@ -471,13 +558,61 @@ class Project:
                 new.pop("modifiers", None)
                 if mods:
                     new["modifiers"] = mods
-            mask.clear()
-            mask.update(new)
-            # The viewer and Blender use this stamp to distinguish consecutive mask edits.
-            mask["changed"] = datetime.now().isoformat(timespec="microseconds")
-            self._save()
+            if "edit_guard" in changes or mask.get("edit_guard"):
+                from .face_groups import checked_guard
+                guard = checked_guard(new, changes.get("edit_guard", mask.get("edit_guard")))
+                if guard:
+                    new["edit_guard"] = guard
+                else:
+                    new.pop("edit_guard", None)
+            # One atomic state-file replacement for the updated target and any joined sources.
+            new["changed"] = datetime.now().isoformat(timespec="microseconds")
+            masks = self.state["masks"]
+            self.state["masks"] = [
+                new if m["id"] == mid else m for m in masks
+                if m["id"] == mid or join_revisions is None or m["id"] not in join_revisions
+            ]
+            try:
+                self._save()
+            except OSError:
+                self.state["masks"] = masks
+                raise
+            if join_revisions is not None:
+                # Updates replace records rather than mutating the previous geometry.
+                before = [m for m in masks if m["id"] in join_revisions]
+                self._join_undo[mid, new["changed"]] = (before, new)
+                if len(self._join_undo) > 50:
+                    self._join_undo.pop(next(iter(self._join_undo)))
         self.events.publish("masks", {"id": mid})
-        return dict(mask)
+        return dict(new)
+
+    def undo_join(self, mid, revision):
+        """Restore all original IDs together, only while the joined result is intact."""
+        with self._lock:
+            masks = self.state["masks"]
+            entry = self._join_undo.get((mid, revision))
+            current = next((m for m in masks if m["id"] == mid), None)
+            # Edit undo may have restored the same result under a newer timestamp.
+            if not entry or not current or current != dict(entry[1], changed=current.get("changed")):
+                raise ValueError("Joined mask has changed. Undo its edits first.")
+            originals = entry[0]
+            folders = {f["id"] for f in self.state["folders"]}
+            ids = {m["id"] for m in masks if m["id"] != mid}
+            for m in originals:
+                if m["id"] in ids or m["folder"] not in folders:
+                    raise ValueError("Cannot restore all joined masks in their original folders.")
+                self._check_mask_name(m["name"], m["folder"], skip=mid)
+            stamp = datetime.now().isoformat(timespec="microseconds")
+            restored = [dict(m, changed=stamp) for m in originals]
+            self.state["masks"] = [m for m in masks if m["id"] != mid] + restored
+            try:
+                self._save()
+            except OSError:
+                self.state["masks"] = masks
+                raise
+            del self._join_undo[mid, revision]
+        self.events.publish("masks", {"id": mid})
+        return {"masks": restored}
 
     def delete_mask(self, mid):
         with self._lock:
@@ -505,6 +640,24 @@ class Project:
         self.events.publish("reference", {"id": meta["id"]})
         return meta
 
+    def save_reference_layout(self, layout, revision, new):
+        with self._lock:
+            old = self.state.get("reference_layout", {})
+            if old.get("revision", 0) != revision:
+                raise RuntimeError("Reference layout changed. Reopen References.")
+            refs = self.state["references"]
+            ids = {r["id"] for r in refs + new}
+            if any(s["id"] not in ids for s in layout["slots"].values()):
+                raise RuntimeError("Reference removed. Reopen References.")
+            layout["revision"] = revision + 1
+            self.state.update(references=refs + new, reference_layout=layout)
+            try:
+                self._save()
+            except Exception:
+                self.state.update(references=refs, reference_layout=old)
+                raise
+        self.events.publish("reference", {"layout": layout["revision"]})
+
     def update_reference(self, rid, **fields):
         with self._lock:
             ref = next((r for r in self.state["references"] if r["id"] == rid), None)
@@ -520,6 +673,10 @@ class Project:
             ref = next((r for r in self.state["references"] if r["id"] == rid), None)
             if ref:
                 self.state["references"].remove(ref)
+                layout = self.state.get("reference_layout", {})
+                slots = {k: s for k, s in layout.get("slots", {}).items() if s["id"] != rid}
+                if slots != layout.get("slots", {}):
+                    self.state["reference_layout"] = dict(layout, slots=slots, revision=layout["revision"] + 1)
                 self._save()
         if ref:
             for path in self.references_dir.glob(f"{rid}*"):
@@ -586,6 +743,8 @@ class Project:
                 "versions": [dict(v) for v in self.state["versions"]],
                 "annotations": [dict(n) for n in self.state["annotations"]],
                 "references": [dict(r) for r in self.state["references"]],
+                "reference_scope": self.reference_scope,
+                "reference_layout": self.state.get("reference_layout", {}),
                 "active": self.state.get("active"),
                 "project": self.name,
                 "locked": self.user_lock is not None,

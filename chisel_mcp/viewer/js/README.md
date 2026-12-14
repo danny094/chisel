@@ -17,16 +17,22 @@ from the import map in `index.html`.
 | `paint.js` | paint mode (brush / fill on layers) |
 | `versions.js` | history part of the scene panel (right column): rows per step, eye and bin on rows that added objects, hidden rows fold away |
 | `objects.js` | objects part of the scene panel, for the shown version: hide in the viewer only, delete as a step by the person |
-| `dock.js` | side cards fold to the right window edge as tabs, remembered per browser |
+| `bottomdock.js` | the dock under the 3D view: Verlauf, Referenzen, Notizen, Netz, KI (tabs, fold, counters) |
 | `models.js` | local AI models panel |
 | `images.js` | workspace tabs (3D / Bild) and the Bild tab: prompt, model, LoRA switches, history, picture -> reference / 3D |
 | `loratrigger.js` | LoRA trigger words in the Bild tab: chips, own words, auto-insert into the prompt, "Trigger abgleichen" (Civitai by checksum) |
-| `projects.js` | project switch, info card, notes list |
+| `projects.js` | project switch, the open project's name in the top bar, info card, notes list |
 | `folders.js` | Full Mode folders with origin points, layer tree, main mesh layer |
 | `mode.js` | `setMode` (watch / light / full) |
 | `state.js` | `refresh()` and the server events |
 | `controls.js` | top bar and player controls |
 | `masks/` | the mask editor (Full Mode part 2), see below |
+| `rail.js` | Full Mode: the tool rail left of the view (object, edit, sculpt, guides, threads) and the tool column next to it |
+| `blendopen.js` | Chisel's file chooser: a .blend as a new project, or a Blender folder to link (start screen) |
+| `start/` | the start screen (Figma "startscreen", `start.css`): `screen.js` (show on opening and from the CHISEL mark / "Projekte", left column, Esc, keys stay off the 3D view), `data.js` (`/api/start`, time ranges), `overview.js` (project cards, linked folders), `folderview.js` (a linked Blender folder: .blend files, subfolders, path), `cards.js` (project / file / folder cards, ⋯ menu), `popmenu.js` (one small menu at a time), `openmenu.js` ("Vorhandenes öffnen …"), `newproject.js` ("Womit möchtest du anfangen?"), `confirm.js` (delete question), `actions.js` (open, new, archive, delete, link); server side `project_shelf.py`, `start_routes.py` |
+| `layout.js` | Full Mode: the head bars sit below the view's top row; the tool columns follow the visible head bar (--hb) |
+| `focus.js` | the 3D view gets the keys back: a slider or tick lets go of the focus when the mouse comes onto the view |
+| `sculpt/` | Sculpt mode (Full Mode): `brushes.js` (the brush math on a plain position array), `mesh.js` (Blender's points and triangles from /api/sculpt/mesh, shown in place of the step's object), `state.js` (settings, undo), `input.js` (mouse, spacing), `ring.js` (the brush ring on the surface), `normals.js` (surface directions only where points moved), `remesh.js` (Remesh button, key R), `parts.js` (parts list, Ctrl+click marks, right click merges), `ball.js` (Kugel +, key K), `studio.js` (Sculpt V4 studio layout: head bar, Netz menu, parts drawer), `threads.js` (thread data, drawing, who follows whom), `threadtool.js` (threads mode, key T: connect, extend, strength), `threadedit.js` (choose a thread, G / S, Alt+drag a point, Set Parent), `pose.js` (posing over threads); Blender side also `sculpt_remesh.py`, `sculpt_parts.py`, `sculpt_threads.py`, `ui.js` (head bar, brush shelf, blob, save); Blender side: `sculpting.py`, `sculpt_routes.py` |
 | `guides/` | guide lines (Full Mode), global per project: `state.js` (data, server calls), `draw.js` (curve, mirror), `rest.js` (rests like a ruler on the high spots), `angles.js` (tilt, direction, axis lock), `props.js` (properties card under the layers), `grab.js` (G with X / Y / Z and typed distance, like Blender), `pick.js` (point or line under the mouse), `snap.js` (a point clicks onto another point or a clean angle), `snapui.js` (the snap switches in head bar and properties), `input.js` (mouse like the Illustrator pen), `tool.js` (button, head bar, keys), `panel.js` ("Hilfslinien" group above the folders) |
 
 `masks/`: `state.js` (list, load, show/hide), `surface.js` (rest-pose copy of the model with a BVH: hits, closest

@@ -45,6 +45,38 @@ function project(P) {  // face_normal_calc (Newell, from the last corner on) + t
   return V.map((v) => [dot3(n1, v), dot3(n2, v)]);
 }
 
+// A vertex connection must stay inside the face in the same projection used
+// for its fill. A midpoint test alone misses excursions through a concave rim.
+export function interiorDiagonal(points, lo, hi) {
+  const p=project(points), n=p.length;
+  const a=p[lo], b=p[hi];
+  if (!p.every(v=>v.every(Number.isFinite)) || new Set(p.map(v=>v.join(','))).size!==n) return false;
+  const orient=(u,v,w)=>(v[0]-u[0])*(w[1]-u[1])-(v[1]-u[1])*(w[0]-u[0]);
+  const span=Math.max(...p.map(v=>Math.hypot(v[0]-a[0],v[1]-a[1])));
+  const eps=span*span*1e-10;
+  const side=(u,v,w)=>{ const s=orient(u,v,w); return Math.abs(s)<=eps ? 0 : Math.sign(s); };
+  const overlaps=(u,v,w)=>w.every((x,k)=>x>=Math.min(u[k],v[k]) && x<=Math.max(u[k],v[k]));
+  function meet(u,v,w,z) {
+    const s=side(u,v,w), t=side(u,v,z), r=side(w,z,u), q=side(w,z,v);
+    return (s*t<0 && r*q<0) || (!s && overlaps(u,v,w)) || (!t && overlaps(u,v,z)) ||
+      (!r && overlaps(w,z,u)) || (!q && overlaps(w,z,v));
+  }
+  // Both child loops must retain the winding of the parent. Reject a chord
+  // along existing edges, through a third vertex, or across a boundary.
+  let left=0, right=0;
+  for (let i=0;i<n;i++) {
+    const j=(i+1)%n, u=p[i], v=p[j];
+    if (i>=lo && i<hi) left+=orient(a,u,v); else right+=orient(a,u,v);
+    if (i!==lo && i!==hi && !side(a,b,u) && overlaps(a,b,u)) return false;
+    if (u!==a && u!==b && v!==a && v!==b && meet(a,b,u,v)) return false;
+    for (let k=i+1;k<n;k++) {
+      const l=(k+1)%n;
+      if (k!==j && l!==i && meet(u,v,p[k],p[l])) return false;
+    }
+  }
+  return Math.abs(left)>eps && Math.abs(right)>eps && Math.sign(left)===Math.sign(right);
+}
+
 /** P: the corners in Blender's coordinates, in face order. Returns triangles as index triples into P. */
 export function blenderPolyfill(P) {
   const co = project(P);

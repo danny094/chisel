@@ -1,0 +1,279 @@
+{
+ "views": [
+  {
+   "id": "front",
+   "view": "front",
+   "box": [
+    32,
+    72,
+    184,
+    576
+   ],
+   "kind": "quadruped"
+  },
+  {
+   "id": "side",
+   "view": "side",
+   "box": [
+    208,
+    72,
+    788,
+    576
+   ],
+   "kind": "quadruped"
+  },
+  {
+   "id": "back",
+   "view": "back",
+   "box": [
+    840,
+    76,
+    992,
+    576
+   ],
+   "kind": "quadruped"
+  }
+ ],
+ "parts": [
+  {
+   "view": "front",
+   "label": "head",
+   "box": [
+    45,
+    72,
+    170,
+    240
+   ]
+  },
+  {
+   "view": "front",
+   "label": "neck",
+   "box": [
+    38,
+    225,
+    182,
+    310
+   ]
+  },
+  {
+   "view": "front",
+   "label": "torso",
+   "box": [
+    38,
+    300,
+    182,
+    400
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_FR",
+   "box": [
+    38,
+    390,
+    92,
+    540
+   ]
+  },
+  {
+   "view": "front",
+   "label": "paw_FR",
+   "box": [
+    36,
+    535,
+    95,
+    576
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_FL",
+   "box": [
+    122,
+    390,
+    182,
+    540
+   ]
+  },
+  {
+   "view": "front",
+   "label": "paw_FL",
+   "box": [
+    120,
+    535,
+    180,
+    576
+   ]
+  },
+  {
+   "view": "front",
+   "label": "tail",
+   "box": [
+    90,
+    410,
+    124,
+    510
+   ]
+  },
+  {
+   "view": "side",
+   "label": "head",
+   "box": [
+    208,
+    72,
+    345,
+    232
+   ]
+  },
+  {
+   "view": "side",
+   "label": "neck",
+   "box": [
+    285,
+    120,
+    430,
+    330
+   ]
+  },
+  {
+   "view": "side",
+   "label": "torso",
+   "box": [
+    410,
+    222,
+    720,
+    410
+   ]
+  },
+  {
+   "view": "side",
+   "label": "tail",
+   "box": [
+    715,
+    330,
+    788,
+    548
+   ]
+  },
+  {
+   "view": "side",
+   "label": "leg_FL",
+   "box": [
+    352,
+    395,
+    425,
+    548
+   ]
+  },
+  {
+   "view": "side",
+   "label": "paw_FL",
+   "box": [
+    318,
+    540,
+    412,
+    576
+   ]
+  },
+  {
+   "view": "side",
+   "label": "leg_BL",
+   "box": [
+    600,
+    380,
+    740,
+    545
+   ]
+  },
+  {
+   "view": "side",
+   "label": "paw_BL",
+   "box": [
+    662,
+    535,
+    735,
+    576
+   ]
+  },
+  {
+   "view": "side",
+   "label": "paw_BR",
+   "box": [
+    630,
+    535,
+    668,
+    572
+   ]
+  },
+  {
+   "view": "back",
+   "label": "head",
+   "box": [
+    855,
+    76,
+    975,
+    228
+   ]
+  },
+  {
+   "view": "back",
+   "label": "torso",
+   "box": [
+    845,
+    200,
+    990,
+    420
+   ]
+  },
+  {
+   "view": "back",
+   "label": "tail",
+   "box": [
+    885,
+    300,
+    945,
+    548
+   ]
+  },
+  {
+   "view": "back",
+   "label": "leg_BL",
+   "box": [
+    845,
+    420,
+    890,
+    545
+   ]
+  },
+  {
+   "view": "back",
+   "label": "paw_BL",
+   "box": [
+    845,
+    535,
+    895,
+    576
+   ]
+  },
+  {
+   "view": "back",
+   "label": "leg_BR",
+   "box": [
+    945,
+    420,
+    990,
+    545
+   ]
+  },
+  {
+   "view": "back",
+   "label": "paw_BR",
+   "box": [
+    940,
+    535,
+    990,
+    576
+   ]
+  }
+ ]
+}

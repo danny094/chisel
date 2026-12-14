@@ -536,6 +536,8 @@ export function dabOne(m, p, nrm, id) {
   const tn = m.tnormal;
   for (const t of tris) {
     if (nrm && tn[t * 3] * nrm.x + tn[t * 3 + 1] * nrm.y + tn[t * 3 + 2] * nrm.z < 0.2) continue;
+    const stroke = paint.stroke;
+    if (stroke?.m === m && !stroke.before.has(t)) stroke.before.set(t, m.vlabel[t * 3]);
     setT(m, t, id);
   }
 }
@@ -584,10 +586,16 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     return;
   }
   try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* synthetic or lost pointer */ }
-  paint.stroke = { m: hit.m, points: [hit.point], last: hit.point };
+  paint.stroke = { m: hit.m, points: [hit.point], last: hit.point, before: new Map() };
   dab(hit.m, hit.point, hit.normal);
 });
 export let moveEvent = null;
+(hooks.webglPause ||= []).push(() => {
+  const stroke = paint.stroke;
+  paint.stroke = moveEvent = null;
+  if (paint.cursor) paint.cursor.visible = false;
+  if (stroke) for (const [tri, label] of stroke.before) setT(stroke.m, tri, label);
+});
 renderer.domElement.addEventListener('pointermove', (e) => {
   if (!paint.on) return;
   if (e.buttons & 6) { if (paint.cursor) paint.cursor.visible = false; return; }  // rotating or panning

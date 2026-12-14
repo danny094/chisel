@@ -22,7 +22,9 @@ export function pathOf(pts, closed, mode) {
   const curve = pts.some((q) => q.smooth) ? new THREE.CatmullRomCurve3(pts.map((q) => q.p), closed, 'centripetal') : null;
   const segs = closed ? n : n - 1;
   const out = [];
+  out.pieces = [];  // where piece i (point i to point i + 1) starts in the dense path (double click inserts there)
   for (let i = 0; i < segs; i++) {
+    out.pieces.push(Math.max(0, out.length - 1));
     const a = pts[i]; const b = pts[(i + 1) % n];
     const round = curve && (a.smooth || b.smooth);
     const k = Math.max(2, Math.min(48, Math.ceil(a.p.distanceTo(b.p) / step)));

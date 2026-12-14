@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { syncMirror } from './mirrorpanel.js';
+import { changingGeometry, freeMesh } from './workmode.js';
+import { readGroups } from './facegroups.js';
 // ---- the "Modifier" section of the mask panel, like Blender's modifier stack: one row per bevel with an eye
 // (preview on/off), width and segments (icons from icons.js), a click on the name marks its edges, "Anwenden" makes it real geometry
 // of the cage (asked first), ✕ removes it. Ctrl+B adds rows (bevelmodal.js).
 import { $ } from '../core.js';
 import { mk, toThree } from '../scene.js';
 import { maskStatus, setSelMode, updateMaskBar } from './bar.js';
+import { preserveBevel } from './editguard.js';
 import { pushHistory, snapshot } from './edit.js';
 import { bevelCage, trackMods } from './modifiers.js';
 import { previewError, previewReady, evaluated } from './modview.js';
@@ -19,7 +23,14 @@ import { remapSmooth } from './smoothbind.js';
 const list = $('modList');
 let shown = '';
 
+function busy(m) {
+  if (m!==maskById(mk.sel)) return true;
+  if (!freeMesh(m) || (!changingGeometry(mk) && !mk.presetHidden)) return false;
+  maskStatus('Laufende Bearbeitung zuerst bestätigen oder abbrechen.',true);
+  return true;
+}
 function change(m, fn, text) {
+  if (busy(m)) return;
   const before = snapshot(m);
   fn(m.modifiers);
   m.modifiers = m.modifiers.filter((x) => x.edges.length);
@@ -29,6 +40,7 @@ function change(m, fn, text) {
 }
 
 async function applyMod(m, i) {
+  if (busy(m)) return;
   const mod = m.modifiers[i];
   if (mod.show === false || !previewReady(m)) {
     maskStatus('Zum Anwenden den Bevel einblenden und die Vorschau abwarten.',true); return;
@@ -37,7 +49,7 @@ async function applyMod(m, i) {
   const shown = evaluated(m);
   let r;
   try { r = m.modifiers.filter(x => x.show !== false).length === 1 ? shown.native : await bevelCage(m, m.modifiers, i); } catch (err) { maskStatus(err.message, true); return; }
-  if (maskById(mk.sel) !== m || m.modifiers[i] !== mod || !previewReady(m) || evaluated(m) !== shown) { maskStatus('Die Maske hat sich inzwischen geändert. Bitte noch einmal anwenden.', true); return; }
+  if (busy(m) || m.modifiers[i] !== mod || !previewReady(m) || evaluated(m) !== shown) { maskStatus('Die Maske hat sich inzwischen geändert. Bitte noch einmal anwenden.', true); return; }
   const before = snapshot(m);
   const edges = new Set(r.faces.flatMap((f) => f.map((a, k) => ekey(a, f[(k + 1) % f.length]))));
   const otherRows = m.modifiers.filter((_,k) => k !== i);
@@ -50,6 +62,7 @@ async function applyMod(m, i) {
   }
   if (remaining.some(x => x.show !== false)) {
     const next = {...m,...r,cutVerts:new Set(r.cut_verts), planes:(r.planes || []).map(q => ({o:toThree(q.o),n:toThree(q.n)}))};
+    readGroups(next,r.face_groups);
     try {
       const rest = await bevelCage(next,remaining);
       if (JSON.stringify(rest.faces) !== JSON.stringify(shown.faces) || rest.v.length !== shown.v.length ||
@@ -57,9 +70,14 @@ async function applyMod(m, i) {
         maskStatus('Einzelnes Anwenden würde das sichtbare Stapelergebnis ändern.',true); return;
       }
     } catch (err) { maskStatus(err.message,true); return; }
-    if (maskById(mk.sel) !== m || evaluated(m) !== shown || !previewReady(m)) return;
+    if (busy(m) || evaluated(m) !== shown || !previewReady(m)) return;
+  }
+  if (m.edit_guard) {
+    if (!preserveBevel(m,r)) { maskStatus('Geschützte Geometrie betroffen. Aktion abgebrochen.',true); return; }
+    m.edit_guard={groups:m.edit_guard.groups,edges:m.edit_guard.edges.map(e=>e.map(i=>r.vmap[i]))};
   }
   m.v = r.v; m.faces = r.faces; m.mir = r.mir; m.cutVerts = new Set(r.cut_verts);
+  readGroups(m,r.face_groups);
   m.form_rules = r.form_rules; m.preciseFormEdit = true;
   m.rigid = r.rigid || null;
   m.planes = r.rigid ? r.planes.map((q) => ({ o: toThree(q.o), n: toThree(q.n).normalize() })) : [];
@@ -70,11 +88,12 @@ async function applyMod(m, i) {
   pushHistory(m, before);
   clearElements(); mk.selPts.clear();
   mk.dirty.add(m.id);
-  if (!saveMask(m,{}, {topologyOnly:true})) return;
+  if (!saveMask(m,{}, {topologyOnly:true,vertexMap:r.vmap})) return;
   maskStatus(`Bevel angewendet: ${r.bevel_faces.length} neue Flächen im Gitter (frei, sie behalten ihre Rundung).`);
 }
 
-function mark(m, mod) {  // a click on the name: its edges become the selection
+function mark(m, mod) {
+  if (busy(m)) return;  // a click on the name: its edges become the selection
   setSelMode('e');
   setElements(m, mod.edges.map(([a, b]) => ekey(a, b)));
   mk.dirty.add(m.id);
@@ -127,6 +146,7 @@ function row(m, mod, i) {
 
 function render() {
   const m = maskById(mk.sel);
+  syncMirror(m);
   const err = m && previewError(m);
   const key = JSON.stringify([m?.id, m?.modifiers, err]);
   if (key === shown || list.contains(document.activeElement)) return;

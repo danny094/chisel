@@ -34,6 +34,7 @@ function headRow() {
   const eye = button('eye', allOff ? EYE_OFF : EYE, allOff ? 'Alle Hilfslinien einblenden' : 'Alle Hilfslinien ausblenden',
     () => setOff(gl.list.map((g) => g.id), !allOff));
   eye.setAttribute('aria-pressed', String(!allOff));
+  if (gl.list.length) eye.dataset.available = 'true';
   const chev = button('chev', ICON_CHEV, gl.collapsed ? 'Hilfslinien aufklappen' : 'Hilfslinien zuklappen',
     () => { gl.collapsed = !gl.collapsed; renderGuides(); });
   chev.setAttribute('aria-expanded', String(!gl.collapsed));

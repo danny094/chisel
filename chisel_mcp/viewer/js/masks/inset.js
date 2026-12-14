@@ -7,6 +7,7 @@
 // at corners). A copy keeps the binding of the corner it came from: on the model, in a protected plane, free, on
 // the middle line.
 import * as THREE from 'three';
+import { groupFaces } from './facegroups.js';
 import { extrudeRegion, withMirror } from './extruderegion.js';
 import { faceNewell } from './draw.js';
 import { edgesOf } from './pick.js';
@@ -57,11 +58,13 @@ export function insetFaces(m, faceIds, individual) {
   const offsets = groups.map((g) => rimOffsets(m, g));
   const nf = m.faces.length;
   const copies = [];
-  groups.forEach((g, n) => {
+  for (const [n, g] of groups.entries()) {
     const r = extrudeRegion(m, { faces: g, edges: [] }, false);
+    if (!r) return null;  // a pinched region is rejected before any copies are made
     for (const [k, src] of r.source) copies.push({ k, src, base: m.v[src].clone(), dir: offsets[n].get(src) || new THREE.Vector3() });
-  });
+  }
   if (m.mirror) pairMirror(m, copies);
+  groupFaces(m,nf);
   inheritRules(m, faces, nf);
   return { faces, copies, frozen };
 }

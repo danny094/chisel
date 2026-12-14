@@ -15,9 +15,13 @@ def plan(project, body):
         raise ValueError("Das Kontrollgitter ist nicht mehr vorhanden.")
     scene = bpy.context.scene
     objects = [obj for obj in scene.objects if obj.get(MASK_KEY) == mask["id"]]
-    # mask_objects._mesh writes project coordinates directly into local mesh coordinates.
-    # The viewer draws them in world space. A separately transformed cage has two different frames.
-    if len(objects) != 1 or objects[0].type != "MESH" or not objects[0].matrix_world.is_identity:
+    # Only the managed local-to-world frame is expected. Reject external transforms.
+    from mathutils import Matrix
+    expected = Matrix.Translation(mask.get("object_origin", (0, 0, 0)))
+    if mask.get("object_rotation"):
+        from mathutils import Quaternion
+        expected = expected @ Quaternion(mask["object_rotation"]).to_matrix().to_4x4()
+    if len(objects) != 1 or objects[0].type != "MESH" or objects[0].matrix_world != expected:
         raise ValueError("Kein eindeutiges Kontrollgitter im Viewer-Koordinatenraum. "
                          "Automatisch verbinden ausschalten oder die Gittertransformation prüfen.")
     points = body.get("verts")

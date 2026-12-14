@@ -6,17 +6,21 @@
 // As in Blender, separate masks are separate objects: moving one does not drag a neighbour along, a shared seam
 // opens (keep it by moving its points in Edit Mode).
 import * as THREE from 'three';
+import { copyGroup, groupIds, joinedGroups, readGroups } from './facegroups.js';
 import { $, api, showError } from '../core.js';
+import { partPivot, objectCenter } from './objectpivot.js';
 import { fold, mk, camera, controls, toBlender, vp } from '../scene.js';
 import { folderById, renderFolders } from '../folders.js';
 import { maskStatus, updateMaskBar } from './bar.js';
 import { pkey } from './draw.js';
+import { axes, displacement, componentOffset } from './components.js';
+import { clearNumber, enterNumber } from './measureinput.js';
 import { AXIS, axisMove } from './axis.js';
 import { autoPair, restore, snapshot } from './edit.js';
 import { screenOf } from './pick.js';
-import { rigidBody, saveMask } from './save.js';
+import { awaitMaskSaves, patchMask, prepareMaskSave, rigidBody, saveMask } from './save.js';
 import { modsBody, trackMods } from './modifiers.js';
-import { fromServer, maskById } from './state.js';
+import { fromServer, loadMasks, maskById } from './state.js';
 import { ensureSurface, mirrorX, onMiddle, rayFrom, surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
 import { rulePosition } from './formrules.js';
@@ -48,17 +52,16 @@ function lay(m, pts) {
 
 // ---------------------------------------------------------------------------------------- G / R / S
 export function startObjTransform(kind, axis = null, fromDrag = false) {  // the last two: a gizmo arrow / ring drag
+  if (mk.objModal || mk.joinPending) return;
   const ms = chosenMasks();
   if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
-  if (!ensureSurface()) return;
-  const c = new THREE.Vector3(); let n = 0;
-  for (const m of ms) for (const p of m.v) { c.add(p); n++; }
-  c.multiplyScalar(1 / Math.max(n, 1));
+  if (ms.some(m => !m.space) && !ensureSurface()) return;
+  const c = objectCenter(ms);
   const [cx, cy] = screenOf(c);
   const ev = mk.mouse;
-  mk.objModal = { kind, axis, fromDrag, c, cx, cy, start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
+  mk.objModal = { kind, axis, fromDrag, c, cx, cy, viewAxis:camera.getWorldDirection(new THREE.Vector3()), start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
     a0: Math.atan2(ev.clientY - cy, ev.clientX - cx), d0: Math.max(Math.hypot(ev.clientX - cx, ev.clientY - cy), 12),
-    items: ms.map((m) => ({ m, before: snapshot(m), orig: m.v.map((p) => p.clone()), planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })) })) };
+    items: ms.map((m) => ({ m, before: snapshot(m), pivot: partPivot(m), orig: m.v.map((p) => p.clone()), planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })) })) };
   controls.enabled = false;
   vp.classList.add('obj-modal');
   maskStatus(`${NAME[kind]}: Maus bewegen, X / Y / Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab.`);
@@ -66,29 +69,49 @@ export function startObjTransform(kind, axis = null, fromDrag = false) {  // the
 }
 export function objModalMove(ev) {
   const md = mk.objModal;
-  if (!md) return;
-  let f;
+  if (!md || md.incomplete) return;
+  md.waitGizmo=false;
+  const axis=AXIS[md.axis];
+  let f, rotation;
   if (md.kind === 'grab') {
-    const d = md.axis ? axisMove(ev, md.m0, md.c, md.axis) : planeHit(ev, md.c).sub(md.start);  // an axis: where the mouse ray passes it
-    f = (p) => p.clone().add(d);
+    md.displacement = md.xyz ? displacement(md.xyz)
+      : md.exact!=null && axis ? axis.clone().multiplyScalar(md.exact)
+      : axis ? axisMove(ev,md.m0,md.c,md.axis) : planeHit(ev,md.c).sub(md.start);
+    f = p => p.clone().add(md.displacement);
   } else if (md.kind === 'rotate') {
-    const a = Math.atan2(ev.clientY - md.cy, ev.clientX - md.cx) - md.a0;
-    const ax = md.axis ? AXIS[md.axis].clone().multiplyScalar(AXIS[md.axis].dot(camera.getWorldDirection(new THREE.Vector3())) < 0 ? -1 : 1)
-      : camera.getWorldDirection(new THREE.Vector3());
-    const q = new THREE.Quaternion().setFromAxisAngle(ax, a);
-    f = (p) => p.clone().sub(md.c).applyQuaternion(q).add(md.c);
-    maskStatus(`Drehen: ${Math.round(THREE.MathUtils.radToDeg(a))}°${md.axis ? ` um ${md.axis.toUpperCase()}` : ''}`);
+    rotation=new THREE.Quaternion();
+    if (md.xyz) {
+      // Extrinsic Blender X, Y, Z. Use the same quaternion for the part axes and cage.
+      axes.forEach((a,i)=>rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(AXIS[a],md.xyz[i])));
+    } else {
+      const delta=Math.atan2(ev.clientY-md.cy,ev.clientX-md.cx)-md.a0;
+      md.angle=md.exact ?? delta*(axis && axis.dot(md.viewAxis)<0 ? -1 : 1);
+      rotation.setFromAxisAngle(axis || md.viewAxis,md.angle);
+    }
+    f = p => p.clone().sub(md.c).applyQuaternion(rotation).add(md.c);
   } else {
-    const s = Math.hypot(ev.clientX - md.cx, ev.clientY - md.cy) / md.d0;
-    f = (p) => {
-      const r = p.clone().sub(md.c);
-      if (md.axis) { const ax = AXIS[md.axis]; r.addScaledVector(ax, r.dot(ax) * (s - 1)); } else r.multiplyScalar(s);
+    md.factor=md.exact ?? Math.hypot(ev.clientX-md.cx,ev.clientY-md.cy)/md.d0;
+    f = p => {
+      const r=p.clone().sub(md.c);
+      if (md.xyz) componentOffset(r,md,1);
+      else if (axis) r.addScaledVector(axis,r.dot(axis)*(md.factor-1));
+      else r.multiplyScalar(md.factor);
       return r.add(md.c);
     };
-    maskStatus(`Skalieren: ${s.toFixed(2)}×${md.axis ? ` entlang ${md.axis.toUpperCase()}` : ''}`);
   }
   for (const it of md.items) {
     if (it.planes.length) it.m.planes = it.planes.map((q) => movePlane(q, f));  // rigid faces move as they are
+    if (it.pivot) {
+      const p = f(it.pivot);
+      it.m.object_origin = [p.x, -p.z, p.y];
+      if (rotation) {
+        // The cage stays in world coordinates. Compose from the gesture's
+        // original axes every time, never accumulate pointer samples.
+        const [w,x,y,z]=it.before.object_rotation || [1,0,0,0];
+        const q=rotation.clone().multiply(new THREE.Quaternion(x,z,-y,w)).normalize();
+        it.m.object_rotation=[q.w,q.x,-q.z,q.y];
+      }
+    }
     lay(it.m, it.orig.map(f));
     mk.dirty.add(it.m.id);
   }
@@ -96,7 +119,8 @@ export function objModalMove(ev) {
 function endModal() { mk.objModal = null; controls.enabled = true; vp.classList.remove('obj-modal'); }
 export function confirmObjModal() {
   const md = mk.objModal;
-  if (!md) return;
+  if (!md || md.incomplete || md.invalidField) return;
+  if (md.waitGizmo) { cancelObjModal(); return; }
   endModal();
   for (const it of md.items) saveMask(it.m);
   remember({ kind: 'net', items: md.items.map((it) => [it.m.id, it.before]) });
@@ -117,8 +141,15 @@ export function objModalKey(e) {  // true = handled
   if (!md) return false;
   const k = e.key.toLowerCase();
   if (e.key === 'Escape') cancelObjModal();
-  else if (e.key === 'Enter') confirmObjModal();
-  else if (k === 'x' || k === 'y' || k === 'z') { md.axis = md.axis === k ? null : k; objModalMove(mk.mouse); }
+  else if (md.fromDrag || md.invalidField) return true;
+  else if (e.key === 'Enter' || e.code==='NumpadEnter') confirmObjModal();
+  else if (enterNumber(md,e,md.kind!=='grab' || !!md.axis)) objModalMove(mk.mouse);
+  else if (k === 'x' || k === 'y' || k === 'z') {
+    if (md.xyz) clearNumber(md);
+    md.axis = md.axis === k ? null : k;
+    if (!md.axis && md.kind==='grab') clearNumber(md);
+    objModalMove(mk.mouse);
+  }
   else if ((k === 'g' || k === 'r' || k === 's') && !e.ctrlKey && !e.altKey) {  // switch the action, as in Blender
     const items = md.items;
     for (const it of items) restore(it.m, it.before);
@@ -131,16 +162,25 @@ export function objModalKey(e) {  // true = handled
 
 // ------------------------------------------------------------------------------------- mirror across X
 export function mirrorChosen() {
+  if (mk.joinPending) return;
   const ms = chosenMasks();
   if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
-  if (!ensureSurface()) return;
+  if (ms.some(m => !m.mirror && !m.space) && !ensureSurface()) return;
   const items = [];
   for (const m of ms) {
     if (m.mirror) continue;  // a mirrored mask is its own mirror image already
     items.push([m.id, snapshot(m)]);
+    const pivot = partPivot(m);
+    if (pivot) {
+      m.object_origin = [-pivot.x,-pivot.z,pivot.y];
+      if (m.object_rotation) {
+        const [w,x,y,z]=m.object_rotation;
+        m.object_rotation=[w,x,-y,-z]; // reflect the frame, preserve handedness
+      }
+    }
     m.v = m.v.map((p, i) => (m.space || isRigid(m, i) || rulePosition(m,i,p) ? mirrorX(p) : surfSnap(mirrorX(p)).p));
     if (m.planes?.length) m.planes = m.planes.map(mirrorPlane);
-    m.faces = m.faces.map((f) => f.slice().reverse());  // the faces keep looking outward
+    m.faces = m.faces.map(f => copyGroup(f,f.slice().reverse()));  // the faces keep looking outward
     trackMods(m);  // same points, same edges: the bevels stay where they are
     mk.dirty.add(m.id);
     saveMask(m);
@@ -152,8 +192,8 @@ export function mirrorChosen() {
 
 // ------------------------------------------------------------------------------------------ duplicate
 async function createLike(m, extra = {}) {
-  const body = { folder: m.folder, name: suggestCopyName(m), color: m.color, mirror: m.mirror,
-    verts: m.form_rules || m.cutVerts?.size ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, mir: m.mir, ...rigidBody(m), ...modsBody(m), ...extra };  // a copy keeps its rigid faces and bevels
+  const body = { object_origin:m.object_origin, object_rotation:m.object_rotation, folder: m.folder, name: suggestCopyName(m), color: m.color, mirror: m.mirror,
+    verts: m.form_rules || m.space || m.smooth || m.cutVerts?.size ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, face_groups: groupIds(m), space:m.space, mir: m.mir, ...rigidBody(m), ...modsBody(m), ...extra };  // a copy keeps its rigid faces and bevels
   const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
   const had = maskById(res.id);  // a reload while the request ran may have brought it in already: one object only
   const out = had ? Object.assign(had, fromServer(res)) : fromServer(res);
@@ -169,6 +209,7 @@ function suggestCopyName(m, folder = m.folder) {
   for (let k = 1; ; k++) { const n = `${base}.${String(k).padStart(3, '0')}`; if (!taken.has(n.toLowerCase())) return n; }
 }
 export async function duplicateChosen() {
+  if (mk.joinPending) return;
   const ms = chosenMasks();
   if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
   try {
@@ -194,11 +235,70 @@ async function dropMask(m) {  // delete without asking (the step can be undone w
   mk.dirty.add(m.id);
 }
 export async function joinChosen() {
+  if (mk.joinPending) return;
   const ms = chosenMasks();
-  const into = maskById(mk.active) || ms[0];
-  if (ms.length < 2 || !into) { maskStatus('Strg+J verbindet mindestens zwei gewählte Masken (Umschalt+Klick wählt dazu).', true); return; }
-  const others = ms.filter((m) => m.id !== into.id);
-  const step = { kind: 'join', into: [into.id, snapshot(into)], gone: others.map((m) => ({ ...m, v: m.v.map((p) => p.clone()) })) };
+  const target = ms.find(m => m.id === mk.active) || ms[0];
+  if (ms.length < 2 || !target) { maskStatus('Strg+J verbindet mindestens zwei gewählte Masken (Umschalt+Klick wählt dazu).', true); return; }
+  if (ms.some(m=>m.edit_guard)) { maskStatus('Vor dem Verbinden den Geometrieschutz der Teile aufheben.',true); return; }
+  mk.joinPending = new Set(ms.map(m => m.id));
+  updateMaskBar();
+  try {
+    await awaitMaskSaves(ms.map(m => m.id));
+    if (ms.some(m => maskById(m.id) !== m)) throw new Error('The mask selection changed. Select the masks again.');
+    const others = ms.filter(m => m !== target);
+    const before = snapshot(target);
+    const groups = joinedGroups(target, others);
+    const into = {...target};
+    restore(into, before);
+    const welded = appendMasks(into, others);
+    readGroups(into, groups);
+    trackMods(into);
+    if (into.mirror) autoPair(into);
+    const body = prepareMaskSave(into, {}, {draft: true});
+    if (!body) return;
+    const revisions = Object.fromEntries(ms.map(m => [m.id,m.changed || m.created]));
+    const result = await api('/api/masks/join', {method:'POST',body:JSON.stringify({
+      target:target.id, revisions, changes:JSON.parse(body),
+    })});
+    if (result.id !== target.id || !result.changed || result.changed === revisions[target.id]) {
+      throw new Error('Could not confirm the joined mask revision.');
+    }
+    const removed = new Set(others.map(m => m.id));
+    mk.list = mk.list.filter(m => !removed.has(m.id)).map(m => m.id === target.id ? fromServer(result) : m);
+    mk.objSel = new Set([target.id]);
+    mk.active = target.id;
+    resetJoinedEdits(mk.joinPending);
+    remember({ kind: 'join', target: target.id, revision: result.changed, ids: [...mk.joinPending] });
+    renderFolders();
+    updateMaskBar();
+    if (result.blender_warning) maskStatus(result.blender_warning, true);
+    else maskStatus(`${ms.length} Masken zu „${target.name}“ verbunden${welded ? `, ${welded} eingerastete Punkte zusammengelegt` : ''}.`);
+  } catch (err) {
+    await loadMasks();
+    if (maskById(target.id) !== target && ms.some(m => !maskById(m.id))) {
+      // Lost acknowledgement: a fresh server list supersedes the old snapshots.
+      // Do not let an earlier object transform restore just the pre-join target.
+      resetJoinedEdits(mk.joinPending);
+      mk.objUndo = mk.objUndo.filter(step => !step.items?.some(([id]) => mk.joinPending.has(id))
+        && !step.ids?.some(id => mk.joinPending.has(id)) && !mk.joinPending.has(step.target));
+    }
+    maskStatus(err.message, true);
+  } finally {
+    mk.joinPending = null;
+    updateMaskBar();
+  }
+}
+
+function resetJoinedEdits(ids) {
+  mk.joinEpoch = (mk.joinEpoch || 0) + 1;
+  for (const id of ids) {
+    mk.dirty.add(id);
+    mk.history.delete(id);
+    mk.future.delete(id);
+  }
+}
+
+function appendMasks(into, others) {
   const at = new Map();
   into.v.forEach((p, i) => { if (!into.cutVerts?.has(i)) at.set(pkey(p), i); });  // points snapped together become one point
   let welded = 0;
@@ -233,21 +333,7 @@ export async function joinChosen() {
       into.smooth.points = [...new Set([...into.smooth.points, ...o.smooth.points.map((i) => map[i])])].sort((a, b) => a - b);
     }
   }
-  trackMods(into);
-  if (into.mirror) autoPair(into);
-  mk.dirty.add(into.id);
-  if (!saveMask(into)) { restore(into,step.into[1]); return; }
-  try {
-    await mk.saving;
-    for (const o of others) await dropMask(o);
-  } catch (err) { showError(err.message); }
-  mk.objSel = new Set([into.id]);
-  mk.active = into.id;
-  for (const m of mk.list) mk.dirty.add(m.id);
-  remember(step);
-  renderFolders();
-  updateMaskBar();
-  maskStatus(`${others.length + 1} Masken zu „${into.name}“ verbunden${welded ? `, ${welded} eingerastete Punkte zusammengelegt` : ''}.`);
+  return welded;
 }
 
 // --------------------------------------------------------------------------------- M: move to a folder
@@ -272,7 +358,7 @@ export function openFolderMenu() {
   const btn = $('objFolder').getBoundingClientRect();
   const box = vp.getBoundingClientRect();
   menu.style.left = `${btn.left - box.left}px`;
-  menu.style.top = `${btn.bottom - box.top + 6}px`;
+  menu.style.top = `${Math.max(8, btn.bottom - box.top + 6)}px`;
   menu.hidden = false;
   items[0]?.focus();
 }
@@ -281,11 +367,10 @@ async function moveToFolder(ms, fid, record = true) {
   for (const m of ms) {
     if (m.folder === fid) continue;
     try {
-      const res = await api(`/api/masks/${m.id}`, { method: 'POST', body: JSON.stringify({ folder: fid, name: suggestCopyName(m, fid) }) });
-      back.push([m.id, m.folder, m.name]);
-      Object.assign(m, { folder: res.folder, name: res.name, changed: res.changed });
+      const previous = [m.id, m.folder, m.name];
+      if (!await patchMask(m, { folder: fid, name: suggestCopyName(m, fid) })) continue;
+      back.push(previous);
       fold.collapsed.delete(fid);
-      if (res.blender_warning) showError(res.blender_warning);
     } catch (err) { showError(err.message); }
   }
   if (record && back.length) remember({ kind: 'folder', back });
@@ -303,6 +388,7 @@ $('maskFolderMenu').addEventListener('keydown', (e) => {
 
 // ------------------------------------------------------------------------------------- Ctrl+Z here
 export async function undoObj() {
+  if (mk.joinPending) return;
   const step = mk.objUndo.pop();
   if (!step) { maskStatus('Nichts mehr rückgängig zu machen.'); return; }
   try {
@@ -315,18 +401,30 @@ export async function undoObj() {
       for (const [id, folder, name] of step.back) {
         const m = maskById(id);
         if (!m) continue;
-        const res = await api(`/api/masks/${id}`, { method: 'POST', body: JSON.stringify({ folder, name }) });
-        Object.assign(m, { folder: res.folder, name: res.name, changed: res.changed });
+        if (!await patchMask(m, { folder, name })) { remember(step); return; }
       }
     } else if (step.kind === 'join') {
-      const m = maskById(step.into[0]);
-      if (m) { restore(m, step.into[1]); mk.dirty.add(m.id); saveMask(m); }
-      await mk.saving;
-      const back = [];
-      for (const g of step.gone) back.push((await createLike(g, { name: g.name, folder: g.folder })).id);
-      mk.objSel = new Set([...(m ? [m.id] : []), ...back]);
+      mk.joinPending = new Set(step.ids);
+      try {
+        await awaitMaskSaves(step.ids);
+        const result = await api('/api/masks/join/undo', {method:'POST',
+          body:JSON.stringify({target:step.target, revision:step.revision})});
+        if (!step.ids.every(id => result.masks?.some(m => m.id === id))) throw new Error('Incomplete join undo.');
+        mk.list = mk.list.filter(m => !mk.joinPending.has(m.id)).concat(result.masks.map(fromServer));
+        resetJoinedEdits(step.ids);
+        mk.objSel = new Set(step.ids);
+        mk.active = step.target;
+        if (result.blender_warning) showError(result.blender_warning);
+      } catch (err) {
+        await loadMasks();
+        if (!step.ids.every(id => maskById(id))) remember(step);
+        throw err;
+      } finally {
+        mk.joinPending = null;
+        updateMaskBar();
+      }
     }
-  } catch (err) { showError(err.message); }
+  } catch (err) { showError(err.message); return; }
   for (const m of mk.list) mk.dirty.add(m.id);
   renderFolders();
   updateMaskBar();

@@ -1,0 +1,37 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#screwPanel,.preset-busy {
+  margin:0; background:#212226; color:#efeeeb; border:1px solid #414246; border-radius:10px;
+  padding:12px; box-shadow:0 12px 32px #0006; font:inherit; font-size:13px;
+}
+#screwPanel { position:fixed; inset:auto; width:312px; box-sizing:border-box; max-width:95vw; max-height:calc(100dvh - 28px); }
+#screwPanel::backdrop,.preset-busy::backdrop { background:transparent; }
+#screwPanel[aria-busy=true] { opacity:.65; pointer-events:none; }
+.preset-busy { margin:auto; }
+#screwPanel [hidden] { display:none!important; }
+#screwPanel .preset-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#screwPanel small { display:block; color:#bcbec3; font-size:11px; }
+#screwPanel section { margin:10px 0; border-top:1px solid #393a3d; padding-top:10px; }
+#screwPanel button,#screwPanel select,#screwPanel input[type=number] {
+  background:#303135; border:1px solid #494a4f; color:inherit; border-radius:6px; font:inherit; padding:6px 10px;
+}
+#screwPanel button:hover { border-color:#d69a66; }
+#screwPanel #presetScrew {
+  display:grid; align-items:center; grid-template-columns:90px 1fr 16px; gap:9px; text-align:left;
+  padding:4px; width:100%; margin-top:8px; line-height:1.5;
+}
+#presetScrew[aria-pressed=false]>img { visibility:hidden; }
+#screwPanel #presetScrew[aria-pressed=true] { background:#3a3028; border-color:#e3a060; }
+#screwPanel .preset-art { display:flex; align-items:center; justify-content:center; gap:12px; background:#1b1c1f; border-radius:4px; height:42px; }
+.preset-art i,.preset-art i::before {
+  background:linear-gradient(90deg,#916449,#d8a87d,#fbe1c1,#d19c70,#86563d); display:block; border-radius:2px;
+}
+.preset-art i { width:11px; height:30px; }
+.preset-art i::before { content:""; width:22px; height:9px; margin-left:-5.5px; box-shadow:0 1px 2px #0008; }
+#screwPanel .preset-measure { display:grid; align-items:center; grid-template-columns:1fr 64px 23px; gap:3px 5px; margin:6px 0; }
+#screwPanel input[type=number] { text-align:right; width:100%; box-sizing:border-box; padding:4px; font-variant-numeric:tabular-nums; }
+#screwPanel input { accent-color:#eca565; }
+#screwPanel input[type=range] { grid-column:1/-1; width:100%; height:12px; margin:1px 0 4px; }
+#presetStatus { color:#c9cacd; font-size:12px; line-height:1.4; }
+#presetStatus.invalid { color:#ffb081; }
+#screwPanel #presetApply { background:#eda464; color:#211e1c; font-weight:600; padding-inline:20px; }
+#screwPanel button:disabled { opacity:.42; }

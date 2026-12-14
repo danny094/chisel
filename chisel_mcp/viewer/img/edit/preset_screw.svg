@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="36" height="37.5" viewBox="0 0 36 37.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Schraube &#194;&#183; Draufsicht mit Schlitz">
+<circle id="Schatten" opacity="0.45" cx="18" cy="19.5" r="18" fill="#15181B"/>
+<circle id="Kopfrand" cx="17" cy="15.5" r="14.85" fill="#694F3F" stroke-width="1.3" stroke="#4F392C"/>
+<circle id="Kopffl&#195;&#164;che" cx="17.0004" cy="15.5" r="13.14" fill="url(#paint0_radial_0_102)" stroke="#F0C99D"/>
+<rect id="Schlitz &#194;&#183; Lichtkante" x="5.995" y="13.578" width="22.01" height="4.743" rx="0.775" fill="#EDC49A"/>
+<rect id="Schlitz" x="5.995" y="13.082" width="22.01" height="4.34" rx="0.775" fill="#4D3326"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_102" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(12.6356 8.67999) scale(21.824)">
+<stop stop-color="#F6DBB8"/>
+<stop offset="0.54" stop-color="#D5A27B"/>
+<stop offset="1" stop-color="#785743"/>
+</radialGradient>
+</defs>
+</svg>

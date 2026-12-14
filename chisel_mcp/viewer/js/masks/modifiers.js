@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { groupIds } from './facegroups.js';
 // ---- bevel modifiers of a mask, like Blender's Bevel modifier (limit method "Weight"): the cage stays sharp,
 // m.modifiers names its edges ({type: 'bevel', edges: [[a, b]], width (m), segments, show}). Blender computes the
 // rounding (bmesh.ops.bevel, /api/masks/bevel) for the preview, for "Anwenden" and for "Netz erzeugen" alike.
@@ -68,7 +69,7 @@ export const modsBody = (m) => ({ space: !!m.space, straight: m.straight || null
 const blender = (p) => [p.x, -p.z, p.y];
 /** Blender bevels the cage: all visible modifiers (only = null) or one of them (Anwenden). Viewer coordinates. */
 export async function bevelCage(m, mods = m.modifiers, only = null) {
-  const body = { verts: m.v.map(blender), faces: m.faces, mir: m.mir, mirror: !!m.mirror,
+  const body = { verts: m.v.map(blender), faces: m.faces, face_groups: groupIds(m), mir: m.mir, mirror: !!m.mirror,
     modifiers: mods.map((x) => ({ type: 'bevel', edges: x.edges, width: x.width, segments: x.segments, show: x.show !== false })),
     cut_verts: [...(m.cutVerts || [])], form_rules: m.form_rules || null, only };
   if (m.rigid?.some((r) => r >= 0)) {

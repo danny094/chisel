@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { readGroups } from './facegroups.js';
 import { snapshot } from './edit.js';
 import { trackMods } from './modifiers.js';
 import { trackRules } from './ruletracking.js';
 import { $, api, hooks, ui } from '../core.js';
+import { mirrorFrame, mirrorVisible } from './editmirror.js';
 import { renderFolders } from '../folders.js';
 import { cancelCreate, selectMask, updateMaskBar } from './bar.js';
 import { disposeMaskView, draped } from './draw.js';
 import { dropSurface } from './surface.js';
-import { clips, controls, maskGroup, mk, selectClip, toThree } from '../scene.js';
+import { clips, controls, frame, maskGroup, mk, referenceMesh, selectClip, toThree } from '../scene.js';
 
 // ------------------------------------------------------ masks (Full Mode part 2)
 // A mask is the person's own net lying on the original (like a retopo cage, edited like paths in Illustrator):
@@ -26,12 +28,13 @@ export function fromServer(m) {
   const n = m.verts.length;
   const out = { ...m, v: m.verts.map(toThree), faces: m.faces.map((f) => f.slice()),
     mir: Array.isArray(m.mir) && m.mir.length === n ? m.mir.slice() : m.verts.map((_, i) => i) };
+  readGroups(out,m.face_groups);
   out.preciseFormEdit = Object.hasOwn(m,'form_rules');
   out.cutVerts = new Set(m.cut_verts);
   // rigid points (hard surface, rigid.js): per point the index of its plane or -1; planes in viewer coordinates
   out.rigid = Array.isArray(m.rigid) && m.rigid.length === n ? m.rigid.slice() : null;
   out.planes = out.rigid && Array.isArray(m.planes) ? m.planes.map((q) => ({ o: toThree(q.o), n: toThree(q.n).normalize() })) : [];
-  if (out.mirror) {  // middle points that drifted a little (older versions) go back onto X = 0
+  if (out.mirror && !(out.space && out.grouped)) {  // middle points that drifted a little (older versions) go back onto X = 0
     out.v.forEach((p, i) => { if (out.mir[i] === i && Math.abs(p.x) < 5e-4) p.x = 0; });
   }
   // bevel modifiers (modifiers.js): the cage stays sharp, they name its edges
@@ -46,23 +49,40 @@ export function fromServer(m) {
 
 export async function loadMasks() {
   if (mk.drag || mk.pending) { mk.reload = true; return; }  // never pull the net from under the cursor
+  const epoch = mk.joinEpoch;
   let list;
   try { list = (await api('/api/masks')).masks || []; } catch { return; }
+  if (epoch !== mk.joinEpoch) return;  // a GET started before a join may still contain its sources
   if (mk.drag || mk.pending) { mk.reload = true; return; }  // something started meanwhile: try again later
   // compare with the list as it is NOW (a mask made while the request ran is already in it): keep every object
   // that is up to date, so a gesture never edits a stale copy
   const old = new Map(mk.list.map((m) => [m.id, m]));
   mk.list = list.map((m) => {
     const o = old.get(m.id);
+    if (o && (o.unsavedEdit || mk.modal?.m === o || mk.objModal?.items.some(it => it.m === o))) return o;
     if (o && ((o.changed || o.created) === (m.changed || m.created) || (o.changed || o.created) > (m.changed || m.created))) return o;
+    // A newer server copy can also arrive by event after a lost join response.
+    if (o && (mk.joinPending?.has(m.id) || JSON.stringify(o.faces) !== JSON.stringify(m.faces))) {
+      mk.history.delete(m.id);
+      mk.future.delete(m.id);
+      // Object-level snapshots can also predate a join performed in a second viewer.
+      if (mk.objUndo) mk.objUndo = mk.objUndo.filter(step =>
+        !step.items?.some(([id]) => id === m.id) && !(step.kind === 'created' && step.ids.includes(m.id)));
+    }
     mk.dirty.add(m.id);
     return fromServer(m);
   });
   for (const id of old.keys()) if (!maskById(id)) mk.dirty.add(id);
+  const current=maskById(mk.sel);
+  if (current && mirrorVisible(current)) {
+    const id=mirrorFrame(current).id;
+    if (id && maskById(id)!==old.get(id)) mk.dirty.add(current.id);
+  }
   try { mk.off = new Set(JSON.parse(localStorage.getItem(masksOffKey()) || '[]')); } catch { mk.off = new Set(); }
   for (const id of [...mk.objSel]) if (!maskById(id)) mk.objSel.delete(id);
   if (mk.active && !maskById(mk.active)) mk.active = null;
   if (mk.sel && !maskById(mk.sel)) selectMask(null);
+  if (!referenceMesh && mk.list.some(m => m.grouped && m.space)) { $('empty').hidden = true; frame(); hooks.fullNote?.(); }
   renderFolders();
   updateMaskBar();
 }

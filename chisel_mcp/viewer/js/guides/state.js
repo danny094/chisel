@@ -76,17 +76,17 @@ export function createGuide(pts, closed, anchor) {
   });
 }
 
-export function saveGuide(g, removed = null) {
+export function saveGuide(g, removed = null, inserted = null) {
   const before = g.points;
-  const points = editedPoints(g, removed);
+  const points = editedPoints(g, removed, inserted);
   if (JSON.stringify(points) === JSON.stringify(before)) return;
   const project = offKey();
-  const body = JSON.stringify({ points, expected: before, removed });
+  const body = JSON.stringify({ points, expected: before, removed, inserted });
   applyPositions(gl.list, g, points);
   return queue(async () => {
     const res = await api(`/api/guides/${g.id}`, { method: 'POST', body });
     if (removed === null) {
-      moves.push({ project, id: g.id, before, after: res.points });
+      moves.push({ project, id: g.id, before, after: res.points, inserted });  // undo of an insert removes it again
       if (moves.length > 100) moves.shift();
     }
   });
@@ -98,7 +98,7 @@ export function undoGuideMove() {
     const i = moves.findLastIndex(m => m.project === project);
     if (i < 0) return;
     const m = moves[i];
-    await api(`/api/guides/${m.id}`, { method: 'POST', body: JSON.stringify({ points: m.before, expected: m.after }) });
+    await api(`/api/guides/${m.id}`, { method: 'POST', body: JSON.stringify({ points: m.before, expected: m.after, removed: m.inserted ?? undefined }) });
     moves.splice(i, 1);
   });
 }

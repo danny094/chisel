@@ -35,6 +35,11 @@ def decode(data):
 
 
 def add(app, raw, comment, view=None, obj=None, author="user"):
+    project = app.project
+    return project.add_reference(prepare(project, raw, comment, view, obj, author))
+
+
+def prepare(project, raw, comment, view, obj, author):
     from . import blender_ops
 
     comment = (comment or "").strip()
@@ -47,14 +52,13 @@ def add(app, raw, comment, view=None, obj=None, author="user"):
     ext = sniff(raw)
     if ext is None:
         raise ValueError("Only PNG, JPEG or WebP")
-    project = app.project
     rid = project.reserve_reference()
     original = project.references_dir / f"{rid}_orig{ext}"
-    original.write_bytes(raw)
     try:
+        original.write_bytes(raw)
         _, size = dispatch.call(blender_ops.reference_prepare, project, rid, original, timeout=120)
     except Exception:
-        project.remove_reference(rid)
+        (project.references_dir / f"{rid}.png").unlink(missing_ok=True)
         original.unlink(missing_ok=True)
         raise
     meta = {
@@ -67,7 +71,7 @@ def add(app, raw, comment, view=None, obj=None, author="user"):
             meta["placement"] = dispatch.call(blender_ops.reference_place, project, meta, timeout=60)
         except Exception as error:  # placement is a convenience, the reference still counts
             print("Chisel: reference placement failed:", error)
-    return project.add_reference(meta)
+    return meta
 
 
 def add_from_path(app, path, comment, view=None, obj=None):

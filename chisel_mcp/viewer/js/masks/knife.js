@@ -92,7 +92,7 @@ export function ringCrossings(m, a0, b0, t0, allowed = null) {
 }
 
 // insert the crossings as points (several on one edge in order), connect neighbours through their faces, mirrored
-export function applyCut(m, seqs, closed = false) {
+export function applyCut(m, seqs, closed = false, cutEdges = null) {
   const norms = maskNormals(m);
   const all = [];
   const pairs = [];  // [original sequence, its mirrored copy]
@@ -147,7 +147,7 @@ export function applyCut(m, seqs, closed = false) {
     const n = ids.length;
     for (let i = 0; i < n - 1 + (closed ? 1 : 0); i++) {
       const u = ids[i]; const w = ids[(i + 1) % n];
-      if (u !== w && splitFace(m, u, w)) made++;
+      if (u !== w && splitFace(m, u, w)) { made++; cutEdges?.add(ekey(u,w)); }
     }
   });
   return made;

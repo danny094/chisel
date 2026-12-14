@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-// One evaluated cage per mask. Rendering, picking and snapping all use the same response.
+import { readGroups, groupIds } from './facegroups.js';
+// Retopo uses mapped hits on the evaluated surface. Free Edit keeps its own cage.
+import { freeMesh } from './workmode.js';
 import { mk } from '../scene.js';
 import { bevelCage } from './modifiers.js';
 import { selectionFor } from './selection.js';
@@ -9,11 +11,12 @@ import { ekey } from './state.js';
 const entries = new WeakMap();
 const modsOf = m => mk.modPreview?.id === m.id ? mk.modPreview.mods : m.modifiers;
 export const previewOn = m => !!m && modsOf(m)?.some(mod => mod.show !== false);
-const cageKey = m => JSON.stringify([m.v,m.faces,m.mir,m.mirror,m.rigid,m.planes,m.form_rules,[...(m.cutVerts || [])]]);
+export const previewInput = m => !freeMesh(m) && previewOn(m);
+const cageKey = m => JSON.stringify([m.v,m.faces,m.grouped ? groupIds(m) : null,m.mir,m.mirror,m.rigid,m.planes,m.form_rules,[...(m.cutVerts || [])]]);
 const signature = (m,mods) => JSON.stringify(mods) + cageKey(m);
 export const previewError = m => entries.get(m)?.error;
 export const evaluated = m => previewOn(m) ? entries.get(m)?.mesh : null;
-export const previewReady = m => !!evaluated(m) && mk.views.get(m.id)?.userData.evaluated === evaluated(m) && entries.get(m).done === signature(m,modsOf(m));
+export const previewReady = m => !!evaluated(m) && mk.views.get(m.id)?.userData.preview === evaluated(m) && entries.get(m).done === signature(m,modsOf(m));
 
 async function update(m, mods) {
   let e = entries.get(m);
@@ -40,8 +43,10 @@ async function update(m, mods) {
     fmap.forEach((f,i) => { if (f != null) baseFace.set(f,i); });
     const baseEdges = new Set(m.faces.flatMap(f => f.map((a,k) => ekey(a,f[(k+1)%f.length]))));
     const visibleEdges = new Set(r.faces.flatMap(f => f.map((a,k) => ekey(a,f[(k+1)%f.length]))));
+    e.cage = cage;
     e.mesh = {...m,...r,vmap,fmap,native:r,base:m,baseVertex,baseFace,baseEdges,visibleEdges,cutVerts:new Set(r.cut_verts),
       planes:[],rigid:null,smooth:null,modifiers:[]};
+    readGroups(e.mesh,r.face_groups);
     e.error = null;
     if (draft) window.dispatchEvent(new CustomEvent('chisel-modpreview', { detail: { m, mods, widths: r.widths || [] } }));
   } catch (err) {
@@ -54,7 +59,12 @@ async function update(m, mods) {
 // An idle viewport never hashes its complete topology on a timer.
 export function meshForDraw(m) {
   if (!previewOn(m)) { entries.delete(m); return m; }
+  // Never submit a transient extrude/knife cage to the bevel service.
+  if (freeMesh(m) && mk.sel===m.id && (mk.drag || (mk.modal && !mk.modal.modifier))) return m;
   update(m,modsOf(m));
+  const entry=entries.get(m);
+  if (freeMesh(m) && entry?.done!==signature(m,modsOf(m)) &&
+      !(mk.modal?.modifier && entry?.cage===cageKey(m))) return null;
   return evaluated(m);
 }
 

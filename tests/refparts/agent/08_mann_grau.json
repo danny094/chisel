@@ -1,0 +1,357 @@
+{
+ "views": [
+  {
+   "id": "front",
+   "view": "front",
+   "box": [
+    20,
+    68,
+    368,
+    580
+   ],
+   "kind": "humanoid"
+  },
+  {
+   "id": "side",
+   "view": "side",
+   "box": [
+    456,
+    68,
+    556,
+    580
+   ],
+   "kind": "humanoid"
+  },
+  {
+   "id": "back",
+   "view": "back",
+   "box": [
+    656,
+    68,
+    1004,
+    580
+   ],
+   "kind": "humanoid"
+  }
+ ],
+ "parts": [
+  {
+   "view": "front",
+   "label": "head",
+   "box": [
+    165,
+    68,
+    230,
+    152
+   ]
+  },
+  {
+   "view": "front",
+   "label": "torso",
+   "box": [
+    142,
+    145,
+    262,
+    290
+   ]
+  },
+  {
+   "view": "front",
+   "label": "pelvis",
+   "box": [
+    130,
+    285,
+    262,
+    400
+   ]
+  },
+  {
+   "view": "front",
+   "label": "arm_R",
+   "box": [
+    20,
+    155,
+    150,
+    305
+   ]
+  },
+  {
+   "view": "front",
+   "label": "hand_R",
+   "box": [
+    20,
+    295,
+    70,
+    350
+   ]
+  },
+  {
+   "view": "front",
+   "label": "arm_L",
+   "box": [
+    252,
+    155,
+    368,
+    305
+   ]
+  },
+  {
+   "view": "front",
+   "label": "hand_L",
+   "box": [
+    320,
+    295,
+    368,
+    350
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_R",
+   "box": [
+    130,
+    395,
+    196,
+    555
+   ]
+  },
+  {
+   "view": "front",
+   "label": "foot_R",
+   "box": [
+    118,
+    550,
+    160,
+    580
+   ]
+  },
+  {
+   "view": "front",
+   "label": "leg_L",
+   "box": [
+    200,
+    395,
+    262,
+    555
+   ]
+  },
+  {
+   "view": "front",
+   "label": "foot_L",
+   "box": [
+    228,
+    550,
+    270,
+    580
+   ]
+  },
+  {
+   "view": "side",
+   "label": "head",
+   "box": [
+    470,
+    68,
+    545,
+    150
+   ]
+  },
+  {
+   "view": "side",
+   "label": "torso",
+   "box": [
+    470,
+    140,
+    555,
+    290
+   ]
+  },
+  {
+   "view": "side",
+   "label": "pelvis",
+   "box": [
+    470,
+    280,
+    552,
+    400
+   ]
+  },
+  {
+   "view": "side",
+   "label": "arm_L",
+   "points": [
+    [
+     505,
+     150
+    ],
+    [
+     552,
+     155
+    ],
+    [
+     545,
+     230
+    ],
+    [
+     526,
+     290
+    ],
+    [
+     519,
+     355
+    ],
+    [
+     495,
+     355
+    ],
+    [
+     500,
+     290
+    ],
+    [
+     495,
+     200
+    ]
+   ]
+  },
+  {
+   "view": "side",
+   "label": "hand_L",
+   "box": [
+    490,
+    290,
+    526,
+    356
+   ]
+  },
+  {
+   "view": "side",
+   "label": "leg_L",
+   "box": [
+    478,
+    395,
+    546,
+    550
+   ]
+  },
+  {
+   "view": "side",
+   "label": "foot_L",
+   "box": [
+    456,
+    545,
+    540,
+    580
+   ]
+  },
+  {
+   "view": "back",
+   "label": "head",
+   "box": [
+    805,
+    68,
+    855,
+    150
+   ]
+  },
+  {
+   "view": "back",
+   "label": "torso",
+   "box": [
+    772,
+    140,
+    890,
+    285
+   ]
+  },
+  {
+   "view": "back",
+   "label": "pelvis",
+   "box": [
+    765,
+    280,
+    890,
+    400
+   ]
+  },
+  {
+   "view": "back",
+   "label": "arm_L",
+   "box": [
+    656,
+    155,
+    780,
+    305
+   ]
+  },
+  {
+   "view": "back",
+   "label": "hand_L",
+   "box": [
+    656,
+    295,
+    705,
+    350
+   ]
+  },
+  {
+   "view": "back",
+   "label": "arm_R",
+   "box": [
+    880,
+    155,
+    1004,
+    305
+   ]
+  },
+  {
+   "view": "back",
+   "label": "hand_R",
+   "box": [
+    955,
+    295,
+    1004,
+    350
+   ]
+  },
+  {
+   "view": "back",
+   "label": "leg_L",
+   "box": [
+    768,
+    395,
+    832,
+    555
+   ]
+  },
+  {
+   "view": "back",
+   "label": "foot_L",
+   "box": [
+    755,
+    550,
+    800,
+    580
+   ]
+  },
+  {
+   "view": "back",
+   "label": "leg_R",
+   "box": [
+    835,
+    395,
+    892,
+    555
+   ]
+  },
+  {
+   "view": "back",
+   "label": "foot_R",
+   "box": [
+    865,
+    550,
+    905,
+    580
+   ]
+  }
+ ]
+}

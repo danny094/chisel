@@ -69,7 +69,7 @@ class ChiselPreferences(bpy.types.AddonPreferences):
     )
     token: bpy.props.StringProperty(
         name="Token", subtype="PASSWORD", default="",
-        description="Optional: bearer token for MCP and the viewer",
+        description="Replace the automatically created MCP token (optional)",
     )
     allow_python: bpy.props.BoolProperty(
         name="Allow blender_python", default=False,
@@ -135,7 +135,7 @@ class CHISEL_OT_viewer(bpy.types.Operator):
 
     def execute(self, context):
         if _app:
-            webbrowser.open(_app.viewer_url())
+            webbrowser.open(_app.viewer_launch_url())
         return {"FINISHED"}
 
 
@@ -238,7 +238,7 @@ class CHISEL_PT_panel(bpy.types.Panel):
 # Blender shows these in German when its interface language is German (Preferences -> Interface -> Translation).
 _DE = {
     "Project folder": "Projektordner", "Checkpoints, renders and exports": "Checkpoints, Renders und Exporte",
-    "Optional: bearer token for MCP and the viewer": "Optional: Bearer-Token für MCP und Viewer",
+    "Replace the automatically created MCP token (optional)": "Automatisch erzeugtes MCP-Token ersetzen (optional)",
     "Allow blender_python": "blender_python erlauben",
     "Gives agents a tool that runs any Python code in Blender": "Gibt Agenten ein Tool, das beliebigen Python-Code in Blender ausführt",
     "Start with Blender": "Beim Start von Blender starten", "Generator folder": "Generator-Ordner",

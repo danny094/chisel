@@ -137,6 +137,9 @@ def bevel_cage(mask, only=None, visible=True):
                 ambiguous_v.add(o)
             vmap[o] = i
     out_f, fmap, bevel_faces = [], [None] * len(faces), []
+    groups = mask.get("face_groups")
+    result_groups = None if groups is None else []
+    new_group = max(groups or [0]) + 1
     for f in bm.faces:
         if f[cf]:
             origin = f[cf] - 1
@@ -145,6 +148,8 @@ def bevel_cage(mask, only=None, visible=True):
             fmap[origin] = len(out_f)
         else:
             bevel_faces.append(len(out_f))
+        if result_groups is not None:
+            result_groups.append(groups[f[cf] - 1] if f[cf] else new_group)
         out_f.append([v.index for v in f.verts])
     # rigid points: kept points keep their plane; a new point on the border of a fully rigid face takes its plane
     rigid_old = mask.get("rigid")
@@ -177,7 +182,8 @@ def bevel_cage(mask, only=None, visible=True):
     bm.free()
     return {"verts": out_v, "faces": out_f, "mir": mir, "rigid": rigid, "planes": mask.get("planes") if rigid else None,
             "form_rules": form_rules, "cut_verts": cut, "bevel_faces": bevel_faces, "vmap": vmap, "fmap": fmap,
-            "ambiguous_v": sorted(ambiguous_v), "ambiguous_f": sorted(ambiguous_f), "widths": widths}
+            "ambiguous_v": sorted(ambiguous_v), "ambiguous_f": sorted(ambiguous_f), "widths": widths,
+            "face_groups": result_groups}
 
 
 def _made_width(new_verts, lines, asked):
@@ -204,6 +210,8 @@ def with_modifiers(mask):
     out = dict(mask)
     for k in ("verts", "faces", "mir", "cut_verts"):
         out[k] = r[k]
+    if r["face_groups"] is not None:
+        out["face_groups"] = r["face_groups"]
     out["form_rules"] = r["form_rules"]
     out["smooth"] = mask_smooth.renumbered(mask.get("smooth"), r["vmap"])
     out.pop("rigid", None)

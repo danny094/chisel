@@ -3,12 +3,9 @@
 
 // ---------------------------------------------------------------- api
 export const params = new URLSearchParams(location.search);
-export let token = params.get('token') || '';
-try {
-  if (token) sessionStorage.setItem('chisel-token', token);
-  else token = sessionStorage.getItem('chisel-token') || '';
-} catch { /* storage blocked */ }
-export const withToken = (url) => token ? url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(token) : url;
+// Historical helper name. Viewer requests now use an HttpOnly session cookie.
+try { sessionStorage.removeItem('chisel-token'); } catch { /* storage blocked */ }
+export const withToken = (url) => url;
 
 export async function api(path, options = {}) {
   const res = await fetch(withToken(path), {
@@ -22,6 +19,11 @@ export async function api(path, options = {}) {
 }
 
 export const $ = (id) => document.getElementById(id);
+
+/** a key belongs to this element: text fields, number fields, dropdowns, editable text. Sliders, ticks and buttons do
+ * not hold keys: after moving a slider, the numpad, brush keys and shortcuts work on the 3D view again (focus.js). */
+export const isTyping = (t) => !!t?.closest?.('textarea, select, [contenteditable="true"], [contenteditable=""]')
+  || (t?.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'range', 'color', 'submit', 'reset', 'file'].includes(t.type));
 
 // Calls from the low-level scene module up into the feature modules. Each feature module registers its
 // functions here when it loads, so scene.js imports none of them (that would turn the load order upside down).

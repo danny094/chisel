@@ -4,7 +4,7 @@ import { $, hooks, ui } from './core.js';
 import { closeCtx, loadFolders, updateMarkers } from './folders.js';
 import { updateMaskBar } from './masks/bar.js';
 import { hideMasks, showMasks } from './masks/state.js';
-import { loadVersion, root } from './scene.js';
+import { mk, loadVersion, root } from './scene.js';
 import { applyLook } from './look.js';
 
 export function setMode(mode) {
@@ -36,11 +36,12 @@ export function fullNote() {
   } else if (ui.mode === 'full' && root && ui.viewing === active) {
     let meshes = 0;
     root.traverse((o) => { if (o.isMesh) meshes++; });
-    if (!meshes) text = 'In Blender liegt gerade kein Modell. Masken brauchen das Modell, auf dem sie liegen.';
+    if (!meshes && !mk.list.some(m => m.grouped && m.space)) text = 'In Blender liegt gerade kein Modell. Masken brauchen das Modell, auf dem sie liegen.';
   }
   note.textContent = text;
   note.hidden = !text;
   back.hidden = !(ui.mode === 'full' && active && ui.viewing && ui.viewing !== active);
 }
 (hooks.modelLoaded ||= []).push(fullNote);
+hooks.fullNote = fullNote;
 $('fullShowActive')?.addEventListener('click', () => { if (ui.state?.active) loadVersion(ui.state.active); });

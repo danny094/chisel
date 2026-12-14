@@ -11,7 +11,7 @@ then opens the real viewer in a headless Edge/Chrome with ?check=parity (it post
 fill and wire it sends to the GPU with the mask objects Blender reports (/api/masks/blender), both ways. Exit 0 =
 identical within --tol millimetres. Use --preflight with Node 22.4+ for a fresh-profile import check before
 parity. The same browser tab loads the viewer's Three.js, OrbitControls, GLTFLoader and BVH modules via its
-normal network configuration. CDN/import failures print the URL and browser error. Without --keep the test masks are removed again.
+local import map. Import failures print the URL and browser error. Without --keep the test masks are removed again.
 """
 
 import glob

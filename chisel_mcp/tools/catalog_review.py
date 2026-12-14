@@ -3,6 +3,7 @@
 """Tool catalog: Renders, batches, versions, annotations and references."""
 
 from .base import BATCHABLE, Tool, WRITE, _ops, _references
+from .catalog_refparts import refparts_tools
 from .helpers import _ref_image, _ref_view
 
 
@@ -105,4 +106,5 @@ def tools(app, project, summary):
                                                              a.get("object"))),
             annotations=WRITE, direct=True,
         ),
+        *refparts_tools(app),
     ]

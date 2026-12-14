@@ -4,6 +4,7 @@
 // they change the points the other repairs work on). Merges keep their indices until the end (one compact after),
 // and the marked points are carried over the renumbering.
 import { compactKeep, mergeVertex } from './edit.js';
+import { copyGroup } from './facegroups.js';
 import { sharedPoints } from './cleanup.js';
 import { flatFaces, scope, tinyEdges } from './checks.js';
 import { fillNgons } from './quadrangulate.js';
@@ -48,7 +49,7 @@ function fixTiny(m) {
 
 function splitAt(m, fi, k) {  // quad fi into two triangles along the diagonal from its corner k (this face only)
   const f = m.faces[fi];
-  m.faces.splice(fi, 1, [f[k], f[(k + 1) % 4], f[(k + 2) % 4]], [f[(k + 2) % 4], f[(k + 3) % 4], f[k]]);
+  m.faces.splice(fi, 1, copyGroup(f, [f[k], f[(k + 1) % 4], f[(k + 2) % 4]]), copyGroup(f, [f[(k + 2) % 4], f[(k + 3) % 4], f[k]]));
 }
 function fixConcave(m) {  // a dented quad splits from its inner corner into two triangles (n-gons: see fixNgon)
   const ok = scope(m);

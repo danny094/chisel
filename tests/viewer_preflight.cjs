@@ -58,7 +58,7 @@ async function main() {
       if (error) entry.reject(Error(error.message)); else entry.resolve(result);
       return;
     }
-    if (method === 'Network.requestWillBeSent' && params.request.url.startsWith('https://cdn.jsdelivr.net/')) {
+    if (method === 'Network.requestWillBeSent' && params.request.url.startsWith(new URL('vendor/', viewer).href)) {
       requests.set(params.requestId, params.request.url);
     }
     const url = requests.get(params?.requestId);

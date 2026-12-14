@@ -27,11 +27,15 @@ def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milest
     vid, folder = project.reserve_version()
     from .. import mask_objects
     with op_ctx():
-        bpy.ops.wm.save_as_mainfile(filepath=str(folder / "scene.blend"), copy=True, check_existing=False)
+        saved = bpy.ops.wm.save_as_mainfile(filepath=str(folder / "scene.blend"), copy=True, check_existing=False)
+        if "FINISHED" not in saved:
+            raise ToolError("Blender did not save the checkpoint")
     with op_ctx(), mask_objects.hidden_masks():  # the viewer draws the person's masks itself
-        bpy.ops.export_scene.gltf(filepath=str(folder / "model.glb"), export_format="GLB",
+        exported = bpy.ops.export_scene.gltf(filepath=str(folder / "model.glb"), export_format="GLB",
                                   use_selection=False, use_visible=True, export_apply=True, export_yup=True,
                                   export_animations=True)  # hidden objects (e.g. a bake source) stay out of the viewer
+        if "FINISHED" not in exported:
+            raise ToolError("Blender did not export the checkpoint")
     if thumbnail and mesh_objects():
         try:
             render_views(["three_quarter"], 360, 225, folder / "thumb.png", style="studio")
@@ -59,6 +63,11 @@ def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milest
     elif "objects" in parent:
         meta["added"] = sorted(set(names) - set(parent["objects"]))
     project.add_version(meta)
+    try:
+        from .fingerprint import scene_fingerprint
+        project.saved_fp = scene_fingerprint()
+    except Exception as error:  # only an optimisation for leaving Full Mode
+        print("Chisel: fingerprint failed:", error)
     return meta
 
 

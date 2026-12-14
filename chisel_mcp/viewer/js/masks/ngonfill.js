@@ -7,6 +7,7 @@
 // neighbour). Mirror partners of new inner points are paired by the caller.
 import * as THREE from 'three';
 import { splitFace } from './edit.js';
+import { copyGroup } from './facegroups.js';
 import { STRAIGHT, cornerAngle, peelQuad } from './quads.js';
 import { ekey } from './state.js';
 import { surfSnap } from './surface.js';
@@ -85,6 +86,6 @@ function clipEar(m, f) {
 export function fillFace(m, fi, added) {  // true = the face changed
   const f = m.faces[fi];
   const r = sideRun(m, f);
-  if (r) { m.faces.splice(fi, 1, ...runFill(m, r, added)); return true; }
+  if (r) { m.faces.splice(fi, 1, ...runFill(m, r, added).map((g) => copyGroup(f, g))); return true; }
   return peelQuad(m, f) || peelQuad(m, f, true) || clipEar(m, f);
 }

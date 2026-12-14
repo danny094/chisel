@@ -8,6 +8,7 @@ import { camera, mk } from '../scene.js';
 import { MID_TOL, surfSnap, onMiddle, mirrorX } from './surface.js';
 import { maskById } from './state.js';
 import { pushHistory, snapshot } from './edit.js';
+import { copyGroup } from './facegroups.js';
 import { saveMask } from './save.js';
 import { maskStatus, updateMaskBar } from './bar.js';
 import { renderFolders } from '../folders.js';
@@ -64,11 +65,11 @@ export function mirrorSides(m, sign) {  // keep the side with x * sign > 0 and t
       // a face reaching over the middle (nose bridge): its far points become the new mirror points of their partners
       const g = f.map((i) => (keep(i) ? map.get(i) : (m.mir[i] !== i && keep(m.mir[i]) ? twin.get(m.mir[i]) : byPlace(i))));
       if (g.some((x) => x == null) || new Set(g).size !== g.length) { lost++; continue; }
-      if (!seenKeys.has(fkey(g))) { seenKeys.add(fkey(g)); faces.push(g); }
+      if (!seenKeys.has(fkey(g))) { seenKeys.add(fkey(g)); faces.push(copyGroup(f, g)); }
       continue;
     }
-    faces.push(f.map((i) => map.get(i)));
-    const mf = f.map((i) => twin.get(i)).reverse();
+    faces.push(copyGroup(f, f.map((i) => map.get(i))));
+    const mf = copyGroup(f, f.map((i) => twin.get(i)).reverse());
     if (mf.some((x, k) => mf.indexOf(x) !== k)) continue;  // a face lying on the middle: only once
     if (f.some((i) => Math.abs(m.v[i].x) > MID)) faces.push(mf);
   }

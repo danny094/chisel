@@ -686,11 +686,19 @@ class ImageStudio:
         path = self._dir() / f"{image_id}.png"
         return path if path.is_file() else None
 
+    def _highest(self, project, items):  # the highest number ever given here (last_id.txt keeps deleted ones)
+        try:
+            given = int((self._dir(project) / "last_id.txt").read_text(encoding="utf-8").strip() or 0)
+        except (OSError, ValueError):
+            given = 0
+        return max([int(i["id"][1:]) for i in items] + [given])
+
     def delete(self, image_id):
         items = self._index()
         keep = [i for i in items if i["id"] != image_id]
         if len(keep) == len(items):
             return None
+        (self._dir() / "last_id.txt").write_text(str(self._highest(None, items)), encoding="utf-8")
         (self._dir() / "images.json").write_text(json.dumps(keep, indent=1, ensure_ascii=False), encoding="utf-8")
         (self._dir() / f"{image_id}.png").unlink(missing_ok=True)
         self.app.events.publish("images", {"deleted": image_id})
@@ -1007,8 +1015,10 @@ class ImageStudio:
     def _store(self, project, raw, p, seconds, lowest_ram):
         with self._lock:
             items = self._index(project)
-            n = max([int(i["id"][1:]) for i in items] + [0]) + 1
+            # a deleted number is never given again: an agent or an open viewer may still mean the old picture
+            n = self._highest(project, items) + 1
             image_id = f"i{n:04d}"
+            (self._dir(project) / "last_id.txt").write_text(str(n), encoding="utf-8")
             (self._dir(project) / f"{image_id}.png").write_bytes(raw)
             entry = {k: v for k, v in p.items() if not k.startswith("_")}
             entry.update(id=image_id, seconds=seconds, created=time.strftime("%Y-%m-%dT%H:%M:%S"))

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
-import { $, api, fmtNum, ui } from '../core.js';
+import { $, api, fmtNum, hooks, isTyping, ui } from '../core.js';
 import { gl } from '../guides/state.js';
 import { paint } from '../paint.js';
 import { camera, fovScale, maskGroup, mk, renderer, root, vp } from '../scene.js';
@@ -12,18 +12,20 @@ import { cancelObjModal, confirmObjModal, duplicateChosen, joinChosen, mirrorCho
 import { deleteMasks, markRows } from './rows.js';
 import { maskById } from './state.js';
 import { surfaceHit } from './surface.js';
+import { editTarget } from './workmode.js';
+import { awaitMaskSaves } from './save.js';
 
 // ---- Object Mode for masks, like Blender: outside editing, masks are chosen as a whole. A click on a mask in the
 // 3D view (or its row) chooses it, Shift or Ctrl+click adds / removes one, A all, Alt+A none, X deletes them,
 // Tab edits the active one (Edit Mode = the points of ONE mask, mk.sel), Tab again comes back here.
 function canChooseMask() {
-  return ui.mode === 'full' && !!root && !paint.on && !ui.placing && !mk.creating && !mk.sel && !gl.on && maskGroup.visible;
+  return ui.mode === 'full' && (!!root || mk.list.some(m => m.grouped && m.space)) && !paint.on && !ui.placing && !mk.creating && !mk.sel && !gl.on && maskGroup.visible;
 }
 // The empty editor holds only a creation choice. The folder's + starts a real draft.
 export function preparingMask() {
-  return canChooseMask() && !mk.objSel.size && (mk.prepareMask ?? !mk.list.length);
+  return ui.mode === 'full' && !!mk.prepareMask && !mk.sel && !mk.creating && !paint.on && !gl.on;
 }
-export function objectMode() { return canChooseMask() && !preparingMask(); }
+export function objectMode() { return !mk.sculpting && canChooseMask() && !preparingMask(); }
 export const chosen = () => [...mk.objSel].map(maskById).filter(Boolean);
 
 export function setObjSel(ids, active = ids[ids.length - 1] ?? null) {
@@ -45,10 +47,16 @@ export function toggleObj(id) {
   setObjSel([...s], active);
 }
 
-export function editActive() {
-  const id = mk.active ?? (mk.objSel.size === 1 ? [...mk.objSel][0] : null);
-  if (!id || !maskById(id)) { mk.prepareMask = true; updateMaskBar(); return; }
-  selectMask(id);
+export function editActive(requested) {
+  const active = mk.sel ?? mk.active ?? (mk.objSel.size === 1 ? [...mk.objSel][0] : null);
+  const {mode,id} = editTarget(mk.list, active, requested);
+  if (id != null) {
+    if (id !== mk.sel) selectMask(id);
+    return;
+  }
+  mk.prepareMask = mode;
+  if (mk.sel != null) selectMask(null);
+  else updateMaskBar();
 }
 
 function inTri(x, y, a, b, c) {  // barycentric weights of (x, y) in the screen triangle, or null
@@ -88,6 +96,7 @@ export function pickMask(e) {
 
 let down = null;
 vp.addEventListener('pointerdown', (e) => {
+  if (mk.objModal?.waitGizmo && e.target===renderer.domElement && e.button===0) cancelObjModal();
   if (mk.objModal && e.target === renderer.domElement) {  // G / R / S running: left click keeps it, right click puts it back
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -98,9 +107,12 @@ vp.addEventListener('pointerdown', (e) => {
   down = e.button === 0 && e.target === renderer.domElement && objectMode() ? [e.clientX, e.clientY] : null;
 }, true);
 let eatMenu = false;
+(hooks.webglPause ||= []).push(() => { down = null; eatMenu = false; cancelObjModal(); });
 vp.addEventListener('contextmenu', (e) => { if (eatMenu) { eatMenu = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 window.addEventListener('pointermove', (e) => {
-  if (!mk.objModal) return;
+  const md=mk.objModal;
+  if (!md || md.waitGizmo || md.xyz || md.entry || md.invalidField) return;
+  if (!md.fromDrag && (e.target!==renderer.domElement || $('editQuick').contains(document.activeElement))) return;
   mk.mouse = { clientX: e.clientX, clientY: e.clientY };
   objModalMove(e);
 });
@@ -121,7 +133,7 @@ vp.addEventListener('dblclick', (e) => {  // a double click on a mask edits it s
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (isTyping(e.target)) return;
   if (preparingMask() && (e.key === 'Tab' || e.key === 'Escape') && !e.ctrlKey && !e.altKey) {
     e.preventDefault(); e.stopImmediatePropagation();
     mk.prepareMask = false; updateMaskBar(); return;
@@ -136,7 +148,7 @@ window.addEventListener('keydown', (e) => {
     editActive();
     return;
   }
-  if (e.target.closest?.('.side')) return;  // the layer list has its own keys
+  if (e.target.closest?.('.side, #objectParts')) return;  // the layer list has its own keys
   if (e.altKey && e.code === 'KeyA') { e.preventDefault(); setObjSel([]); return; }
   if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); undoObj(); return; }
   if (ctrl && k === 'j') { e.preventDefault(); joinChosen(); return; }
@@ -162,7 +174,8 @@ export function updateObjBar(on) {
   $('objBarTitle').textContent = !ms.length ? 'Keine Maske gewählt' : ms.length === 1 ? ms[0].name : `${ms.length} Masken`;
   $('objBarTip').textContent = preparing ? 'Zum Starten im Ordner auf + klicken' : ms.length ? '' : 'Klick auf eine Maske wählt sie';
   $('objFolder').disabled = !ms.length;
-  $('objJoin').disabled = ms.length < 2;
+  $('objJoin').disabled = !!mk.joinPending || ms.length < 2;
+  $('objJoin').title = active && ms.length > 1 ? `Mit „${active.name}“ verbinden` : 'Mindestens zwei Masken wählen';
   const run = mk.objModal?.kind;
   document.querySelectorAll('#maskObjTools .mtool').forEach((b) => {
     const o = b.dataset.obj;
@@ -174,10 +187,20 @@ $('objFolder').addEventListener('click', openFolderMenu);
 $('objJoin').addEventListener('click', joinChosen);
 document.querySelectorAll('#maskObjTools .mtool').forEach((b) => b.addEventListener('click', () => {
   const a = b.dataset.obj;
+  if (mk.objModal) {
+    if (mk.objModal.fromDrag || a==='dup' || a==='mirror') return;
+    cancelObjModal();
+  }
   if (a === 'select' || a === 'grab') {  // tools, like Blender's toolbar: Move shows the arrows on the chosen masks
     mk.moveTool = a === 'grab';
     maskStatus(mk.moveTool ? 'Verschieben: am Pfeil ziehen = entlang der Achse, am Kreis = frei. Klick wählt weiter aus.' : '');
     updateObjBar(true);
+    // Offer numeric input immediately with a selection. Keep the Move arrows
+    // usable and don't translate the part on the way from the shelf to the row.
+    if (mk.moveTool && mk.objSel.size) {
+      startObjTransform('grab');
+      if (mk.objModal) mk.objModal.waitGizmo=true;
+    }
   } else if (a === 'rotate' || a === 'scale') {  // the action starts where the mouse is next
     const r = renderer.domElement.getBoundingClientRect();
     if (mk.mouse.clientX < r.left || mk.mouse.clientX > r.right) mk.mouse = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
@@ -197,7 +220,7 @@ export function updateObjCard() {
     + (active ? `, aktiv: „${active.name}“` : '');
   $('objEdit').disabled = !(active || ms.length === 1);
 }
-$('objEdit').addEventListener('click', editActive);
+$('objEdit').addEventListener('click', () => editActive());
 $('objDelete').addEventListener('click', () => deleteMasks(chosen()));
 $('objMesh').addEventListener('click', async () => {  // one welded net from all chosen masks (server tool mask_densify)
   const ms = chosen();
@@ -206,7 +229,7 @@ $('objMesh').addEventListener('click', async () => {  // one welded net from all
   $('objMesh').disabled = true;
   maskStatus('Netz wird in Blender erzeugt …');
   try {
-    await mk.saving;
+    await awaitMaskSaves(ms.map((m) => m.id));
     const r = await api('/api/masks/densify', { method: 'POST', body: JSON.stringify({ masks: ms.map((m) => m.id), ...(mm > 0 ? { edge_mm: mm } : {}) }) });
     const open = ms.length > 1 && r.not_snapped_points
       ? ` ${r.not_snapped_points} Randpunkte liegen dicht an einer Nachbarmaske, sind aber nicht eingerastet.` : '';

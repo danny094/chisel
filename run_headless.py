@@ -13,6 +13,7 @@ Keeps running until the process is stopped (Ctrl+C).
 import argparse
 import sys
 import time
+import webbrowser
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,6 +31,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--project", default=None, help="Project folder (default: ~/Documents/Chisel/default)")
     parser.add_argument("--token", default=None)
+    parser.add_argument("--open-viewer", action="store_true", help="Open the browser with a private Viewer session")
     parser.add_argument("--allow-python", action="store_true")
     parser.add_argument("--fresh", action="store_true", help="Start with an empty scene even if versions exist")
     parser.add_argument("--backends", default=None, help="Folder with local generator backends")
@@ -53,6 +55,8 @@ def main():
     app.start()
     print(f"Chisel MCP ready: {app.url}/mcp", flush=True)
     print(f"Viewer: {app.viewer_url()}", flush=True)
+    if args.open_viewer:
+        webbrowser.open(app.viewer_launch_url())
     print(f"Project: {app.project.root}", flush=True)
     try:
         while True:

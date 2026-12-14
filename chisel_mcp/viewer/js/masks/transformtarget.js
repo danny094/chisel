@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { raycaster } from '../notes.js';
 import { mk } from '../scene.js';
+import { movingIndices } from './proportional.js';
 import { referenceFace } from './transformplane.js';
 import { faceTriangles } from './draw.js';
 import { edgesOf, screenOf } from './pick.js';
@@ -12,7 +13,7 @@ import { rayFrom } from './surface.js';
 // Freeze eligible cage geometry for this gesture. Moving vertices, their partners and
 // incident primitives cannot attract themselves. B can also pick the original source.
 export function targetField(md, kind, base) {
-  const skip = new Set(md.idx.flatMap(i => [i, md.m.mirror ? md.m.mir[i] : i]));
+  const skip = new Set(movingIndices(md).flatMap(i => [i, md.m.mirror ? md.m.mir[i] : i]));
   const field = [];
   for (const m of mk.list) {
     if (!maskVisible(m) || !mk.views.get(m.id)?.visible) continue;

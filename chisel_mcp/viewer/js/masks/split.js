@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { copyGroup } from './facegroups.js';
 import { edgeKey, endpoints } from './selectpath.js';
 
 function visit(start, neighbours) {
@@ -98,5 +99,5 @@ export function splitBanks(m, plan) {
     m.cutVerts.add(i);
     m.cutVerts.add(j);
   }
-  for (const fi of plan.side) m.faces[fi] = m.faces[fi].map(i => copy.get(i) ?? i);
+  for (const fi of plan.side) m.faces[fi] = copyGroup(m.faces[fi],m.faces[fi].map(i => copy.get(i) ?? i));
 }

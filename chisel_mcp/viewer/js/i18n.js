@@ -31,10 +31,33 @@
     // top bar, modes, connection
     'Verbinde …': 'Connecting …', 'Blender verbunden': 'Blender connected', 'Getrennt, verbinde neu …': 'Disconnected, reconnecting …',
     'Zuschauen': 'Watch', 'Light': 'Light', 'Full': 'Full', 'Projekt': 'Project', 'Projekt wählen': 'Choose project',
+    'Agent': 'Agent', 'Ansehen': 'View', 'Bearbeiten': 'Edit', 'Öffnen ▾': 'Open ▾',
+    'Der Agent arbeitet, die Ansicht folgt seinen neuen Versionen': 'The agent works, the view follows its new versions',
+    'Ansehen: in Ruhe drehen, Versionen durchblättern, Anmerkungen setzen; der Agent darf weiterarbeiten': 'View: turn the model, browse versions, add notes; the agent may keep working',
+    'Bearbeiten: du arbeitest (Objekt, Bearbeiten, Sculpt), der Agent wartet': 'Edit: you work (object, edit, sculpt), the agent waits',
+    'Verlauf': 'History', 'Referenzen': 'References', 'Notizen': 'Notes', 'Netz': 'Mesh', 'KI': 'AI', 'Teile': 'Parts',
+    'einklappen': 'fold', 'ausklappen': 'unfold', 'Dock ein- oder ausklappen': 'Fold or unfold the dock', 'Unteres Dock': 'Bottom dock',
+    'Verlauf, Referenzen, Notizen, Netz und KI': 'History, references, notes, mesh and AI', 'Masken und Hilfslinien': 'Masks and guide lines',
+    'Arbeitsweise': 'Way of working', 'Werkzeuge': 'Tools', 'Sculpt': 'Sculpt', 'Hilfslinien': 'Guide lines',
+    'Objektmodus: Masken wählen, verschieben, drehen (Tab wechselt zum Bearbeiten)': 'Object mode: choose, move, turn masks (Tab switches to edit)',
+    'Bearbeiten: Die gewählte Maske bearbeiten: Punkte, Kanten, Flächen (Tab)': 'Edit: edit the chosen mask: points, edges, faces (Tab)',
+    'Sculpt: Formen wie mit Ton: Pinsel, Remesh, Kugeln': 'Sculpt: shape like clay: brushes, remesh, balls',
+    'Hilfslinien: Gewollte Kanten und Konturen auf das Modell legen (L)': 'Guide lines: lay intended edges and contours on the model (L)',
+    'Fäden: Teile verbinden und posen (T, im Sculptmodus)': 'Threads: connect and pose parts (T, in sculpt mode)',
     '+ Neues Projekt': '+ New project', 'Bild': 'Image', '3D': '3D',
     'Zuschauen: neue Versionen des Agenten werden automatisch geladen.': 'Watch: new versions from the agent load automatically.',
     'Agent ist pausiert. Bearbeite in Blender und klicke danach „Fertig“. Deine Änderungen werden als Version gespeichert.':
       'The agent is paused. Edit in Blender, then click “Done”. Your changes are saved as a version.',
+    'Du arbeitest, der Agent wartet. Deine Änderungen werden als Version gespeichert, sobald du ihn arbeiten lässt.':
+      'You are working, the agent waits. Your changes are saved as a version as soon as you let it work.',
+    'Agent arbeiten lassen': 'Let the agent work',
+    'Ordner und Blender-Dateien': 'Folders and Blender files', 'Ordner': 'Folder', 'Orte ': 'Places', 'Zum Zuschauen wechseln: der Agent darf wieder arbeiten': 'Switch to Watch: the agent may work again',
+    'Blender-Datei öffnen …': 'Open Blender file …', 'Blender-Datei öffnen': 'Open Blender file', 'Öffnen': 'Open', 'Zuletzt': 'Recent', 'Orte': 'Places',
+    'Dokumente': 'Documents', 'Benutzerordner': 'Home folder', 'Keine Datei gewählt': 'No file chosen', 'Eine Ebene höher': 'One level up',
+    'Pfad eingeben und Enter drücken': 'Type a path and press Enter', 'Hier liegen keine Ordner oder Blender-Dateien.': 'No folders or Blender files here.',
+    'Wird ein neues Projekt. Die Datei selbst bleibt unverändert, Chisel arbeitet auf einer Kopie.': 'Becomes a new project. The file itself stays untouched, Chisel works on a copy.',
+    'Eine eigene Blender-Datei (.blend) als neues Projekt öffnen. Die Datei selbst bleibt unverändert, Chisel arbeitet auf einer Kopie.':
+      'Open a Blender file of your own (.blend) as a new project. The file itself stays untouched, Chisel works on a copy.',
     'Nur mit Blender-Oberfläche verfügbar': 'Only available with the Blender interface',
     'Server nicht erreichbar:': 'Server not reachable:', 'Modell konnte nicht geladen werden:': 'Could not load the model:',
     // 3D view
@@ -217,7 +240,7 @@
     'Keine Vierecke': 'Non-quads', 'Ohne Spiegelpartner': 'Without mirror partner', 'an': 'on',
     'Abgebrochen.': 'Cancelled.', 'Schnitt abgebrochen.': 'Cut cancelled.', 'Verbunden.': 'Connected.', 'Nichts wiederherzustellen.': 'Nothing to redo.',
     'Alle Masken wieder sichtbar.': 'All masks visible again.', 'Nur diese Maske sichtbar. Alt+H zeigt alle wieder.': 'Only this mask visible. Alt+H shows all again.',
-    'Röntgen an: Punkte hinter der Form sind sichtbar und greifbar.': 'X-ray on: points behind the shape are visible and can be grabbed.', 'Röntgen aus.': 'X-ray off.',
+    'Röntgen an: Auch verdeckte Punkte, Kanten und Flächen sind wählbar. Flächen am Mittelpunkt wählen.': 'X-ray on: select hidden vertices, edges and faces. Click a face center to select it.', 'Röntgen aus.': 'X-ray off.',
     'Entlang der Kanten verschoben.': 'Moved along the edges.', 'Zusammengeführt (auf der Mitte).': 'Merged (at the center).',
     'Alt+Klick auf eine Kante wählt ihre Kantenschleife.': 'Alt+click on an edge selects its edge loop.',
     'Erst Punkte auswählen (Klick, Umschalt+Klick, A, B, C, L, Alt+Klick).': 'Select points first (click, Shift+click, A, B, C, L, Alt+click).',
@@ -312,6 +335,8 @@
     .replace(/auf Punkt (\d+)$/, 'to point $1')
     .replace('senkrecht', 'upright').replace('waagerecht', 'level').replace('Neigung', 'tilt').replace('Richtung', 'direction') : '');
   const PATTERNS = [
+    [/^Laufwerk ([A-Z]):$/, 'Drive $1:'], [/^Öffne (.+) …$/, 'Opening $1 …'], [/^Ordner nicht lesbar: (.+)$/, 'Folder not readable: $1'],
+    [/^Geöffnet: (.+) → Projekt „(.+)“$/, 'Opened: $1 → project “$2”'],
     [/^(\d+) × (\d+) quer$/, '$1 × $2 landscape'], [/^(\d+) × (\d+) hoch$/, '$1 × $2 portrait'],
     [/^(\d+) Meilensteine? · (\d+) Checkpoints?$/, (m, a, b) => `${a} milestone${a === '1' ? '' : 's'} · ${b} checkpoint${b === '1' ? '' : 's'}`],
     [/^([\d.,]+)×$/, (m, a) => `${a.replace(',', '.')}×`],
@@ -329,6 +354,8 @@
     [/^(.+) · passt nicht zum Modell$/, '$1 · does not match the model'],
     [/^([\d.,]+) Flächen freigegeben$/, '$1 faces released'],
     [/^(\d+) Punkte gelöscht\.$/, '$1 points deleted.'], [/^(\d+) Punkte zusammengeführt\.$/, '$1 points merged.'],
+    [/^(\d+) Kanten ausgewählt\.$/, '$1 edges selected.'], [/^(\d+) Kanten abgewählt\.$/, '$1 edges deselected.'],
+    [/^(\d+) Flächen ausgewählt\.$/, '$1 faces selected.'], [/^(\d+) Flächen abgewählt\.$/, '$1 faces deselected.'],
     [/^(\d+) Punkte ausgewählt\.$/, '$1 points selected.'], [/^(\d+) Punkte abgewählt\.$/, '$1 points deselected.'],
     [/^([\d.,]+) Flächen$/, '$1 faces'], [/^(\d+) nicht vorhanden$/, '$1 missing'], [/^(\d+) Masken?$/, '$1 mask(s)'],
     [/^(\d+) Unterordnern? ?(·?)$/, '$1 subfolder(s) $2'], [/^(\d+) gewählt$/, '$1 selected'],
@@ -544,7 +571,7 @@
     const key = raw.trim();
     if (!key || !/[A-Za-zÄÖÜäöüß]|\d,\d/.test(key)) return raw;
     const [exact, patterns] = lang === 'en' ? [EXACT, PATTERNS] : [DE_EXACT, DE_PATTERNS];
-    let out = exact[key];
+    let out = Object.hasOwn(exact, key) ? exact[key] : undefined;
     if (out === undefined) {
       for (const [re, rep] of patterns) {
         if (re.test(key)) { out = key.replace(re, rep); break; }
@@ -558,7 +585,7 @@
     if (out === undefined || out === key) return raw;
     const lead = raw.match(/^\s*/)[0];
     const trail = raw.match(/\s*$/)[0];
-    return lead + (lang === 'en' ? out.replace(/„/g, '“') : out) + trail;
+    return lead + out + trail;
   }
   window.chiselT = tr;
 
@@ -568,13 +595,14 @@
     return !el || el.closest('[data-noi18n], script, style, textarea');
   }
   function doText(node) {
-    if (skip(node)) return;
+    if (skip(node) || node.parentElement.closest('[data-noi18n-text]')) return;
     const t = tr(node.nodeValue);
     if (t !== node.nodeValue) node.nodeValue = t;
   }
   function doEl(el) {
     if (el.closest('[data-noi18n], script, style')) return;
     for (const a of ATTRS) {
+      if (el.hasAttribute(`data-noi18n-${a}`)) continue;
       const v = el.getAttribute(a);
       if (v) { const t = tr(v); if (t !== v) el.setAttribute(a, t); }
     }

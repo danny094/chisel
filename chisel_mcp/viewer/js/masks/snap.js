@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
-import { previewOn } from './modview.js';
+import { filterDots } from './cagevisibility.js';
+import { previewInput } from './modview.js';
 import { dotMaterial } from './dots.js';
 import { folderById, folderOff } from '../folders.js';
 import { snap } from '../gizmo.js';
@@ -14,7 +15,7 @@ import { maskById } from './state.js';
 import { ensureSurface, mirrorX, onMiddle, surfSnap } from './surface.js';
 import { raycaster } from '../notes.js';
 import { drop } from '../references.js';
-import { camera, controls, fovScale, key, maskGroup, mk, renderer, root } from '../scene.js';
+import { camera, controls, fold, fovScale, key, maskGroup, mk, renderer, root } from '../scene.js';
 
 // ---- snapping, like Blender's "Closest": while a point moves, the target nearest to it ON SCREEN wins. Targets are
 // the points of every visible mask (the moving mask's own other points too: those merge on drop) and the border
@@ -44,7 +45,7 @@ export function snapField(own = null, ownSkip = null) {
     const isOwn = !!own && id === own.id;
     if (isOwn && !ownSkip) continue;
     const result = view.userData.evaluated;
-    if (result || previewOn(om)) {
+    if (result || previewInput(om)) {
       if (!result) continue;
       const visible = view.userData.vis;
       view.userData.vpos.forEach((q,i) => {
@@ -236,7 +237,16 @@ export function pointVis(view) {
   const vpos = view?.userData.vpos;
   const points = view?.userData.points;
   if (!vpos || !points) return;
-  view.userData.vis = mk.xray || vpos.length > 3000 ? vpos.map(() => true) : vpos.map(inView);
+  const data = view.userData;
+  const active = data.mask === mk.sel;
+  if (mk.xray || (!active && vpos.length > 3000)) data.vis = vpos.map(() => true);
+  else data.vis = vpos.map(p => ((!fold.meshOn && active) || inView(p)) &&
+    (!active || mk.selMode !== 'v' || !data.cageVisible || data.cageVisible(p)));
+  if (active) {
+    if (data.scope) data.vis = data.vis.map((ok,i) => ok && data.scope.v.has(i));
+    for (const [layer,ids] of data.pointHelpers || []) filterDots(layer,ids,data);
+    if (data.hoverDots) filterDots(...data.hoverDots,data);
+  }
   // like Blender: the edited mask shows its points only when selecting points; in edge and face mode they would
   // only distract (the other masks' points stay: they are snap targets)
   const dots = view.userData.mask !== mk.sel || mk.selMode === 'v';
@@ -262,7 +272,7 @@ export function maskVisible(m) {
   return !mk.off.has(m.id) && !(f && folderOff(f));
 }
 export function applyMaskVisibility() {
-  for (const [id, view] of mk.views) { const m = maskById(id); view.visible = !!m && maskVisible(m); }
+  for (const [id, view] of mk.views) { const m = maskById(id); view.visible = !!m && id!==mk.presetHidden && maskVisible(m); }
 }
 
 export function mirroredCorner(p, sn) {
@@ -308,7 +318,7 @@ export function drawCreation() {
 
 export function stepMasks() {
   if (maskGroup.visible && mk.visDirty && !mk.dirty.size) { mk.visDirty = false; for (const view of mk.views.values()) pointVis(view); }
-  if (!maskGroup.visible || !mk.dirty.size || !root) return;
+  if (!maskGroup.visible || !mk.dirty.size) return;
   ensureSurface();
   const touched = new Set();  // points of the rebuilt masks, before and after: a mask sharing one is redrawn too
   const keep = (id) => { for (const k of mk.views.get(id)?.userData.keys || []) touched.add(k); };

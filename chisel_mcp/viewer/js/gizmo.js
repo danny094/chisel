@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { $ } from './core.js';
 import { camera, controls, key, toThree } from './scene.js';
-import { enterOrtho, leaveOrtho } from './viewortho.js';
+import { enterOrtho, leaveOrtho, onAxis } from './viewortho.js';
 
 // ------------------------------------------------------------ axis gizmo
 // Labels follow Blender: clicking an axis views the model from that side (-Y = front).
@@ -50,6 +50,7 @@ export function updateGizmo() {
 
 export let snap = null;
 export function snapView(dir) {
+  if (!snap && onAxis(dir)) return;
   leaveOrtho();  // turn in perspective, arrive orthographic (viewortho.js)
   const offset = camera.position.clone().sub(controls.target);
   const radius = offset.length();
@@ -64,6 +65,9 @@ export function snapView(dir) {
   $('turntable').checked = false;
   snap = { from, dTheta, dPhi: to.phi - from.phi, radius, start: performance.now(), ms: 320, dir: goal.clone() };
 }
+/** where a running axis animation is heading (null when none); stopSnap ends it where it is (numpad orbit) */
+export const snapGoal = () => snap?.dir || null;
+export function stopSnap() { snap = null; }
 export function stepSnap() {
   if (!snap) return;
   const t = Math.min(1, (performance.now() - snap.start) / snap.ms);

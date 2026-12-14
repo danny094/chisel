@@ -2,6 +2,7 @@
 // Copyright (C) 2026 danny and Chisel contributors
 import { $, api } from '../core.js';
 import { mk } from '../scene.js';
+import { movingIndices } from './proportional.js';
 import { weldPairs } from './weld.js';
 
 const KEY = 'chisel-auto-merge';
@@ -15,8 +16,8 @@ box.addEventListener('change', () => {
 export const mergeEnabled = () => box.checked;
 
 export async function mergePlan(md) {
-  const m = md.m, moving = new Set(md.idx);
-  if (m.mirror) for (const i of md.idx) moving.add(m.mir[i]);
+  const m = md.m, moving = new Set(movingIndices(md));
+  if (m.mirror) for (const i of [...moving]) moving.add(m.mir[i]);
   const response = await api('/api/masks/auto-merge', {method:'POST', body:JSON.stringify({
     id:m.id, verts:m.v.map(p => [p.x,-p.z,p.y]), moving:[...moving], protected:[...(m.cutVerts || [])]
   })});

@@ -6,7 +6,9 @@
 // them, else it runs as far as the quads go. The middle mouse still turns the view.
 import * as THREE from 'three';
 import { renderFolders } from '../folders.js';
-import { maskStatus, updateMaskBar } from './bar.js';
+import { freeMesh } from './workmode.js';
+import { selectionFor, setElements } from './selection.js';
+import { maskStatus, setSelMode, updateMaskBar } from './bar.js';
 import { dotMaterial } from './dots.js';
 import { pushHistory, restore, snapshot } from './edit.js';
 import { applyCut, ringCrossings } from './knife.js';
@@ -22,6 +24,10 @@ mk.loopCuts = 1;  // remembered for the next Ctrl+R, like Blender
 
 function markedFaces(m) {  // faces whose points are all chosen; none = no limit
   if (!mk.selPts?.size) return null;
+  if (freeMesh(m)) {
+    const ex = selectionFor(m);
+    return ex?.mode === 'f' && ex.selected.size ? new Set(ex.selected) : null;
+  }
   const s = new Set();
   m.faces.forEach((f, fi) => { if (f.every((i) => mk.selPts.has(i))) s.add(fi); });
   return s.size ? s : null;
@@ -67,11 +73,12 @@ function say(md) {
     + `${md.allowed ? ' (nur markierte)' : ''}. Mausrad: mehr / weniger, Klick: schneiden.`);
 }
 
-export function startLoopCut() {
+export function startLoopCut(fromShelf = false) {
   const m = maskById(mk.sel);
   if (!m) return;
-  mk.modal = { kind: 'loopcut', m, n: mk.loopCuts, allowed: markedFaces(m), ring: null, view: null, key: '' };
-  loopMove(mk.mouse);
+  mk.modal = { kind: 'loopcut', started: performance.now(), m, n: mk.loopCuts, allowed: markedFaces(m), ring: null, view: null, key: '' };
+  if (fromShelf) say(mk.modal);
+  else loopMove(mk.mouse);
   updateMaskBar();
 }
 
@@ -114,9 +121,14 @@ export function loopConfirm(md) {
   const before = snapshot(m);
   const n0 = m.v.length;
   const seqs = spots(md.n).map((t) => ring.seq.map(({ a, b }) => ({ a, b, t })));
-  const made = applyCut(m, seqs, ring.closed);
+  const cut = freeMesh(m) ? new Set() : null;
+  const made = applyCut(m, seqs, ring.closed, cut);
   if (!made) { restore(m, before); maskStatus('Hier läuft kein Viereck-Ring weiter.', true); updateMaskBar(); return; }
-  if (md.allowed) for (let i = n0; i < m.v.length; i++) mk.selPts.add(i);  // the marked area stays marked, new points included
+  if (cut) {
+    setSelMode('e');
+    setElements(m, cut);
+    mk.visDirty = true;
+  } else if (md.allowed) for (let i = n0; i < m.v.length; i++) mk.selPts.add(i);  // the marked area stays marked, new points included
   pushHistory(m, before);
   saveMask(m);
   mk.dirty.add(m.id);

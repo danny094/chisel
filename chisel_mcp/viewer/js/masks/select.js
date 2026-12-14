@@ -4,30 +4,38 @@
 // selection (faces, border edges, points: extruderegion.js), Ctrl+right click extrude to the cursor, M merge, J connect, X delete, B box, C circle, L linked,
 // Alt+click edge loop. Every move keeps the points on the surface; with "Spiegeln" the partner points follow.
 // While such an action runs (mk.modal) a left click confirms it, Esc or a right click cancels it.
-import { rulePosition } from './formrules.js';
+import { componentOffset } from './components.js';
+import { clearNumber } from './measureinput.js';
+import { lastExtrusion } from './lastdepth.js';
+import { checkShape, rulePosition } from './formrules.js';
 import { planeOf, toPlane } from './rigid.js';
 import * as THREE from 'three';
+import { previewInput } from './modview.js';
+import { copyGroup } from './facegroups.js';
+import { faceNewell } from './draw.js';
 import { renderFolders } from '../folders.js';
 import { maskStatus, updateMaskBar } from './bar.js';
 import { autoMerge, mergeEnabled, mergePlan } from './automerge.js';
 import { cleanFaces, compact, connectPoints, dragExtrude, mergeVertex, moveVertex, pushHistory, restore, snapshot, startExtrude } from './edit.js';
 import { refreshSelection } from './selview.js';
 import { clearElements, selectionFor, setElements, toggleElement } from './selection.js';
-import { topology } from './selectpath.js';
+import { faceLoop, topology } from './selectpath.js';
 import { edgesOf, screenOf } from './pick.js';
+import { guarded } from './editguard.js';
 import { saveMask } from './save.js';
 import { ekey, maskById } from './state.js';
-import { axisMove, depthAxis, depthMove } from './axis.js';
+import { startInfluence, resizeInfluence } from './proportional.js';
+import { AXIS, axisMove, depthAxis, depthMove } from './axis.js';
 import { bevelCancel, bevelConfirm, bevelKey, bevelMove } from './bevelmodal.js';
 import { insetCancel, insetConfirm, insetKey, insetMove } from './insetmodal.js';
 import { loopCancel, loopConfirm, loopKey, loopMove } from './loopcut.js';
-import { snapMark } from './snap.js';
+import { pointVis, snapMark } from './snap.js';
 import { extrudeInput, extrudeRegion } from './extruderegion.js';
 import { acceptBase, canFollow, moveTransform, translating } from './transformsnap.js';
 import { clearTransformPreview } from './transformpreview.js';
 import { isMid, onMiddle, rayFrom, surfSnap, surfaceHit } from './surface.js';
 import { raycaster } from '../notes.js';
-import { camera, controls, mk, vp } from '../scene.js';
+import { camera, controls, mk, renderer, vp } from '../scene.js';
 
 mk.selPts = new Set();
 mk.modal = null;
@@ -38,14 +46,14 @@ const cur = () => maskById(mk.sel);
 function redraw(m) { mk.dirty.add(m.id); updateMaskBar(); }
 function finish(m, before, text) {
   pushHistory(m, before);
-  saveMask(m);
+  if (saveMask(m) === false) { redraw(m); return; }
   redraw(m);
   renderFolders();
   if (text) maskStatus(text);
 }
 
 // -------------------------------------------------------------------------------------------------- selecting
-export function updateSelection(m) { refreshSelection(m); updateMaskBar(); }
+export function updateSelection(m) { mk.visDirty = true; refreshSelection(m); updateMaskBar(); }
 export function clearSel() { clearElements(); mk.selPts.clear(); if (cur()) updateSelection(cur()); }
 export function selectPoint(i, add) {
   const m = cur();
@@ -76,21 +84,60 @@ export function selectAll(how) {  // 'all' | 'none' | 'invert'
 }
 function shown(m) {  // drawn position and visibility of every point (what you see is what you select)
   const view = mk.views.get(m.id);
+  if (mk.visDirty && view) pointVis(view);
   const vpos = view?.userData.vpos?.length === m.v.length ? view.userData.vpos : m.v;
   const vis = view?.userData.vis?.length === m.v.length ? view.userData.vis : null;
   return { vpos, vis };
 }
-function selectWhere(test, remove) {
+function selectWhere(test, remove, box = null) {
   const m = cur();
   if (!m) return 0;
-  selectionFor(m);
-  clearElements(); // Box and circle retain their vertex-based selection.
+  const current = selectionFor(m);
+  const data = mk.views.get(m.id)?.userData;
+  if (box && m.space && m.grouped && data && !data.evaluated) {
+    const {vpos,vis}=shown(m);
+    const ids=new Set(box.add || remove ? current?.selected : []);
+    const loose=box.add || remove ? current?.loose : undefined;
+    let n=0, last=null;
+    function consider(p,id) {
+      const [x,y,z]=screenOf(p);
+      if (z < -1 || z > 1 || !test(x,y)) return;
+      if (!mk.xray && (data.cageVisible?.(p)===false || (mk.selMode==='v' && vis && !vis[id]))) return;
+      if (remove) ids.delete(id);
+      else { ids.add(id); last=id; }
+      n++;
+    }
+    if (mk.selMode==='v') vpos.forEach(consider);
+    else if (mk.selMode==='f') data.faceCenters?.forEach(consider);
+    else for (const [id,{a,b}] of data.epoly) consider(vpos[a].clone().lerp(vpos[b],.5),id);
+    setElements(m,ids,last ?? (ids.has(current?.anchor)?current.anchor:null),loose);
+    updateSelection(m);
+    return n;
+  }
+  if (mk.xray && mk.selMode !== 'v' && data?.faceCenters && !data.evaluated) {
+    // Select the displayed element IDs, never infer faces from unrelated corners.
+    const ids = new Set(current?.selected);
+    let n = 0;
+    function consider(p,id) {
+      const [x,y,z] = screenOf(p);
+      if (z < -1 || z > 1 || !test(x,y)) return;
+      if (remove) ids.delete(id); else ids.add(id);
+      n++;
+    }
+    if (mk.selMode === 'f') data.faceCenters.forEach(consider);
+    else for (const [id,{line}] of data.epoly) consider(line[Math.floor(line.length/2)], id);
+    setElements(m,ids,ids.has(current?.anchor) ? current.anchor : null,current?.loose);
+    updateSelection(m);
+    return n;
+  }
+  clearElements(); // Regular box and circle retain their vertex-based selection.
   const { vpos, vis } = shown(m);
   let n = 0;
   vpos.forEach((p, i) => {
     if (vis && !vis[i]) return;
     const [x, y, z] = screenOf(p);
     if (z > 1 || !test(x, y)) return;
+    if (!mk.xray && m.grouped && mk.selMode !== 'v' && data?.cageVisible?.(p) === false) return;
     if (remove) mk.selPts.delete(i); else mk.selPts.add(i);
     n++;
   });
@@ -99,7 +146,7 @@ function selectWhere(test, remove) {
 }
 function neighbours(m) {
   const nb = m.v.map(() => new Set());
-  for (const f of m.faces) for (let k = 0; k < f.length; k++) { const a = f[k]; const b = f[(k + 1) % f.length]; nb[a].add(b); nb[b].add(a); }
+  for (const f of m.faces) for (let k = 0; k < f.length; k++) { const a = f[k]; const b = f[(k + 1) % f.length]; if (m.isolation && !m.isolation.e.has(ekey(a,b))) continue; nb[a].add(b); nb[b].add(a); }
   return nb;
 }
 export function selectLinked(i, add) {
@@ -111,7 +158,7 @@ export function selectLinked(i, add) {
   if (!add) mk.selPts.clear();
   const todo = [i];
   const seen = new Set([i]);
-  while (todo.length) { const x = todo.pop(); mk.selPts.add(x); for (const y of nb[x]) if (!seen.has(y)) { seen.add(y); todo.push(y); } }
+  while (todo.length) { const x = todo.pop(); if (m.isolation && !m.isolation.v.has(x)) continue; mk.selPts.add(x); for (const y of nb[x]) if (!seen.has(y)) { seen.add(y); todo.push(y); } }
   updateSelection(m);
 }
 // an edge loop: across a point with four edges the loop goes on along the edge that shares no face with the
@@ -121,6 +168,9 @@ export function loopFrom(m, a, b) {
   const edges = edgesOf(m);
   const border = (x, y) => (edges.get(ekey(x, y)) || []).length === 1;
   const next = (x, y) => {
+    // A triangle beside a regular four-way vertex need not interrupt a
+    // unique continuation. Never traverse a non-manifold junction.
+    if ([...nb[y]].some(c => edges.get(ekey(y,c)).length > 2)) return -1;
     const near = new Set();
     for (const f of m.faces) {
       const p = f.indexOf(x); const q = f.indexOf(y);
@@ -153,15 +203,19 @@ export function selectLoop(ed, add) {
   const m = cur();
   if (!m || !ed) return;
   const old = selectionFor(m);
-  const { points, closed } = loopFrom(m, ed.a, ed.b);
-  const mode = mk.selMode;
   const ids = new Set(add ? old?.selected : []);
   const loose = new Set(add ? old?.loose || mk.selPts : []);
-  if (mode === 'e') {
-    points.slice(1).forEach((i, k) => ids.add(ekey(points[k], i)));
-    if (closed) ids.add(ekey(points.at(-1), points[0]));
-  } else if (mode === 'v') points.forEach(i => ids.add(i));
-  else points.forEach(i => loose.add(i));
+  if (mk.selMode === 'f') {
+    const strip = faceLoop(m.faces, edgesOf(m), ed.a, ed.b);
+    if (!strip.size) return;
+    for (const fi of strip) ids.add(fi);
+  } else {
+    const { points, closed } = loopFrom(m, ed.a, ed.b);
+    if (mk.selMode === 'e') {
+      points.slice(1).forEach((i, k) => ids.add(ekey(points[k], i)));
+      if (closed) ids.add(ekey(points.at(-1), points[0]));
+    } else points.forEach(i => ids.add(i));
+  }
   setElements(m, ids, null, loose);
   updateSelection(m);
 }
@@ -196,17 +250,24 @@ function begin(modal) {
     mk.pathPreview = null;
     refreshSelection(cur());
   }
+  if (['grab','scale','rotate'].includes(modal.kind) && (modal.m.edit_guard || modal.m.isolation)) {
+    const locked=modal.m.edit_guard ? guarded(modal.m).points : new Set();
+    modal.fixed = i => locked.has(i) || (modal.m.mirror && locked.has(modal.m.mir[i])) ||
+      (modal.m.isolation && !modal.m.isolation.v.has(i));
+    if (modal.idx.every(modal.fixed)) { maskStatus('Geschützte Geometrie betroffen. Aktion abgebrochen.',true); return; }
+  }
+  if (mk.proportional && ['grab','scale','rotate'].includes(modal.kind) && !previewInput(modal.m)) startInfluence(modal);
   mk.modal = modal;
   controls.enabled = false;
   updateMaskBar();
 }
-export function startGrab(fromDrag = false, axis = null) {  // axis: 'x' / 'y' / 'z' locked from the start (gizmo arrow)
+export function startGrab(fromDrag = false, axis = null, origin = mk.mouse) {  // axis: 'x' / 'y' / 'z' locked from the start (gizmo arrow)
   const m = cur();
   if (!needSel(m)) return;
   const idx = drivers(m);
   const c = centroid(m, [...mk.selPts]);
   begin({ kind: 'grab', m, before: snapshot(m), idx, orig: idx.map((i) => m.v[i].clone()), c,
-    start: planeHit(mk.mouse, c), sx: mk.mouse.clientX, sy: mk.mouse.clientY, fromDrag, axis });
+    start: planeHit(origin, c), sx: origin.clientX, sy: origin.clientY, fromDrag, axis });
 }
 export function startScale() {
   const m = cur();
@@ -217,6 +278,17 @@ export function startScale() {
   begin({ kind: 'scale', m, before: snapshot(m), idx, orig: idx.map((i) => m.v[i].clone()), c, cx, cy,
     d0: Math.max(Math.hypot(mk.mouse.clientX - cx, mk.mouse.clientY - cy), 10) });
 }
+export function startRotate() {
+  const m=cur();
+  if (!m?.space || !m.grouped || !needSel(m,2)) return;
+  const idx=drivers(m), c=centroid(m,[...mk.selPts]);
+  const [cx,cy]=screenOf(c);
+  const dx=mk.mouse.clientX-cx, dy=mk.mouse.clientY-cy;
+  begin({kind:'rotate',m,before:snapshot(m),idx,c,cx,cy,
+    startAngle:Math.hypot(dx,dy)<4 ? null : Math.atan2(dy,dx),
+    viewAxis:camera.getWorldDirection(new THREE.Vector3())});
+}
+
 function toSlide(md) {  // G pressed again: each point glides along one of its edges (not towards another selected one)
   const m = md.m;
   md.idx.forEach((i, k) => m.v[i].copy(md.orig[k]));
@@ -224,6 +296,7 @@ function toSlide(md) {  // G pressed again: each point glides along one of its e
   if (md.initial) for (const [i,p] of md.initial) m.v[i].copy(p);
   clearTransformPreview();
   document.getElementById('transformFeedback').hidden = true;
+  md.influence = md.weights = null;
   md.kind = 'slide';
   md.nb = md.idx.map((i) => [...nb[i]].filter((j) => !mk.selPts.has(j)).map((j) => ({ j, p: m.v[j].clone() })));
   updateMaskBar();
@@ -237,6 +310,13 @@ export function modalMove(ev) {
   if (md.kind === 'circle') { circleCursor(ev); if (ev.buttons & 1) paintCircle(ev, ev.shiftKey); return; }
   if (md.kind === 'box') { if (md.x0 != null) boxRect(md, ev); return; }
   const m = md.m;
+  if (md.fromButton && !md.xyz && md.exact == null && !md.axis) {
+    // A tool started on the shelf should not travel the distance from the button.
+    if (ev.target !== renderer.domElement) return;
+    md.start = planeHit(ev,md.c);
+    md.sx = ev.clientX; md.sy = ev.clientY;
+    md.fromButton = false;
+  }
   if (translating(md)) {
     md.depthDrag = md.kind === 'grab' && !md.fromDrag && md.axis && depthAxis(md.c,md.axis);
     let d;
@@ -247,10 +327,50 @@ export function modalMove(ev) {
       d = axisMove(ev,{clientX:md.sx,clientY:md.sy},md.c,md.axis);
     }
     moveTransform(md,ev,d);
-  } else if (md.kind === 'scale') {
-    const f = Math.hypot(ev.clientX - md.cx, ev.clientY - md.cy) / md.d0;
-    md.idx.forEach((i, k) => place(m, i, md.c.clone().add(md.orig[k].clone().sub(md.c).multiplyScalar(f))));
-    maskStatus(`Skalieren: ${f.toFixed(2)}×`);
+  } else if (md.kind === 'scale' || md.kind === 'rotate') {
+    const rotate=md.kind==='rotate';
+    const f = md.exact ?? Math.hypot(ev.clientX - md.cx, ev.clientY - md.cy) / md.d0;
+    const axis = AXIS[md.axis];
+    if (rotate) {
+      const dx=ev.clientX-md.cx, dy=ev.clientY-md.cy;
+      if (Math.hypot(dx,dy)>=4) {
+        const angle=Math.atan2(dy,dx);
+        md.startAngle ??= angle;
+        const delta=angle-md.startAngle;
+        md.turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+      }
+      const sign=axis && axis.dot(md.viewAxis)<0 ? -1 : 1;
+      md.angle=md.exact ?? (md.turn || 0)*sign;
+    } else md.factor=f;
+    const reset = () => {
+      for (const i of md.scaled || []) m.v[i].copy(md.before.v[i]);
+    };
+    reset();
+    md.scaled = new Set();
+    function transform(i, weight) {
+      if (md.fixed?.(i)) return;
+      const p = md.before.v[i];
+      const d = p.clone().sub(md.c);
+      if (md.xyz) place(m,i,componentOffset(d,md,weight).add(md.c));
+      else if (rotate) place(m,i,d.applyAxisAngle(axis || md.viewAxis,md.angle*weight).add(md.c));
+      else {
+        if (axis) d.projectOnVector(axis);
+        place(m,i,p.clone().addScaledVector(d,(f-1)*weight));
+      }
+      md.scaled.add(i);
+      if (m.mirror) md.scaled.add(m.mir[i]);
+    }
+    for (const i of md.idx) transform(i,1);
+    for (const [i,w] of md.weights || []) transform(i,w);
+    md.blocked = false;
+    try {
+      if (m.form_rules) checkShape(m);
+      if (md.xyz) maskStatus(rotate ? 'Drehen' : 'Skalieren');
+      else if (rotate) maskStatus(`Drehen: ${Math.round(md.angle*180/Math.PI)}°`+(axis?' um '+md.axis.toUpperCase():''));
+      else maskStatus(`Skalieren: ${f.toFixed(2)}×`+(axis ? ' entlang '+md.axis.toUpperCase() : ''));
+    } catch (err) {
+      reset(); md.blocked = true; maskStatus(err.message,true);
+    }
   } else if (md.kind === 'slide') {
     const dx = ev.clientX - md.sx; const dy = ev.clientY - md.sy;
     md.idx.forEach((i, k) => {
@@ -290,7 +410,12 @@ export async function confirmModal() {
     if (acceptBase(md)) modalMove(mk.mouse);
     return;
   }
-  if (translating(md) && md.blocked) return;
+  if (md.kind==='bevel' && md.modifier && md.m.grouped && md.number != null && !Number.isFinite(parseFloat(md.number))) {
+    maskStatus('Bitte einen gültigen Wert eingeben.',true);
+    return;
+  }
+  if (md.incomplete || md.invalidField) { maskStatus('Bitte einen gültigen Wert eingeben.',true); return; }
+  if ((translating(md) || md.kind === 'scale' || md.kind === 'rotate') && md.blocked) return;
   if (md.kind === 'extrude' && md.idx.every((i,k) => md.m.v[i].distanceToSquared(md.orig[k]) < 1e-18)) {
     maskStatus('Die neue Kante zuerst verschieben oder mit Esc abbrechen.',true);
     return;
@@ -318,12 +443,13 @@ export async function confirmModal() {
   if (md.kind === 'inset') { insetConfirm(md); return; }
   const m = md.m;
   if (md.kind === 'extrude') selectExtruded(md);
-  if (translating(md)) m.preciseFormEdit = true;
+  if (translating(md) || md.kind === 'scale' || md.kind === 'rotate') m.preciseFormEdit = true;
   snapMark(null);
-  let text = { grab: 'Verschoben.', scale: 'Skaliert.', slide: 'Entlang der Kanten verschoben.', extrude: 'Herausgezogen.' }[md.kind];
+  let text = { grab: 'Verschoben.', scale: 'Skaliert.', rotate: 'Gedreht.', slide: 'Entlang der Kanten verschoben.', extrude: 'Herausgezogen.' }[md.kind];
   const merged = pairs.length ? autoMerge(m, pairs) : 0;  // "Automatisch verbinden" (automerge.js)
   if (merged) text += ` ${merged} ${merged === 1 ? 'Punkt' : 'Punkte'} verbunden.`;
   finish(m, md.before, text);
+  mk.lastExtrusion = md.kind==='extrude' && md.distance ? lastExtrusion(md,merged) : null;
 }
 export function cancelModal() {
   const md = mk.modal;
@@ -353,7 +479,19 @@ export function modalKey(e) {  // keys while an action runs; true = handled
   if (!md) return false;
   if (e.key === 'Escape') { cancelModal(); return true; }
   if (md.confirming) return true;
-  if (e.key === 'Enter') { if (translating(md)) modalMove(mk.mouse); confirmModal(); return true; }
+  if (e.key === 'Enter') { if (translating(md) || md.kind === 'scale' || md.kind === 'rotate') modalMove(mk.mouse); confirmModal(); return true; }
+  if ((md.entry && /^[bpfg]$/i.test(e.key)) || (md.xyz && /^[bpfgxyz]$/i.test(e.key))) clearNumber(md);
+  if (md.influence && ['+','=','-','_'].includes(e.key)) {
+    changeRadius(md,['+','='].includes(e.key) ? 1.2 : 1/1.2);
+    return true;
+  }
+  if ((md.kind === 'scale' || md.kind === 'rotate') && /^[xyz]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const axis = e.key.toLowerCase();
+    md.axis = md.axis === axis ? null : axis;
+    updateMaskBar();
+    modalMove(mk.mouse);
+    return true;
+  }
   if (md.kind === 'loopcut' && loopKey(e)) return true;
   if (md.kind === 'bevel' && bevelKey(e)) return true;
   if (md.kind === 'inset' && insetKey(e)) return true;
@@ -405,6 +543,7 @@ export function modalKey(e) {  // keys while an action runs; true = handled
     md.perpendicular = null;
     updateMaskBar();
     md.axis = md.axis === k ? null : k;
+    if (!md.axis && !md.normal && md.entry) clearNumber(md);
     modalMove(mk.mouse);
     const what = md.kind === 'grab' ? 'Verschieben' : 'Herausziehen';
     if (md.follow) maskStatus(md.axis ? `Der Oberfläche folgen · Zugrichtung ${k.toUpperCase()}` : 'Zugrichtung X/Y/Z wählen');
@@ -442,12 +581,14 @@ export function startExtrudeSel() {  // E: everything selected at once, like Ble
   const sel = [...mk.selPts];
   const ex = selectionFor(m);
   const elements = ex ? { selected: new Set(ex.selected), anchor: ex.anchor, loose: new Set(ex.loose) } : null;
+  const normal = m.grouped && input.faces.length ? faceNewell(m,m.faces[input.faces[0]]).normalize() : null;
   const r = extrudeRegion(m, input);
+  if (!r) { maskStatus('Die Auswahl berührt sich an einem Punkt. Die Bereiche einzeln extrudieren.', true); return; }
   // the points that drive the move: one of each mirror pair (its partner follows), middle points themselves
   const idx = r.moved.filter((i) => !(m.mirror && m.mir[i] !== i && r.moved.includes(m.mir[i]) && m.v[i].x < 0));
   const c = centroid(m, idx);
   begin({ kind: 'extrude', m, before, source: r.source, made: r, c, sel, elements, idx, orig: idx.map((i) => m.v[i].clone()),
-    start: planeHit(mk.mouse, c), sx: mk.mouse.clientX, sy: mk.mouse.clientY, axis: null });
+    start: planeHit(mk.mouse, c), sx: mk.mouse.clientX, sy: mk.mouse.clientY, axis: null, normal });
   const what = [input.faces.length && `${r.faces.length} ${r.faces.length === 1 ? 'Fläche' : 'Flächen'}`,
     r.edges.length && `${r.edges.length} ${r.edges.length === 1 ? 'Randkante' : 'Randkanten'}`].filter(Boolean).join(' und ');
   maskStatus(`Herausziehen: ${what} · X/Y/Z: Achse · Klick/Enter: übernehmen · Esc: zurück`);
@@ -495,13 +636,27 @@ export function mergeSelected() {
   mk.selPts.clear();
   finish(m, before, `${idx.length + 1} Punkte zusammengeführt.`);
 }
+export function connectInput(m) { return m.mirror ? drivers(m) : [...mk.selPts]; }
 export function connectSelected() {
   const m = cur();
   if (!m || mk.selPts.size < 2) { maskStatus('J verbindet zwei gewählte Punkte derselben Fläche.', true); return; }
-  const idx = m.mirror ? drivers(m) : [...mk.selPts];
+  if (m.grouped && m.space) {
+    const selection=selectionFor(m);
+    if (mk.drag || mk.modal || mk.knife || mk.joinPending || mk.tool!=='edit' ||
+        selection?.mode!=='v' || selection.selected.size!==2 || selection.loose.size) {
+      maskStatus('J verbindet genau zwei Punkte derselben Fläche.',true);
+      return;
+    }
+  }
+  const idx = connectInput(m);
   if (idx.length !== 2) { maskStatus('J verbindet genau zwei Punkte derselben Fläche.', true); return; }
   const before = snapshot(m);
-  if (!connectPoints(m, idx[0], idx[1])) { maskStatus('Die beiden Punkte liegen nicht auf derselben Fläche (oder sind schon verbunden).', true); return; }
+  if (!connectPoints(m, idx[0], idx[1])) {
+    maskStatus(m.grouped && m.space
+      ? 'Zwei nicht benachbarte Punkte einer gemeinsamen Fläche mit gültiger Innendiagonale wählen. Formbindungen beachten.'
+      : 'Die beiden Punkte liegen nicht auf derselben Fläche (oder sind schon verbunden).',true);
+    return;
+  }
   finish(m, before, 'Verbunden.');
 }
 export function deleteSelected(hover) {
@@ -512,7 +667,7 @@ export function deleteSelected(hover) {
   if (!gone.size) { maskStatus('Erst Punkte auswählen oder mit der Maus auf einen Punkt zeigen.', true); return; }
   if (m.mirror) for (const i of [...gone]) gone.add(m.mir[i]);
   const before = snapshot(m);
-  m.faces = m.faces.map((f) => f.filter((x) => !gone.has(x)));
+  m.faces = m.faces.map((f) => copyGroup(f,f.filter((x) => !gone.has(x))));
   cleanFaces(m);
   compact(m);
   mk.selPts.clear();
@@ -524,7 +679,11 @@ export function deleteSelected(hover) {
 let boxEl = null; let circleEl = null;
 function overlay(cls) { const el = document.createElement('div'); el.className = `overlay ${cls}`; el.hidden = true; vp.append(el); return el; }
 function hideOverlays() { if (boxEl) boxEl.hidden = true; if (circleEl) circleEl.hidden = true; }
-export function startBox() { if (cur()) begin({ kind: 'box' }); }
+export function startBox() {
+  const m=cur();
+  if (m && !mk.modal && !mk.drag && !mk.knife && !mk.creating && !mk.joinPending)
+    begin({ kind: 'box', free:!!(m.space && m.grouped) });
+}
 export function startCircle() { if (cur()) { begin({ kind: 'circle' }); circleCursor(mk.mouse); } }
 function boxRect(md, ev) {
   boxEl ||= overlay('selbox');
@@ -543,9 +702,11 @@ function circleCursor(ev) {
 function paintCircle(ev, remove) { selectWhere((x, y) => Math.hypot(x - ev.clientX, y - ev.clientY) <= mk.circleR, remove); }
 export function modalDown(e) {  // left button while an action runs
   const md = mk.modal;
-  if (md.kind === 'box') { md.x0 = e.clientX; md.y0 = e.clientY; md.remove = e.shiftKey; return; }
+  if (md.kind === 'box') { md.x0 = e.clientX; md.y0 = e.clientY; md.remove = md.free ? !!e.altKey : e.shiftKey; md.add = !!e.shiftKey; return; }
   if (md.kind === 'circle') { paintCircle(e, e.shiftKey); return; }
-  if (translating(md)) modalMove(e);
+  // Re-pick the actual click, even when the last animation frame was a different edge.
+  if (md.kind === 'loopcut' && md.m.space && md.m.grouped) loopMove(e);
+  if (translating(md) || md.kind === 'scale' || md.kind === 'rotate') modalMove(e);
   confirmModal();
 }
 export function modalUp(e) {
@@ -554,17 +715,38 @@ export function modalUp(e) {
   if (md.kind === 'box' && md.x0 != null) {
     const x0 = Math.min(md.x0, e.clientX); const x1 = Math.max(md.x0, e.clientX);
     const y0 = Math.min(md.y0, e.clientY); const y1 = Math.max(md.y0, e.clientY);
-    const n = selectWhere((x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1, md.remove);
+    const n = selectWhere((x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1, md.remove, md);
     confirmModal();
-    maskStatus(`${n} Punkte ${md.remove ? 'abgewählt' : 'ausgewählt'}.`);
+    const unit = md.free || mk.xray ? { v:'Punkte', e:'Kanten', f:'Flächen' }[mk.selMode] : 'Punkte';
+    maskStatus(`${n} ${unit} ${md.remove ? 'abgewählt' : 'ausgewählt'}.`);
   }
   if (md.kind === 'grab' && md.fromDrag) {
-    if (Math.hypot(e.clientX-md.sx,e.clientY-md.sy) < .5) { cancelModal(); return; }
+    if (Math.hypot(e.clientX-md.sx,e.clientY-md.sy) < .5) {
+      cancelModal();
+      if (md.clickedPoint != null && cur() === md.m) {
+        selectPoint(md.clickedPoint, false);
+        maskStatus('');
+      }
+      return;
+    }
     modalMove(e);
     if (md.blocked) cancelModal(); else confirmModal();
   }
 }
-vp.addEventListener('wheel', (e) => {  // circle select: the wheel sizes the circle (as in Blender)
+function changeRadius(md,factor) {
+  if (md.confirming) return;
+  resizeInfluence(md,factor);
+  updateMaskBar();
+  modalMove(mk.mouse);
+}
+vp.addEventListener('wheel', (e) => {
+  if (mk.modal?.influence && e.target === renderer.domElement && e.deltaY) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+    changeRadius(mk.modal,Math.exp(Math.max(-.25,Math.min(.25,-delta*.002))));
+    return;
+  }
   if (mk.modal?.kind !== 'circle') return;
   e.preventDefault();
   e.stopImmediatePropagation();

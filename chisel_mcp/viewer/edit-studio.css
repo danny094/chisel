@@ -1,0 +1,359 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+#faceGroups {padding:9px 0;border-bottom:1px solid var(--edit-line)}
+#faceGroups summary {cursor:pointer;font-weight:600;font-size:13px}
+#groupBody {display:grid;gap:5px;margin-top:10px}
+#groupBody :is(small,strong,label),#groupScope {font-size:12px}
+#groupBody small {color:var(--muted);line-height:1.5}
+#groupBody :is(strong,label) {margin-top:5px}
+#groupBody select {margin-left:8px}
+#groupBody .group-item {justify-content:flex-start}
+.group-item::before {content:"";width:13px;height:13px;border-radius:3px;background:var(--swatch)}
+.group-item small {margin-left:auto}
+#groupBody .group-primary {background:var(--edit-accent);color:#17181a}
+#groupScope:not([hidden]) {display:flex;align-items:center;gap:8px;bottom:54px;left:12px;background:var(--edit-panel);border:1px solid var(--edit-line);border-radius:7px;color:var(--edit-accent);padding:5px 8px;z-index:8}
+#editToolList #groupTool:not([hidden]) {width:100%;margin-top:5px}
+/* Edit studio shares the clay palette with Sculpt, while keeping its own state and controls. */
+.edit-studio,.object-studio,.sculpt-studio .sculpt-modes {
+  --edit-bg:#191a1c;
+  --edit-panel:#1d1e20;
+  --edit-control:#232427;
+  --edit-line:#353638;
+  --edit-accent:#ffad50;
+  --edit-active:#352822;
+  --edit-active-line:#795034;
+}
+/* Controls docked here leave the containers that sized their icons; any scoped rule still wins. */
+:where(.edit-studio) .ico {width:18px;height:18px}
+.edit-studio .topbar,.edit-studio .side,.edit-studio .toolrail,.edit-studio .toolfly,.edit-studio .bdock {display:none}
+.edit-studio .layout {padding:12px}
+.edit-studio .vprow {gap:12px}
+.edit-studio .vp {border-radius:10px}
+.edit-studio-head {
+  position:relative;z-index:11;display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+  min-height:56px;padding:8px 14px;background:var(--edit-bg);border-bottom:1px solid var(--edit-line)
+}
+.edit-head-left,.edit-modes,.edit-head-options,.edit-actions,.edit-view-buttons {
+  display:flex;align-items:center;gap:6px
+}
+.edit-modes {margin-inline:auto}
+.edit-head-options {min-width:0;flex-wrap:wrap}
+.edit-tools {position:absolute;top:calc(100% + 5px);width:min(332px,calc(100vw - 24px))}
+.edit-tools p {margin:5px 4px 10px;color:var(--muted)}
+.edit-tools .edit-actions {display:grid;gap:3px;border-bottom:1px solid var(--edit-line);padding-bottom:6px;margin-bottom:6px}
+.edit-tools #editActionRow button,#editWheelCustomize {
+  display:flex;align-items:center;gap:9px;width:100%;justify-content:flex-start;text-align:left;
+  font:inherit;font-size:13px;padding:7px 9px;border-radius:6px;background:transparent;border:1px solid transparent;color:var(--bone)
+}
+.edit-tools #editActionRow button:hover,#editWheelCustomize:hover,#editWheelReset {
+  background:var(--edit-active);color:var(--edit-accent);border-color:var(--edit-active-line)
+}
+.edit-tools .ico {width:20px;height:20px;display:inline-flex;flex:none}
+.edit-tools .ico svg {width:100%;height:100%}
+.edit-tools .edit-dissolve-option:not([hidden]) {
+  display:flex;align-items:flex-start;gap:7px;padding:2px 8px 6px 10px;
+  color:var(--bone);font-size:12px;line-height:1.35;cursor:pointer;white-space:normal
+}
+.edit-dissolve-option input {flex:none;margin:2px 0;accent-color:var(--edit-accent)}
+.edit-tools small {margin-left:auto;color:var(--muted)}
+#editWheelSlots label {
+  display:grid;grid-template-columns:105px 20px minmax(0,1fr);align-items:center;gap:6px;
+  margin:5px 0;padding:6px 8px;border:1px solid var(--edit-line);border-radius:6px
+}
+#editWheelSlots select {min-width:0;background:var(--edit-control);color:var(--bone);border:none;font-size:12px;padding:5px 0}
+#editWheelReset {margin-top:6px}
+#editStamp label,#editStamp footer {display:flex;gap:9px;align-items:center;margin:9px 0}
+#editStamp select,#editStamp input {margin-left:auto}
+#editStamp input[type=range] {flex:1;min-width:40px;accent-color:var(--edit-accent)}
+#editStamp footer {justify-content:flex-end}
+#editStampView {text-align:center;border-radius:6px;background:#18191b;padding:3px}
+#editStampView svg {display:block;width:100%;height:148px}
+#editStampView p {font-size:11px}
+.edit-chip {
+  min-height:30px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid var(--edit-line);border-radius:6px;padding:4px 9px;
+  color:var(--bone);background:var(--edit-control);font-size:12px;white-space:nowrap
+}
+.edit-chip:hover:not(:disabled) {border-color:var(--edit-active-line)}
+.edit-chip[aria-pressed="true"],.edit-chip[aria-expanded="true"],
+.edit-studio #maskSelMode button[aria-pressed="true"],.edit-studio #rigidSec .tile[aria-pressed="true"] {
+  background:var(--edit-active);border-color:var(--edit-active-line);color:var(--edit-accent)
+}
+.edit-chip .ico {width:19px;height:19px}
+.edit-primary,.edit-studio #meshRun {background:var(--edit-accent);color:#26190c;border-color:transparent;font-weight:700}
+.edit-studio #maskBar {position:static;background:none;border:0;padding:0;gap:5px;min-width:0}
+.edit-studio #maskBar [data-mode-select],.edit-studio #maskBar #maskDone,
+.edit-studio #maskBar .mdot,.edit-studio #maskBar .mtitle {display:none}
+.edit-studio #maskBar .mopts {flex:0 1 auto;border:none;padding:0}
+.edit-studio #maskBar .mopt {gap:5px}
+.edit-studio #maskBar .selmode button {height:30px}
+.edit-studio #maskBar .selmode button::after {content:attr(aria-label);font-size:11px}
+.edit-studio #maskOpts .mopt .itog,.edit-studio #editHeadOptions .itog {margin:0}
+.edit-studio #editHeadOptions #maskSplit {color:var(--bone);border-color:var(--edit-line)}
+.edit-shelf {
+  flex:0 0 clamp(155px,16vw,255px);padding:13px;background:var(--edit-bg);
+  border:1px solid var(--edit-line);border-radius:10px;min-width:0
+}
+.edit-eyebrow {margin:0 0 9px;color:var(--muted);font-size:10px;letter-spacing:.1em;font-weight:600;text-transform:uppercase}
+.edit-start {display:flex;width:100%;justify-content:flex-start;margin-bottom:7px;height:37px}
+.edit-shelf hr {margin:11px 0;border:0;border-top:1px solid var(--edit-line)}
+.edit-shelf-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.edit-shelf-grid .edit-chip {flex-direction:column;padding:5px 1px;min-height:51px;gap:4px;font-size:10px}
+.edit-shelf-grid .ico {width:24px;height:24px}
+.edit-shelf .adv {margin-top:12px;font-size:11px;color:var(--muted)}
+.edit-shelf .masktools {position:static;display:flex;flex-flow:row wrap;margin-top:6px}
+.edit-shelf [data-tool="edit"],.edit-shelf [data-tool="rings"],.edit-shelf [data-tool="knife"],
+.edit-shelf [data-act="inset"],.edit-shelf .msep {display:none}
+.edit-studio .edit-view-buttons {top:12px;right:12px;z-index:8}
+.edit-studio .gizmo,.edit-studio .vp.masking .gizmo {top:52px}
+.edit-studio .shading,.edit-studio .vp.masking .shading {top:auto;bottom:69px;right:12px;left:auto}
+/* The hint bar wraps to more lines with long selections; the shading buttons stay above it. */
+.edit-studio .vp.masking .shading {bottom:calc(var(--edit-foot, 53px) + 16px)}
+/* The bottom dock is hidden here, so the view takes the full row height instead of the dock reserve. */
+@media (min-width:1200px) and (min-height:620px) {
+  .edit-studio .vprow > .vp {height:auto}
+}
+.edit-studio #guideToolWrap {top:56px}
+.edit-studio .vp.edit-placing-origin canvas {cursor:crosshair}
+.edit-pop {
+  z-index:10;max-height:calc(100vh - 115px);overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--edit-line);border-radius:9px;padding:10px;background:var(--edit-panel);
+  box-shadow:0 12px 26px rgba(0,0,0,.38);font-size:12px;scrollbar-width:thin
+}
+.edit-shapes {top:9px;left:9px;width:min(298px,calc(100% - 18px));background:var(--edit-control)}
+.edit-shapes .shape-option {
+  display:flex;align-items:center;gap:9px;padding:9px 11px 12px;margin-bottom:4px;
+  border-bottom:1px solid var(--edit-line);font-size:14px;cursor:pointer;color:var(--bone)
+}
+.edit-shapes .shape-option input {margin:0;accent-color:var(--edit-accent);width:16px;height:16px;cursor:pointer}
+.edit-shapes:has(#editSubdivide:checked) small.simple,
+.edit-shapes:has(#editSubdivide:not(:checked)) small.grid {display:none}
+.edit-shapes button {
+  display:grid;gap:4px;text-align:left;width:100%;border:1px solid transparent;border-radius:7px;
+  padding:11px;background:transparent;color:var(--bone);font-size:14px
+}
+.edit-shapes button:hover,.edit-shapes button:focus-visible {
+  background:var(--edit-active);border-color:var(--edit-active-line);color:var(--edit-accent)
+}
+.edit-shapes small {color:#b5b6ba;font-size:12px}
+.edit-pop h2 {margin:0 0 8px;font-size:13px}
+.edit-pop > p {color:var(--muted);margin:0 0 8px}
+.edit-net {position:absolute;top:calc(100% + 5px);left:12px;width:min(330px,calc(100vw - 24px))}
+.edit-studio .edit-parts,.edit-studio .edit-display {right:12px;top:143px;max-height:calc(100% - 186px)}
+.edit-parts {width:min(320px,calc(100% - 24px));box-sizing:border-box}
+.edit-display {width:min(280px,calc(100% - 24px));box-sizing:border-box}
+.edit-parts > .card,.edit-pop .psec {
+  border:0;border-top:1px solid var(--edit-line);background:transparent;border-radius:0;padding:0;
+  margin:0;box-shadow:none
+}
+.edit-parts .psec > summary,.edit-pop .psec > summary {background:transparent}
+.edit-parts #editLayersTitle,.edit-parts #foldersTip,
+.edit-parts #maskProps > .psec:first-child,.edit-display #editMaskDisplay > summary,
+.edit-net #editOrganize > summary {display:none}
+.edit-parts #layersCard {padding:6px 0}
+.edit-parts #maskProps,.edit-parts #guideProps {margin-top:5px}
+.edit-parts.guide-properties #maskProps,.edit-parts:not(.guide-properties) #guideProps {display:none}
+.edit-parts .lrow.active {background:var(--edit-active);color:var(--edit-accent)}
+.edit-parts #rigidSec .pbody,.edit-display .pbody {padding-inline:3px}
+.edit-parts #rigidSec .tiles {display:flex;flex-wrap:wrap;gap:4px}
+.edit-parts #rigidSec .tile {flex:1 1 auto;justify-content:flex-start;padding:4px 6px}
+.edit-parts #editPlanarTools {align-items:center}
+.edit-parts #editPlanarTools #maskSymmetrize {flex-basis:100%;order:2}
+.edit-parts #rigidInfo {font-size:11px}
+.edit-parts #modList .mod-row {display:flex;flex-wrap:wrap}
+.edit-parts #modList .mod-name {flex:1 1 auto}
+.edit-display .fold-slider {margin-top:8px}
+.edit-display .looks {margin-bottom:8px}
+.edit-display #editMaskDisplay {padding-top:7px}
+.edit-display #maskPull {max-width:90px}
+.edit-net #editGenerate > summary {font-weight:700}
+.edit-net #editMeshScope {margin:3px 0}
+.edit-net #meshEdge {width:86px !important}
+.edit-net #meshRun {width:100%}
+.edit-studio #guideBar {left:12px;top:10px;right:206px}
+@media (max-width:850px) {
+  .edit-modes {margin-inline:0}
+  .edit-studio .layout,.edit-shelf {padding:7px}
+  .edit-shelf {flex-basis:146px}
+  .edit-studio .edit-parts,.edit-studio .edit-display {max-height:calc(100% - 154px)}
+  .edit-studio #guideBar {right:12px;top:47px}
+}
+
+.edit-space-switch {display:none}
+.edit-parts #rigidSec .tile {flex-direction:row;text-align:left}
+.edit-parts #rigidSec .tile .ico {width:19px;height:19px}
+.edit-parts #editSpaceRow .tile {width:100%}
+.edit-parts .edit-space-switch {
+  display:inline-block;position:relative;width:27px;height:14px;
+  margin-left:auto;border-radius:8px;background:#3d3e42
+}
+.edit-parts .edit-space-switch::after {
+  content:'';position:absolute;top:2px;left:2px;width:10px;height:10px;
+  border-radius:50%;background:#b4b1ad
+}
+.edit-parts #maskSpace:checked ~ .edit-space-switch {background:#875d37}
+.edit-parts #maskSpace:checked ~ .edit-space-switch::after {left:15px;background:var(--edit-accent)}
+.edit-display .pbody,.edit-net .pbody {
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;padding-block:7px
+}
+.edit-net .tiles {display:flex;flex-wrap:wrap;gap:5px}
+.edit-display .tile,.edit-net .tile {
+  display:inline-flex;align-items:center;gap:6px;padding:6px 8px;
+  border:1px solid var(--edit-line);border-radius:6px;background:var(--edit-control);color:var(--bone)
+}
+.edit-display .tile .ico,.edit-net .tile .ico {width:19px;height:19px}
+.edit-net #editOrganize .tile {flex:1 1 100%}
+.edit-net #editGenerate {margin-top:8px}
+
+.edit-fixed {display:flex;align-items:center;gap:5px}
+.edit-fixed select {
+  height:28px;max-width:80px;background:var(--edit-control);color:var(--bone);
+  border:1px solid var(--edit-line);border-radius:6px
+}
+.edit-studio #editFixed #maskSelMode button {height:30px;display:flex;align-items:center;gap:3px;padding-inline:7px}
+.edit-studio #editFixed #maskSelMode button::after {content:attr(aria-label);font-size:11px}
+.edit-studio #editFixed #maskSelMode button[aria-pressed="true"] {opacity:1}
+.edit-studio #editFixed #maskSelMode .ico {width:19px;height:19px}
+.edit-studio #editHeadOptions #maskSplit {display:inline-flex;align-items:center;gap:5px}
+.edit-studio #editHeadOptions #maskSplit .ico {width:18px;height:18px}
+.edit-display #editMainVisible {margin-bottom:4px}
+
+/* Keep the studio rail and display controls authoritative over the legacy Full layout. */
+body.edit-studio .vprow > .toolrail,body.edit-studio .vprow > .toolfly {display:none}
+.edit-studio .edit-display #shading {position:static}
+/* Six fixed directions around the pointer. The wrapper does not intercept canvas clicks. */
+.edit-radial {
+  z-index:14;width:min(350px,calc(100% - 12px));height:196px;pointer-events:none
+}
+.edit-radial::before {
+  content:"";position:absolute;left:50%;top:50%;width:34px;height:34px;
+  transform:translate(-50%,-50%);border-radius:50%;border:1px solid var(--edit-active-line);
+  background:var(--edit-panel);box-shadow:0 4px 20px #0008
+}
+.edit-radial button {
+  position:absolute;pointer-events:auto;justify-content:center;white-space:normal;min-height:38px;
+  width:min(112px,32%);padding-inline:4px;overflow-wrap:anywhere;
+  transform:translate(-50%,-50%);box-shadow:0 4px 12px #0007
+}
+/* Keep the optional group action independent of the six fixed directions. */
+.edit-radial .radial-group {left:50%;top:50%}
+.edit-radial .radial-slot-1 {left:50%;top:3px;transform:translateX(-50%)}
+.edit-radial .radial-slot-2 {left:83%;top:34%}
+.edit-radial .radial-slot-3 {left:83%;top:66%}
+.edit-radial .radial-slot-4 {left:50%;bottom:3px;transform:translateX(-50%)}
+.edit-radial .radial-slot-5 {left:17%;top:66%}
+.edit-radial .radial-slot-6 {left:17%;top:34%}
+.edit-radial button:not(:disabled):hover {color:var(--edit-accent);background:var(--edit-active)}
+.edit-radial button .ico {flex:none}
+
+/* Keep the original art on the same live controls when they return to Object or Sculpt. */
+.edit-icon-art {display:none}
+.edit-studio .ico > .edit-icon-art {display:block;width:100%;height:100%;object-fit:contain}
+.edit-studio .ico > .edit-icon-art + svg {display:none}
+.edit-studio .edit-start .ico {width:27px;height:27px}
+.edit-studio .edit-shelf-grid .ico {width:30px;height:30px}
+.edit-studio #editFixed #maskSelMode .ico {width:23px;height:23px}
+
+/* Carry the Edit clay tones onto the existing specialist glyphs. Functional red,
+   green and guide/swatch colours keep their meaning. */
+.edit-studio .ico [fill="#e6e6e6" i],.edit-studio .ico [fill="#f0f0f0" i] {fill:#f4e7d0}
+.edit-studio .ico [fill="#b9b9b9" i] {fill:#bdad94}
+.edit-studio .ico [fill="#858585" i] {fill:#9b8973}
+.edit-studio .ico [stroke="#262626" i] {stroke:#6c5e50}
+.edit-studio .ico [stop-color="#f0f0f0" i],.edit-studio .ico [stop-color="#e6e6e6" i] {stop-color:#f4e7d0}
+.edit-studio .ico [stop-color="#b9b9b9" i],.edit-studio .ico [stop-color="#c6c6c6" i] {stop-color:#bdad94}
+.edit-studio .ico [stop-color="#858585" i] {stop-color:#9b8973}
+
+#editParts .lrow .eye,#editParts .lrow .chev,#editParts .lrow .mini {color:#d3c5b0}
+#editParts .eye[aria-pressed="false"] {color:var(--muted-2)}
+#editParts .lrow .glock.on,#editParts .lrow :is(.eye,.mini,.chev):hover {color:var(--edit-accent)}
+#editParts .lrow .mini:focus-visible {opacity:1}
+#editParts .folder .ficon {color:#ebc991}
+#editParts .folder .ficon svg {fill:#675640}
+#editParts #mainIcon {color:#e7d9c2}
+#editParts .swatch,#editParts .swatch::-webkit-color-swatch {border-radius:50%}
+#editParts .swatch::-moz-color-swatch {border-radius:50%}
+#editParts [data-edit-action] {font-size:0;align-items:center;justify-content:center}
+#editParts [data-edit-action]::before {
+  content:"";display:inline-block;vertical-align:middle;width:15px;height:15px;
+  background:currentColor;mask:var(--row-symbol) center / contain no-repeat;
+}
+#editParts [data-edit-action="rename"] {--row-symbol:url("img/edit/rename.svg")}
+#editParts [data-edit-action="delete"] {--row-symbol:url("img/edit/delete.svg")}
+#editParts [data-edit-action="add"] {--row-symbol:url("img/edit/add.svg")}
+
+#measureLayer {position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+#measureLayer i {position:absolute;transform-origin:0 50%;box-shadow:0 0 1px #111;border-top:2px solid;margin-top:-1px}
+#measureLayer i::before,#measureLayer i::after {content:"";position:absolute;top:-6px;height:10px;border-left:2px solid}
+#measureLayer i::after {right:0}
+#measureLayer span {
+  position:absolute;transform:translate(-50%,-50%);font-size:12px;font-variant-numeric:tabular-nums;
+  border-radius:6px;border:1px solid #555;background:#1d1e20f5;color:#f6f6f5;padding:5px 8px;white-space:nowrap
+}
+#measureLayer .measure-entry {border-color:var(--edit-accent)}
+#measureLast {left:12px;bottom:85px;z-index:5;pointer-events:auto}
+#measureForm {display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:7px;background:var(--edit-bg);border-radius:7px}
+#measureValue {width:76px;font-size:13px}
+#editMeasures {display:flex;align-items:center;justify-content:space-between;margin:8px 0}
+#measureMode {margin-left:10px}
+#measureLayer i.guide {opacity:.6;border-width:1px}
+#measureLayer i.guide::before,#measureLayer i.guide::after {display:none}
+#measureLayer span small {position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);font-size:11px;background:#191a1dea;color:#ddd;border-radius:4px;padding:3px 6px}
+#measureLayer .measure-entry::after {content:"";display:inline-block;height:12px;border-right:1px solid var(--edit-accent);margin-left:4px;vertical-align:middle}
+
+/* Shared docked controls keep their listeners and values across workspaces. */
+body[data-mesh-mode="retopo"] #editShapeToggle,
+body[data-mesh-mode="edit"] :is(#editTemplateTitle,#editOrigin,#editPlane,#editRings,#editGenerate,
+  #guideToolWrap,#guidesList,#guideProps,#editParts [data-edit-action="add"],#editNet #uvToggle,
+  #maskTools [data-tool="fill"],#maskTools [data-tool="rings"],
+  #rigidSec > .pbody > :is(.plabel,.tiles,#editSmoothRow,.tip):not(#editPlanarTools)) {display:none}
+body[data-mesh-mode="edit"] #editShelf .edit-shelf-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+
+.sculpt-modes {display:flex;gap:6px}
+.sculpt-modes .edit-chip,.edit-modes .edit-chip {min-width:70px}
+.sculpt-studio #sculptModeSel {display:none}
+@media (max-width:1130px) {
+  .sculpt-modes {display:none}
+  .sculpt-studio #sculptModeSel {display:block}
+  .edit-modes .edit-chip {min-width:0}
+}
+
+#editMirrorPanel:not([hidden]) {display:grid;gap:8px;padding:10px;border-bottom:1px solid var(--edit-line)}
+#editMirrorPanel label {display:flex;gap:7px;align-items:center}
+#editMirrorPanel select {min-width:0;flex:1;max-width:178px;margin-left:auto}
+#editMirrorNote {line-height:1.35;color:var(--muted)}
+#editMirrorNote.invalid {color:var(--danger,#e99874)}
+
+/* No participation in camera, canvas sizing or header flow. Keep the view menu clear. */
+.edit-studio #vp > #transformFeedback {position:absolute;left:12px;bottom:72px;z-index:6;max-width:55%;
+  pointer-events:none;background:#191a1ceb;border-radius:5px;padding:5px 8px;font-size:11px}
+.edit-shelf-grid .edit-chip {position:relative}
+.edit-shelf-grid kbd {position:absolute;right:4px;top:4px;font-size:10px}
+.edit-shelf-grid .ico[data-icon="poly_loop_cut"] .edit-icon-art {object-fit:contain;width:80.35%;height:75.16%;margin:14.76% auto 0}
+#editQuick {
+  position:absolute;z-index:9;top:0;left:clamp(8px,calc(50% - 350px),calc(100% - var(--menu-space,310px) - 720px));
+  display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;
+  width:max-content;max-width:calc(100% - var(--menu-space,310px) - 8px);box-sizing:border-box;
+  background:var(--edit-control);color:var(--bone);border:1px solid var(--edit-line);
+  border-top:0;border-radius:0 0 10px 10px;padding:8px 12px;font-size:13px;
+  box-shadow:0 6px 14px #0004;font-variant-numeric:tabular-nums
+}
+#editQuick[hidden] {display:none}
+#editQuick kbd {color:var(--edit-accent);border:1px solid var(--edit-active-line);background:var(--edit-active);padding:4px 6px;border-radius:5px}
+#editQuick strong {font-weight:500}
+#editQuick label {display:flex;gap:3px;align-items:center;border:1px solid var(--edit-line);background:var(--edit-panel);padding:0 7px;height:32px;border-radius:6px;color:#b7b6b4}
+#editQuick input {font:inherit;font-variant-numeric:tabular-nums;background:none;color:#faf9f6;border:0;box-shadow:none;outline:none;min-width:0;width:7ch;text-align:right;padding:0}
+#editQuick input[inputmode="numeric"] {width:3ch}
+#editQuick label:is(:focus-within,.locked) {border-color:var(--edit-accent);color:var(--edit-accent)}
+#editQuick label:has([aria-invalid="true"]) {border-color:#ff7168;color:#ff918a}
+#editQuick .edit-primary {color:#191a1c;background:var(--edit-accent)}
+#editQuick button:disabled {opacity:.48}
+@media (max-width:1320px) {
+  #editQuick {left:7px;padding:7px;gap:5px;font-size:12px}
+  #editQuick .edit-chip {padding:5px 8px}
+}
+@media (max-width:1150px) {
+  #editQuick strong {display:none}
+  #editQuick label {padding:0 4px;gap:2px}
+  #editQuick input {width:6.8ch}
+  .edit-studio #maskBar .selmode button::after {content:none}
+}

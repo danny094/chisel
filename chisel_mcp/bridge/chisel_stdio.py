@@ -2,7 +2,7 @@
 # Copyright (C) 2026 danny and Chisel contributors
 """stdio <-> HTTP bridge for MCP clients that only speak stdio.
 
-    python chisel_stdio.py [http://127.0.0.1:8765/mcp] [--token TOKEN]
+    python chisel_stdio.py [http://127.0.0.1:8765/mcp] [--token-file PATH]
 
 Reads newline-delimited JSON-RPC from stdin, forwards each message to the
 running Chisel server and writes the replies to stdout. Standard library only;
@@ -12,13 +12,28 @@ Blender's bundled Python works too.
 import json
 import os
 import sys
+from pathlib import Path
 import urllib.error
 import urllib.request
 
 args = sys.argv[1:]
 URL = next((a for a in args if a.startswith("http")), os.environ.get("CHISEL_URL", "http://127.0.0.1:8765/mcp"))
 TOKEN = args[args.index("--token") + 1] if "--token" in args else os.environ.get("CHISEL_TOKEN", "")
+token_file = args[args.index("--token-file") + 1] if "--token-file" in args else os.environ.get("CHISEL_TOKEN_FILE")
+if not TOKEN and token_file:
+    try:
+        TOKEN = Path(token_file).expanduser().read_text(encoding="ascii").strip()
+    except (OSError, ValueError):
+        sys.exit("Cannot read the private Chisel token file.")
 session = None
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect())
 
 
 def forward(raw):
@@ -29,7 +44,7 @@ def forward(raw):
     if session:
         headers["Mcp-Session-Id"] = session
     request = urllib.request.Request(URL, data=raw.encode("utf-8"), headers=headers, method="POST")
-    with urllib.request.urlopen(request, timeout=900) as response:
+    with opener.open(request, timeout=900) as response:
         session = response.headers.get("Mcp-Session-Id") or session
         body = response.read().decode("utf-8")
     return body

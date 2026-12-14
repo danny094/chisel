@@ -5,6 +5,7 @@
 // are gone, as in Blender), and every rim edge gets a wall between old and new corner. Chosen border edges outside
 // the region each grow a quad; edges of one chain share their new corners. A mirrored mask extrudes its mirror
 // image too; a corner on the middle line gets one copy on the middle line.
+import { copyGroup, groupFaces } from './facegroups.js';
 import { edgesOf } from './pick.js';
 import { selectionFor } from './selection.js';
 import { endpoints } from './selectpath.js';
@@ -62,7 +63,7 @@ export function withMirror(m, faces, edges) {
 }
 
 /**
- * Extrude faces and border edges of m in place. Returns null when there is nothing to extrude, else
+ * Extrude faces and border edges of m in place. Returns null for empty or pinched rims, else
  * { moved: [indices that move], source: Map(new index -> the point it was copied from), faces, edges } where faces
  * are the region faces (same indices, now on the copies) and edges the new outer edges of extruded border edges.
  */
@@ -78,6 +79,14 @@ export function extrudeRegion(m, input, mirror = true) {  // mirror = false: exa
     if (inside.length !== 1) continue;
     const [a, b] = endpoints(k);
     rim.push(orient(m, inside[0], a, b));
+  }
+  // Each rim edge creates one wall at each end. A third wall on the same
+  // vertical would pinch the extrusion. Check the expanded selection before dup().
+  const walls = new Map();
+  for (const chain of [rim, edges]) for (const edge of chain) for (const i of edge) {
+    const count = (walls.get(i) || 0) + 1;
+    if (count > 2) return null;
+    walls.set(i, count);
   }
   const copy = new Map();
   const source = new Map();
@@ -95,9 +104,11 @@ export function extrudeRegion(m, input, mirror = true) {  // mirror = false: exa
   for (const [a, b] of lone) { dup(a); dup(b); }
   if (m.mirror) for (const [i, k] of copy) m.mir[k] = copy.get(m.mir[i]) ?? k;  // a middle corner: its own partner
   // the region faces move onto the copies (interior corners are not copied: they simply move with them)
-  for (const fi of faces) m.faces[fi] = m.faces[fi].map((i) => copy.get(i) ?? i);
+  const originalCount = m.faces.length;
+  for (const fi of faces) m.faces[fi] = copyGroup(m.faces[fi],m.faces[fi].map((i) => copy.get(i) ?? i));
   for (const [a, b] of rim) m.faces.push([a, b, copy.get(b), copy.get(a)]);  // the region face walked a -> b
   for (const [a, b] of lone) m.faces.push([b, a, copy.get(a), copy.get(b)]);  // its own face still walks a -> b
+  groupFaces(m,originalCount);
   const moved = new Set(copy.values());
   for (const fi of faces) for (const i of m.faces[fi]) moved.add(i);
   return { moved: [...moved], source, faces, edges: lone.map(([a, b]) => ekey(copy.get(a), copy.get(b))) };
