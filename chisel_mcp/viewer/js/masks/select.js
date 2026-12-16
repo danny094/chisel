@@ -446,7 +446,7 @@ export async function confirmModal() {
   if (translating(md) || md.kind === 'scale' || md.kind === 'rotate') m.preciseFormEdit = true;
   snapMark(null);
   let text = { grab: 'Verschoben.', scale: 'Skaliert.', rotate: 'Gedreht.', slide: 'Entlang der Kanten verschoben.', extrude: 'Herausgezogen.' }[md.kind];
-  const merged = pairs.length ? autoMerge(m, pairs) : 0;  // "Automatisch verbinden" (automerge.js)
+  const merged = pairs.length ? autoMerge(m, pairs, md.kind === 'extrude' ? md.made : null) : 0;  // "Automatisch verbinden" (automerge.js)
   if (merged) text += ` ${merged} ${merged === 1 ? 'Punkt' : 'Punkte'} verbunden.`;
   finish(m, md.before, text);
   mk.lastExtrusion = md.kind==='extrude' && md.distance ? lastExtrusion(md,merged) : null;

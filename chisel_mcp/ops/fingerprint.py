@@ -22,5 +22,19 @@ def scene_fingerprint():
             co = np.empty(len(me.vertices) * 3, np.float32)
             me.vertices.foreach_get("co", co)
             h.update(co.tobytes())
+            if "chisel_mask" in o:
+                # A join can keep the same counts. Face groups can change alone.
+                loops = np.empty(len(me.loops), np.int32)
+                me.loops.foreach_get("vertex_index", loops)
+                h.update(loops.tobytes())
+                starts = np.empty(len(me.polygons), np.int32)
+                me.polygons.foreach_get("loop_start", starts)
+                h.update(starts.tobytes())
+                from ..face_groups import GROUP_ATTR
+                groups = me.attributes.get(GROUP_ATTR)
+                if groups and groups.domain == 'FACE' and groups.data_type == 'INT':
+                    ids = np.empty(len(groups.data), np.int32)
+                    groups.data.foreach_get("value", ids)
+                    h.update(ids.tobytes())
             h.update(f"{len(me.edges)}|{len(me.polygons)}".encode())
     return h.hexdigest()

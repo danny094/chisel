@@ -24,6 +24,8 @@ function translators(language) {
 const en = translators('en');
 const de = translators('de');
 const cases = [
+  ['Checkpoint fehlgeschlagen: Projektstand in Chisel gespeichert. Blender-Synchronisierung fehlgeschlagen. Blender würde die Polygontopologie ändern.',
+   'Could not save checkpoint: Project state saved in Chisel. Blender sync failed. Blender would change the polygon topology.'],
   ['Flächengruppen …','Face groups…'],
   ['Schutzmaske','Protective mask'],
   ['Kanten ausnehmen','Exclude edges'],
@@ -34,6 +36,9 @@ const cases = [
   ['Aufräumen fehlgeschlagen: Kante 5 · Fehler $1', 'Clean-up failed: Kante 5 · Fehler $1'],
   ['Ansicht Rechts (X)', 'View Right (X)'],
   ['Ansicht Unten (−Z)', 'View Bottom (−Z)'],
+  ['Bevel würde Flächen auf null verkleinern. Breite reduzieren.', 'Bevel would collapse faces to zero area. Reduce the width.'],
+  ['Kleinere Breite prüfen', 'Check a smaller width'],
+  ['Geprüfte Breite übernehmen: 13.59 mm', 'Use verified width: 13.59 mm'],
   ['Netz ▾', 'Mesh ▾'],
   ['Flächen setzen', 'Place faces'],
   ['Teile ▾', 'Parts ▾'],

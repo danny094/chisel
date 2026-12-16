@@ -50,6 +50,6 @@
     [/^„([\s\S]+)“ löschen\?$/, 'Delete “$1”?'],
     [/^Öffnen fehlgeschlagen: ([\s\S]+)$/, 'Could not open file: $1'],
     [/^Projektwechsel fehlgeschlagen: ([\s\S]+)$/, 'Could not switch projects: $1'],
-    [/^Checkpoint fehlgeschlagen: ([\s\S]+)$/, 'Could not save checkpoint: $1'],
+    [/^Checkpoint fehlgeschlagen: ([\s\S]+)$/, (_, detail) => 'Could not save checkpoint: ' + window.chiselT(detail)],
   );
 })();

@@ -22,6 +22,26 @@ import { remapSmooth } from './smoothbind.js';
 
 const list = $('modList');
 let shown = '';
+let warningView = null;
+const rowIssues = new WeakMap(); // scoped to the evaluated cage and modifier stack
+const collapseHint = 'Bevel würde Flächen auf null verkleinern. Breite reduzieren.';
+
+async function checkSmaller(m, i, view) {
+  const mod = m.modifiers[i];
+  const limit = Math.min(mod.width, view.native.widths[i]);
+  const mm = (Math.floor(limit * 100000) - 1) / 100;
+  if (mm < 0.01) return;
+  const mods = m.modifiers.map((item,k) => k === i ? {...item,width:mm / 1000} : item);
+  try {
+    const tested = await bevelCage(m, mods);
+    if (evaluated(m) !== view || !previewReady(m)) return;
+    if (tested.collapsed_faces.length) {
+      maskStatus('Auch die kleinere Breite lässt Flächen kollabieren.',true);
+      return;
+    }
+    rowIssues.set(view, {i, mm});
+  } catch (err) { maskStatus(err.message,true); }
+}
 
 function busy(m) {
   if (m!==maskById(mk.sel)) return true;
@@ -45,11 +65,16 @@ async function applyMod(m, i) {
   if (mod.show === false || !previewReady(m)) {
     maskStatus('Zum Anwenden den Bevel einblenden und die Vorschau abwarten.',true); return;
   }
-  if (!confirm(`Bevel anwenden (${mod.edges.length} ${mod.edges.length === 1 ? 'Kante' : 'Kanten'}, ${(mod.width * 1000).toFixed(2)} mm)?\n\nDie Rundung wird echte Geometrie im Gitter. Zurück geht es danach nur mit Rückgängig.`)) return;
   const shown = evaluated(m);
   let r;
   try { r = m.modifiers.filter(x => x.show !== false).length === 1 ? shown.native : await bevelCage(m, m.modifiers, i); } catch (err) { maskStatus(err.message, true); return; }
   if (busy(m) || m.modifiers[i] !== mod || !previewReady(m) || evaluated(m) !== shown) { maskStatus('Die Maske hat sich inzwischen geändert. Bitte noch einmal anwenden.', true); return; }
+  if (r.collapsed_faces.length) {
+    rowIssues.set(shown, {i});
+    maskStatus(collapseHint,true);
+    return;
+  }
+  if (!confirm(`Bevel anwenden (${mod.edges.length} ${mod.edges.length === 1 ? 'Kante' : 'Kanten'}, ${Number((mod.width * 1000).toFixed(3))} mm)?\n\nDie Rundung wird echte Geometrie im Gitter. Zurück geht es danach nur mit Rückgängig.`)) return;
   const before = snapshot(m);
   const edges = new Set(r.faces.flatMap((f) => f.map((a, k) => ekey(a, f[(k + 1) % f.length]))));
   const otherRows = m.modifiers.filter((_,k) => k !== i);
@@ -115,11 +140,11 @@ function row(m, mod, i) {
   name.title = 'Kanten dieses Bevels markieren';
   name.onclick = () => mark(m, mod);
   const width = document.createElement('input');
-  width.type = 'number'; width.min = '0.01'; width.max = '500'; width.step = '0.1'; width.style.width = '64px';
-  width.value = (mod.width * 1000).toFixed(2); width.title = 'Breite in mm';
+  width.type = 'number'; width.min = '0.01'; width.max = '500'; width.step = '0.001'; width.style.width = '64px';
+  width.value = String(Number((mod.width * 1000).toFixed(3))); width.title = 'Breite in mm';
   width.onchange = () => {
     const mm = parseFloat(width.value);
-    if (!(mm > 0 && mm <= 500)) { width.value = (mod.width * 1000).toFixed(2); return; }
+    if (!(mm > 0 && mm <= 500)) { width.value = String(Number((mod.width * 1000).toFixed(3))); return; }
     change(m, (ms) => { ms[i].width = mm / 1000; });
   };
   const segs = document.createElement('input');
@@ -148,8 +173,15 @@ function render() {
   const m = maskById(mk.sel);
   syncMirror(m);
   const err = m && previewError(m);
-  const key = JSON.stringify([m?.id, m?.modifiers, err]);
-  if (key === shown || list.contains(document.activeElement)) return;
+  const view = m && evaluated(m);
+  const issue = view && rowIssues.get(view);
+  const badStack = !!view?.native.collapsed_faces.length;
+  const readyForSuggestion = badStack && m.modifiers.filter(x => x.show !== false).length === 1 && previewReady(m);
+  const key = JSON.stringify([m?.id, m?.modifiers, err, badStack, readyForSuggestion, issue]);
+  const nextWarningView = badStack || issue ? view : null;
+  if (key === shown && warningView === nextWarningView) return;
+  if (list.contains(document.activeElement) && document.activeElement.matches('input')) return;
+  warningView = nextWarningView;
   shown = key;
   list.replaceChildren();
   if (!m) return;
@@ -159,7 +191,39 @@ function render() {
     p.textContent = 'Keine. Kanten wählen, Strg+B: Bevel als Modifier (Strg+Umschalt+B: Bevel direkt auf der Form).';
     list.append(p);
   } else {
-    m.modifiers.forEach((mod,i) => list.append(row(m,mod,i)));
+    const single = m.modifiers.filter(x => x.show !== false).length === 1;
+    m.modifiers.forEach((mod,i) => {
+      list.append(row(m,mod,i));
+      if (issue?.i !== i && !(single && mod.show !== false && badStack)) return;
+      const warning = document.createElement('small');
+      warning.textContent = collapseHint;
+      warning.style.color = 'var(--danger, #e5534b)';
+      list.append(warning);
+      if (readyForSuggestion && view.native.widths[i] >= 0.00002) {
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'btn btn-small';
+        const mm = issue?.mm;
+        button.textContent = mm == null ? 'Kleinere Breite prüfen' : `Geprüfte Breite übernehmen: ${mm} mm`;
+        button.onclick = () => {
+          // A focused width input keeps its DOM row while a fresh preview arrives.
+          const current = evaluated(m);
+          if (busy(m) || !previewReady(m) || !current.native.collapsed_faces.length) return;
+          if (m.modifiers.filter(x => x.show !== false).length !== 1 || m.modifiers[i]?.show === false) return;
+          const verified = rowIssues.get(current);
+          if (mm != null && verified?.i === i && verified.mm === mm) {
+            change(m, mods => { mods[i].width = mm / 1000; });
+          } else {
+            checkSmaller(m,i,current);
+          }
+        };
+        list.append(button);
+      }
+    });
+    if (badStack && !single && !issue) {
+      const warning = document.createElement('small');
+      warning.textContent = collapseHint;
+      list.append(warning);
+    }
     if (m.modifiers.some(mod => mod.show !== false)) {
       const hint = document.createElement('small');
       hint.textContent = 'Vorschau: Basiselement anklicken und mit G verschieben. Neue Bevel-Elemente nach Anwenden bearbeiten.';
