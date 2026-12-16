@@ -27,7 +27,7 @@ export async function awaitMaskSaves(ids = null) {
   for (const [id, failure] of failed) {
     if (maskById(id) !== failure.mask) { failed.delete(id); continue; }
     if (!ids || ids.includes(id)) {
-      throw new Error('Maskenänderung nicht gespeichert. ' + failure.message);
+      throw new Error(failure.message);
     }
   }
 }
@@ -108,6 +108,7 @@ function enqueue(m, body, modifiersOnly, metadata) {
       if (res.id !== m.id || !res.changed || res.changed === revision ||
           maskById(m.id) !== m || (m.changed || m.created) !== revision) throw new Error(conflict);
       m.changed = res.changed;
+      if (res.blender_warning) throw new Error(res.blender_warning);
       if (metadata) {
         Object.assign(m, { name: res.name, color: res.color, folder: res.folder });
         mk.dirty.add(m.id);
@@ -118,7 +119,6 @@ function enqueue(m, body, modifiersOnly, metadata) {
           delete m.unsavedEdit;
         }
       }
-      if (res.blender_warning) maskStatus(res.blender_warning, true);
       return true;
     } catch (err) {
       if (metadata) {

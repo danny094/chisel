@@ -3,6 +3,7 @@
 // A local planar cut, not a solid boolean. Partition the annulus into wedges
 // so every original border edge (including collinear subdivisions) survives.
 import { groupId } from './facegroups.js';
+import { compactPlanarBand, positiveTriangles, storedPoints } from './planarband.js';
 import { region } from './polyfaces.js';
 import { cross, delta, dot, length, validLinks } from './polygeometry.js';
 
@@ -68,8 +69,11 @@ export function stamp(m,selected,{shape='circle',size=65,hole=false}={}) {
   // The project stores five decimal places per coordinate. Do not offer a rim
   // that may collapse on save, even if it looks valid at display precision.
   if (points.some((pt,i)=>length(delta(pt,points[(i+1)%points.length]))<2e-5)) return null;
-  const at=i=>m.v.length+i%points.length, faces=[];
+  const at=i=>m.v.length+i%points.length;
+  let faces=[], split=0;
   for (let i=0;i<loop.length;i++) {
+    // Each sector starts at an existing connector from the border to the rim.
+    if (i===Math.floor(loop.length/2)) split=faces.length;
     const j=(i+1)%loop.length;
     const ids=[loop[i],loop[j]], coords=[outer[i],outer[j]];
     for (let k=starts[i+1]??inner.length;k>=starts[i];k--) {
@@ -80,7 +84,11 @@ export function stamp(m,selected,{shape='circle',size=65,hole=false}={}) {
     for (const tri of triangles) faces.push(tri.map(k=>ids[k]));
   }
   const rim=points.map((_,i)=>at(i));
-  if (!hole) faces.push(rim);
+  if (hole) {
+    const vertex=i=>i<m.v.length?m.v[i]:points[i-m.v.length];
+    const stored=storedPoints(vertex);
+    if (positiveTriangles(faces,stored,n)) faces=compactPlanarBand(faces,vertex,stored,n,split);
+  } else faces.push(rim);
   const all=m.faces.filter((_,i)=>!selected.has(i)).concat(faces);
   if (!validLinks(all,new Set([...loop,...rim]))) return null;
   return {remove:selected,retire:inside,points,faces,groups:faces.map(()=>id),outer,inner};

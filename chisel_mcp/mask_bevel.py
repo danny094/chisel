@@ -118,6 +118,8 @@ def bevel_cage(mask, only=None, visible=True):
         if not geom:
             continue
         lines = [(e.verts[0].co.copy(), e.verts[1].co.copy()) for e in geom]
+        # Fresh cage faces and preceding bevels need current geometric normals.
+        bm.normal_update()
         res = bmesh.ops.bevel(bm, geom=geom, offset=float(mod["width"]), offset_type="OFFSET",
                               segments=int(mod["segments"]), profile=0.5, affect="EDGES", clamp_overlap=True,
                               loop_slide=True, miter_outer="SHARP", miter_inner="SHARP", vmesh_method="ADJ")
@@ -184,6 +186,45 @@ def bevel_cage(mask, only=None, visible=True):
             "form_rules": form_rules, "cut_verts": cut, "bevel_faces": bevel_faces, "vmap": vmap, "fmap": fmap,
             "ambiguous_v": sorted(ambiguous_v), "ambiguous_f": sorted(ambiguous_f), "widths": widths,
             "face_groups": result_groups}
+
+
+def collapsed_faces(mask, result):
+    """New zero-area polygons on the coordinate grid already rounded by _check_net."""
+    grid = [tuple(round(c * 100000) for c in point) for point in result["verts"]]
+    collapsed = []
+    for index, face in enumerate(result["faces"]):
+        # Twice the oriented area vector, in exact integer grid units.
+        nx = ny = nz = 0
+        x, y, z = grid[face[-1]]
+        for vertex in face:
+            a, b, c = grid[vertex]
+            nx += (y - b) * (z + c)
+            ny += (z - c) * (x + a)
+            nz += (x - a) * (y + b)
+            x, y, z = a, b, c
+        if not (nx or ny or nz):
+            collapsed.append(index)
+    if not collapsed:
+        return []
+    # Retained side walls can collapse too. Exempt an existing defect only
+    # when both the source polygon and its original positions survived.
+    originals = {target: source for source, target in enumerate(result["fmap"]) if target is not None}
+    ambiguous = set(result["ambiguous_f"])
+    invalid = []
+    for index in collapsed:
+        source = originals.get(index)
+        if source is not None and source not in ambiguous:
+            before = mask["faces"][source]
+            mapped = [result["vmap"][v] for v in before]
+            after = result["faces"][index]
+            if len(mapped) == len(after) and mapped[0] in after:
+                start = after.index(mapped[0])
+                cycle = after[start:] + after[:start]
+                same_loop = mapped == cycle or mapped == [cycle[0], *reversed(cycle[1:])]
+                if same_loop and all(mask["verts"][v] == result["verts"][w] for v, w in zip(before, mapped)):
+                    continue
+        invalid.append(index)
+    return invalid
 
 
 def _made_width(new_verts, lines, asked):

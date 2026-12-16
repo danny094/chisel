@@ -3,6 +3,12 @@
 Internal builds carry a pre-release suffix (`0.40.0-dev.1`, `-dev.2`, …) and are never published.
 A release drops the suffix; its section below becomes the GitHub release notes.
 
+## Unreleased
+
+- Polygon Edit removes internal caps at fully welded extrusion joints. Saving a checkpoint now verifies Blender mesh synchronization and explains failures in the selected language.
+- Bevel checks for collapsed faces at save precision and rounds bore entries with the current mesh normals.
+- Plain hole stamping and single-screw openings preserve editable N-gons on suitable planar surfaces. More complex contours retain their triangulated fill.
+
 ## 0.43.0
 
 - Model free meshes in Edit, move whole parts in Object, sculpt with brush protection and editable strands, or retopologize a reference mesh in Retopo.

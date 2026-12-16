@@ -24,9 +24,9 @@ export async function mergePlan(md) {
   return response.pairs;
 }
 
-export function autoMerge(m, pairs) {
+export function autoMerge(m, pairs, extrusion) {
   const selected = new Set(mk.selPts);
-  const count = weldPairs(m, pairs, selected);
+  const count = weldPairs(m, pairs, selected, extrusion);
   if (count) mk.selPts = selected;
   return count;
 }

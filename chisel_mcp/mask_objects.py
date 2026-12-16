@@ -19,6 +19,10 @@ FOLDER_KEY = "chisel_folder"
 MASK_KEY = "chisel_mask"
 
 
+def sync_failure(error):
+    return f"Projektstand in Chisel gespeichert. Blender-Synchronisierung fehlgeschlagen. {error}"
+
+
 def is_mask(obj):
     return obj is not None and MASK_KEY in obj.keys()
 
@@ -58,7 +62,6 @@ def _material(color):
 
 
 def _mesh(mask):
-    mesh = bpy.data.meshes.new(mask["name"])
     # Project vertices stay world-space. Store the offset exactly once in Blender.
     pivot = mask.get("object_origin", (0, 0, 0))
     local = [tuple(c - a for c, a in zip(v, pivot)) for v in mask["verts"]]
@@ -66,12 +69,18 @@ def _mesh(mask):
         from mathutils import Quaternion, Vector
         inverse = Quaternion(mask["object_rotation"]).inverted()
         local = [inverse @ Vector(p) for p in local]
-    mesh.from_pydata(local, [], [tuple(f) for f in mask["faces"]])
-    mesh.validate(clean_customdata=False)
-    from .face_groups import write_groups
-    write_groups(mesh, mask.get("face_groups"))
-    mesh.update()
-    return mesh
+    mesh = bpy.data.meshes.new(mask["name"])
+    try:
+        mesh.from_pydata(local, [], mask["faces"])
+        if mesh.validate(clean_customdata=False):
+            raise ValueError("Blender würde die Polygontopologie ändern.")
+        from .face_groups import write_groups
+        write_groups(mesh, mask.get("face_groups"))
+        mesh.update()
+        return mesh
+    except Exception:
+        bpy.data.meshes.remove(mesh)
+        raise
 
 
 def sync(project, group_update=None):

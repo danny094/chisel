@@ -165,8 +165,13 @@ class App:
         project = self.project
         saved = False
         if project.user_lock is not None and self.mode == "gui":
-            from . import blender_ops
+            from . import blender_ops, mask_objects
             from .ops.fingerprint import scene_fingerprint
+            # Also covers a reloaded viewer or a project saved by an older build.
+            try:
+                dispatch.call(mask_objects.sync, project, timeout=60)
+            except Exception as error:
+                raise ValueError(mask_objects.sync_failure(error)) from error
             try:
                 changed = dispatch.call(scene_fingerprint, timeout=120) != project.saved_fp
             except Exception:
@@ -862,6 +867,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = dispatch.call(mask_bevel.bevel_cage, mask, only, only is None, timeout=30)
                 # Show the coordinates the mask format can store on Apply.
                 result["verts"], _, _ = project._check_net(result["verts"], result["faces"], result["mir"])
+                result["collapsed_faces"] = mask_bevel.collapsed_faces(mask, result)
             except ValueError as error:
                 return self._error(400, str(error))
             return self._send(200, result)
@@ -1085,7 +1091,7 @@ class Handler(BaseHTTPRequestHandler):
             dispatch.call(mask_objects.sync, self.app.project, group_update, timeout=60)
         except Exception as error:
             result = dict(result)
-            result["blender_warning"] = f"Not applied in Blender: {error}"
+            result["blender_warning"] = mask_objects.sync_failure(error)
         return result
 
     # --------------------------------------------------------------- MCP

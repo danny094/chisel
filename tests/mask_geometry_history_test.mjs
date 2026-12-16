@@ -543,6 +543,56 @@ for(const straight of [false,true]){
 }
 console.log('DISSOLVE OK: optional straight rim, manual selection, one step, undo and redo');
 
+// Two closed ends of a gap. Use the real Extrude and confirm handlers; supply
+// the exact coincident point pairs normally found by Blender's distance test.
+{
+  const block = sys.starterCube(false);
+  const offset = block.verts.length;
+  const rightFaces = block.faces.map(f => f.map(v => v+offset));
+  const source = data('junction', [...block.verts,...block.verts.map(([x,y,z]) => [x+.16,y,z])],
+    [...block.faces,...rightFaces], [...block.face_groups,...block.face_groups.map(g => g+10)]);
+  const sourceCap = 3, targetCap = 11;
+  unit('automerge','autoMerge',part('automerge','export function autoMerge','\n}').concat('\n}'));
+  sys.mergeEnabled = () => true;
+  sys.mergePlan = async md => md.idx.flatMap(v => {
+    const target = md.m.v.findIndex((p,i) => i < offset*2 && md.m.v[v].distanceToSquared(p)<1e-16);
+    return target < 0 ? [] : [[v,target]];
+  });
+  for (const [variant,distance] of [['join',.06],['miss',.059],['open',.06],['same winding',.06]]) {
+    const fixture = structuredClone(source);
+    if (variant === 'open') {
+      fixture.faces.splice(targetCap,1);
+      fixture.face_groups.splice(targetCap,1);
+    }
+    if (variant === 'same winding') fixture.faces[targetCap].reverse();
+    init([fixture]);
+    const m = mk.list[0];
+    mk.selMode='f';
+    sys.setElements(m,[sourceCap]);
+    sys.startExtrudeSel();
+    for (const v of mk.modal.idx) m.v[v].x += distance;
+    await sys.confirmModal();
+    await sys.awaitMaskSaves();
+    const result = json(store[0]);
+    const groups = fixture.face_groups.filter((_,i) => variant !== 'join' || (i!==sourceCap && i!==targetCap));
+    equal(result.face_groups,[...groups,...Array(4).fill(Math.max(...fixture.face_groups)+1)]);
+    if (variant === 'join') {
+      for (const adjacent of sys.edgesOf(m).values()) assert.equal(adjacent.length,2);
+      assert.equal(new Set(result.faces.map(f=>f.slice().sort((a,b)=>a-b).join(','))).size,result.faces.length);
+      const rim = fixture.faces[targetCap];
+      for (let i=0;i<rim.length;i++) {
+        const adjacent=sys.edgesOf(m).get(sys.edgeKey(rim[i],rim[(i+1)%rim.length]));
+        const ids=adjacent.map(fi=>result.face_groups[fi]);
+        assert.ok(ids.includes(17) && ids.some(id=>id>10 && id<17));
+      }
+      sys.undoMask(); await sys.awaitMaskSaves();
+      equal(store[0].faces,fixture.faces); equal(store[0].face_groups,fixture.face_groups);
+      sys.redoMask(); await sys.awaitMaskSaves();
+      equal(store[0].faces,result.faces); equal(store[0].face_groups,result.face_groups);
+    }
+  }
+  console.log('EXTRUSION JOIN OK: exact rim, groups, undo/redo, open, miss and same winding');
+}
 evidence.splits=splits;evidence.cleaned=cleanResults;
 console.log('CONNECT OK: Tools, J, valid concave chord, quad, n-gon, guard failures, groups and undo/redo');
 }

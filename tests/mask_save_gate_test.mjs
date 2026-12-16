@@ -19,6 +19,7 @@ const mk = { sel: mask.id, saving: Promise.resolve() };
 const noop = () => {};
 let reply;
 let rejectGeometry = false;
+let blenderWarning;
 const sandbox = {
   $: node, mk, ui: { state: { locked: true } }, window: {}, sessionStorage: { setItem: noop },
   maskById: id => id === mask.id ? mask : null, toBlender: p => p,
@@ -33,7 +34,7 @@ const sandbox = {
       const data = JSON.parse(body);
       if ('verts' in data && reply) await reply;
       if ('verts' in data && rejectGeometry) throw new Error('Fixture refused geometry');
-      return { id: mask.id, changed: String(Number(mask.changed || 0) + 1) };
+      return { id: mask.id, blender_warning: blenderWarning, changed: String(Number(mask.changed || 0) + 1) };
     }
     events.push(url);
     return { object: 'Fixture mesh', faces: 1, quads: 1, edge_mm_mean: 1, off_surface_mm_max: 0 };
@@ -75,4 +76,13 @@ sandbox.saveMask(mask);
 await click('meshRun');
 await click('fullDone');
 assert.deepEqual(events.slice(-3), ['/api/masks/fixture/densify', '/api/lock', 'watch']);
+blenderWarning = 'Blender sync failed.';
+const previous = mask.changed;
+sandbox.saveMask(mask);
+await mk.saving;
+assert.notEqual(mask.changed, previous);
+await assert.rejects(sandbox.awaitMaskSaves(), /Blender sync failed/);
+blenderWarning = null;
+sandbox.saveMask(mask);
+await sandbox.awaitMaskSaves();
 console.log('MASK SAVE GATES OK: pending, rejected, modifier-only and recovered geometry');

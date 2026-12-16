@@ -4,6 +4,7 @@ import { eligible, touchesRule, polygonResult } from './polygonplan.js';
 import { groupId } from './facegroups.js';
 import { region } from './polyfaces.js';
 import { cross, delta, dot, length, validLinks, incidence } from './polygeometry.js';
+import { compactPlanarBand, positiveTriangles, storedPoints } from './planarband.js';
 import { circle, fastener } from './screwpreset.js';
 
 const unsuitable='Eine ebene, konvexe Auswahl derselben Gruppe im freien Netz wählen.';
@@ -91,21 +92,18 @@ export function screwPlan(m,sel,options) {
   });
   requireFit(m.v.length+points.length<=20000);
   // Reject triangles that would fold or collapse at project storage precision.
-  const rounded=i=>{
-    const q=i<m.v.length?m.v[i]:points[i-m.v.length];
-    return {x:Math.round(q.x*1e5),y:Math.round(q.y*1e5),z:Math.round(q.z*1e5)};
-  };
-  for (const tri of faces) {
-    const [a,b,d]=tri.map(rounded);
-    requireFit(dot(cross(delta(b,a),delta(d,a)),n)>1);
-  }
+  const vertex=i=>i<m.v.length?m.v[i]:points[i-m.v.length];
+  const stored=storedPoints(vertex);
+  requireFit(positiveTriangles(faces,stored,n));
+  // Rows have multiple openings and shared separators. Keep their validated strip.
+  const patchFaces=count===1 ? compactPlanarBand(faces,vertex,stored,n) : faces;
   const borders=incidence([loop,...rims.map(ids=>ids.slice().reverse())]);
-  for (const [key,uses] of incidence(faces)) {
+  for (const [key,uses] of incidence(patchFaces)) {
     const edge=borders.get(key)?.[0];
     requireFit(edge ? uses.length===1 && uses[0].a===edge.a : uses.length===2 && uses[0].a===uses[1].b);
     borders.delete(key);
   }
-  requireFit(!borders.size && validLinks(faces,new Set(xy.keys())));
-  const {result}=polygonResult(m,{remove:selected,retire:inside,points,faces,groups:faces.map(()=>id)});
+  requireFit(!borders.size && validLinks(patchFaces,new Set(xy.keys())));
+  const {result}=polygonResult(m,{remove:selected,retire:inside,points,faces:patchFaces,groups:patchFaces.map(()=>id)});
   return {result,parts};
 }

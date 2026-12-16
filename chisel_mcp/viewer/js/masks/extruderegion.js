@@ -111,5 +111,5 @@ export function extrudeRegion(m, input, mirror = true) {  // mirror = false: exa
   groupFaces(m,originalCount);
   const moved = new Set(copy.values());
   for (const fi of faces) for (const i of m.faces[fi]) moved.add(i);
-  return { moved: [...moved], source, faces, edges: lone.map(([a, b]) => ekey(copy.get(a), copy.get(b))) };
+  return { moved: [...moved], source, faces, originalCount, edges: lone.map(([a, b]) => ekey(copy.get(a), copy.get(b))) };
 }
