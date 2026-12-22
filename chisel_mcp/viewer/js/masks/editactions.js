@@ -34,7 +34,7 @@ export const actions = new Map([
     wheelLabel:window.chiselLang==='en' ? 'Connect' : 'Verbinden'}],
   ['dissolveVerts', command('Punkte auflösen',null,'poly_dissolve_faces',()=>runPolygon('dissolveVerts'))],
   ['dissolve', command('Flächen auflösen',null,'poly_dissolve_faces',options=>runPolygon('dissolve',options))],
-  ['bridge', command('Überbrücken',null,'poly_bridge',()=>runBoundary('bridge'))],
+  ['bridge', command('Überbrücken …',null,'poly_bridge',()=>runBoundary('bridge'))],
   ['fill', command('Rand füllen','F','fill_hole',()=>runBoundary('fill'))],
   ['poke', command('Fläche auffächern',null,'poly_poke',()=>runPolygon('poke'))],
   ['stamp', {label:'Form stanzen …',icon:'poly_stamp_contour',submenu:true}],
@@ -81,5 +81,7 @@ export function editContext(m, idle) {
     if (boundary.action) visible.add(boundary.action);
     hint=boundary.hint || '';
   } else if (sel?.mode==='f' && !previewInput(m) && !visible.has('stamp')) hint=stampHint(m,sel);
+  if (idle && mk.selMode==='e' && m?.grouped && m.space && mk.tool==='edit' && !mk.knife)
+    visible.add('bridge');
   return {visible, selection:sel, hint};
 }

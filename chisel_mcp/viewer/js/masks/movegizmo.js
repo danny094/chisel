@@ -61,6 +61,7 @@ function target() {
   const mesh = previewInput(m) ? evaluated(m) : null;
   if (previewInput(m) && (!mesh || [...mk.selPts].some(i => mesh.vmap[i] == null))) return null;
   if (!m && objectMode()) {
+    if (mk.nativePart) return {c:mk.nativePart.node.position.clone(),mode:'object'};
     const masks=chosen();
     return masks.length ? {c:objectCenter(masks),mode:'object'} : null;
   }

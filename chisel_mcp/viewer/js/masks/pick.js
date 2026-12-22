@@ -38,6 +38,7 @@ function rawVertex(e, m, skip = -1, radius = 14) {
 }
 export function edgesOf(m) {
   const map = new Map();
+  for (const pair of m.wires || []) map.set(pair.join(','), []);
   m.faces.forEach((f, fi) => {
     for (let k = 0; k < f.length; k++) {
       const key = ekey(f[k], f[(k + 1) % f.length]);
@@ -47,7 +48,14 @@ export function edgesOf(m) {
   });
   return map;
 }
-function rawEdge(e, m) {
+export function pickBridgeEdge(e,m) {
+  const hits=[];
+  const edge=rawEdge(e,m,hits);
+  if (edge && hits.some(h=>h.d<edge.distance+.75 && (h.a!==edge.a || h.b!==edge.b)))
+    return {ambiguous:true};
+  return edge;
+}
+function rawEdge(e, m, hits=null) {
   if (!m) return null;
   const epoly = mk.views.get(m.id)?.userData.epoly;
   if (!epoly) return null;
@@ -64,11 +72,13 @@ function rawEdge(e, m) {
       const d = Math.hypot(ax + u * dx - e.clientX, ay + u * dy - e.clientY);
       const t = (k + u) / n;
       const z = az + (bz - az) * u;
+      if (hits && border && d<9 && t>.06 && t<.94) hits.push({a,b,d});
       if ((d < bd || (mk.xray && d === bd && z < depth)) && t > 0.06 && t < 0.94) {
         const on3 = line[k].clone().lerp(line[k + 1], u);
         if (!(mk.xray && m.id === mk.sel) && fold.meshOn && !inView(on3)) continue;
         if (m.id === mk.sel && (m.grouped || mk.selMode === 'v') && !mk.xray && mk.views.get(m.id)?.userData.cageVisible?.(on3) === false) continue;
         best = { a, b, t, p: m.v[a].clone().lerp(m.v[b], t), border };
+        if (hits) best.distance=d;
         bd = d; depth = z;
       }
     }

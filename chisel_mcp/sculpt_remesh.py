@@ -11,9 +11,10 @@ import bpy
 import numpy as np
 from mathutils.bvhtree import BVHTree
 
+from . import sculpt_guard
 from .ops.base import ToolError, ensure_object_mode
 from .ops.versions import checkpoint
-from .sculpting import MAX_VERTS, target, write_positions
+from .sculpting import MAX_VERTS, checked_positions, target, write_positions
 
 MIN_RES, MAX_RES = 16, 1024
 
@@ -94,10 +95,63 @@ def rebuild(obj, voxel, source=None, facing=False, limit=None):
     return moved
 
 
-def remesh(project, name, changed=None, resolution=128, details=True):
+def _remesh_risks(me):
+    """Report destructive losses before making a working mesh or writing deltas."""
+    from .wire_edges import read
+    if read(me):
+        yield "loose edges"
+    uv = {layer.name for layer in me.uv_layers}
+    if uv:
+        yield "UVs"
+    if any(v.groups for v in me.vertices):
+        yield "vertex weights"
+    transient = {".select_vert", ".select_edge", ".select_poly",
+                 ".uv_select_vert", ".uv_select_edge", ".uv_select_face"}
+    for attr in me.attributes:
+        key = attr.name
+        if attr.is_required or key in uv or key in transient:
+            continue
+        if key == ".sculpt_mask" and attr.domain == 'POINT' and attr.data_type == 'FLOAT':
+            values = np.empty(len(me.vertices), np.float32)
+            attr.data.foreach_get("value", values)
+            if values.any():
+                yield "Blender mask"
+        elif key in (".sculpt_face_set", "chisel_face_group"):
+            yield "Face Sets" if key == ".sculpt_face_set" else "face groups"
+        elif key in ("sharp_face", "sharp_edge", ".hide_vert", ".hide_edge", ".hide_poly",
+                     "material_index", "uv_seam") and attr.data_type in ("BOOLEAN", "INT"):
+            values = np.empty(len(attr.data), np.bool_ if attr.data_type == "BOOLEAN" else np.int32)
+            attr.data.foreach_get("value", values)
+            if key == "sharp_face":  # uniform shading is a standard mesh default
+                if values.any() and not values.all():
+                    yield "mixed shading"
+            elif values.any():
+                yield key
+        else:
+            yield "attribute " + key
+
+
+def remesh(project, name, changed=None, resolution=128, details=True, preview_mm=None):
     ensure_object_mode()
     from . import sculpt_strand
-    obj = target(name)
+    obj = target(name, project)
+    from . import sculpt_masks
+    sculpt_masks.guard(project, obj)
+    risks = list(_remesh_risks(obj.data))
+    if obj.data.attributes.get("chisel_face_group"):
+        from . import sculpt_voxel
+        from .strand_actions import check_part
+        check_part(project, obj)
+        if (obj.data.users != 1 or obj.data.has_custom_normals or obj.vertex_groups
+                or sculpt_strand.snapshot(obj) is not None or obj.data.animation_data
+                or any(s.link != 'DATA' for s in obj.material_slots)):
+            raise ToolError(sculpt_voxel.DATA)
+        risks = [k for k in risks if k not in ("face groups", "material_index", "mixed shading")]
+        if not risks:
+            return _grouped(project, obj, changed, resolution, details, preview_mm)
+    if risks:
+        raise ToolError("Remesh stopped. Would discard " + ", ".join(risks) + ". Mesh unchanged.")
+    delta = checked_positions(project, obj, changed) if changed else None
     original = sculpt_strand.snapshot(obj)
     # Keep the original datablock untouched through preflight, hole filling,
     # voxel rebuild, strand evaluation and publication of the checkpoint.
@@ -105,17 +159,25 @@ def remesh(project, name, changed=None, resolution=128, details=True):
     old_name = base.name
     working = base.copy()
     changes = []
+    previous = None
     try:
         obj.data = working
         if base.users == 0:
             base.name = "Chisel remesh backup"
             working.name = old_name
-        brushed = _prepare(obj, changed, original)
-        result = _remesh(obj, resolution, details)
+        brushed = _prepare(obj, delta, original)
+        result = _remesh(obj, resolution, details, preview_mm)
         warning = sculpt_strand.follow_surface(obj, changes, original, remesh_from=brushed, voxel=result["voxel"])
         label = f"Remeshed by you: {obj.name} ({result['points']:,} points)"
+        previous = sculpt_guard.history(project)
         meta = checkpoint(project, label[:120], author="user", tool="viewer_sculpt")
-    except Exception:
+    except Exception as exc:
+        if sculpt_guard.publication_uncertain(project, previous):
+            if base.users == 0:
+                bpy.data.meshes.remove(base)
+            for change in changes:
+                sculpt_strand.finish_follow(change)
+            raise ToolError(sculpt_guard.UNCERTAIN) from exc
         obj.data = base
         if working.users == 0:
             bpy.data.meshes.remove(working)
@@ -130,16 +192,43 @@ def remesh(project, name, changed=None, resolution=128, details=True):
     return dict(result, version=meta["id"], strandWarning=warning)
 
 
-def _prepare(obj, changed, original):
+def _prepare(obj, delta, original):
     from . import sculpt_strand
-    if changed:  # what was sculpted in the viewer so far
-        write_positions(obj, changed)
+    if delta:
+        write_positions(obj, delta)
         return sculpt_strand.snapshot(obj) if original else None
     return original
 
 
-def _remesh(obj, resolution, details):
-    me = obj.data
+def _grouped(project, obj, changed, resolution, details, preview_mm):
+    from . import sculpt_handoff as hand, sculpt_voxel, sculpt_region_mesh
+    from .sculpt_preview import _publish
+    base = obj.data
+    delta = checked_positions(project, obj, changed) if changed else None
+    source = base.copy() if delta else base
+    try:
+        if delta:
+            from types import SimpleNamespace
+            write_positions(SimpleNamespace(data=source), delta)
+        res, voxel, estimate = _pitch(obj, source, resolution, preview_mm)
+        shared = bool(obj.get("chisel_mask"))
+        if shared and estimate > 8 * project.MAX_MASK_VERTS:
+            raise ToolError(hand.LIMIT)
+        if estimate > sculpt_region_mesh.MAX_FACES:
+            raise ToolError(sculpt_region_mesh.LIMIT)
+        work = sculpt_voxel.candidate(source, voxel, details, project.MAX_MASK_VERTS if shared else None)
+    finally:
+        if source != base:
+            bpy.data.meshes.remove(source)
+    try:
+        result = _publish(project, obj, work, None, None, None, voxel=True)
+        return dict(result, resolution=res, voxel=voxel, filled_faces=0, topologyReplaced=True)
+    finally:
+        if not work.users:
+            bpy.data.meshes.remove(work)
+
+
+def _pitch(obj, me, resolution, preview_mm):
     before = len(me.vertices)
     co = np.empty(before * 3, np.float32)
     me.vertices.foreach_get("co", co)
@@ -149,7 +238,22 @@ def _remesh(obj, resolution, details):
         raise ToolError(f"'{obj.name}' has no size")
     res = min(max(int(resolution), MIN_RES), MAX_RES)
     voxel = longest / res
-    estimate = _estimate(me, voxel)
+    if preview_mm is not None:
+        # The preview uses one world-space pitch. A scaled or sheared object
+        # may have changed since the local-coordinate revision was fetched.
+        axes = np.array(obj.matrix_world.to_3x3(), dtype=np.float64)
+        gram = axes.T @ axes
+        factor = float(gram[0, 0])
+        if (factor <= 0 or not np.allclose(gram, np.eye(3) * factor, atol=factor*1e-5, rtol=0)
+                or not np.isclose(float(preview_mm), voxel * np.sqrt(factor) * 1000, atol=0, rtol=1e-5)):
+            raise ToolError("Voxel scale changed. Reload Sculpt before previewing again.")
+    return res, voxel, _estimate(me, voxel)
+
+
+def _remesh(obj, resolution, details, preview_mm=None):
+    me = obj.data
+    before = len(me.vertices)
+    res, voxel, estimate = _pitch(obj, me, resolution, preview_mm)
     if estimate > MAX_VERTS:
         fits = int(res * (MAX_VERTS / estimate) ** 0.5) // 8 * 8
         raise ToolError(f"Resolution {res} would give about {int(estimate):,} points; the viewer sculpts up to "

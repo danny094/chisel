@@ -81,6 +81,7 @@ vp.addEventListener('pointerdown', (e) => {
   if (!active || mk.joinPending) return;
   closeCtx();
   mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
+  if (mk.modal?.kind==='bridge' && e.button===1) return;  // OrbitControls owns middle drag
   if (mk.modal) {  // a running action (G, S, E, B, C): left button confirms or works, right button cancels
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -211,7 +212,7 @@ export let maskMove = null;
 window.addEventListener('pointermove', (e) => {
   if (!maskGroup.visible) return;
   if (mk.modal && !mk.modal.fromDrag && (e.target.closest?.('#editQuick') ||
-      (mk.modal.kind!=='loopcut' && document.activeElement?.closest?.('#editQuick')) || mk.modal.invalidField)) return;
+      (!['loopcut','bridge'].includes(mk.modal.kind) && document.activeElement?.closest?.('#editQuick')) || mk.modal.invalidField)) return;
   mk.mouse = { clientX: e.clientX, clientY: e.clientY, ctrlKey: e.ctrlKey };
   const queued = !!maskMove;
   maskMove = e;

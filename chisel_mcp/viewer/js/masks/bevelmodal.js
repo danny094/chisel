@@ -33,7 +33,7 @@ const widthText = (md) => (made(md) < md.w
 function say(md) {
   if (md.modifier) {
     if (md.excludeMode) { maskStatus('Bevel-Kanten anklicken zum Ausnehmen oder Wiederaufnehmen.'); return; }
-    if (md.skipped) { maskStatus('Bevel: geschützte oder angrenzende Kanten ausgelassen.'); return; }
+    if (md.skipped) { maskStatus('Bevel: geschützte, verborgene oder ungeeignete Kanten ausgelassen.'); return; }
     const input = md.number == null ? 'Links/rechts: Breite · Shift: fein · B: mm-Eingabe' : `Eingabe: ${md.number || '…'} mm · B: zurück zur Maus`;
     maskStatus(`Bevel-Modifier ${widthText(md)} · ${md.n} Seg. (Vorschau von Blender) · ${input} · Rad/±: Segmente · Enter: übernehmen`);
     return;
@@ -47,7 +47,7 @@ function preview(md) {  // the modifier while it runs: the others as they are, t
   md.used = md.w;
   const mods = (md.m.modifiers || []).map((x, i) => (i === md.index ? null : { ...x, edges: x.edges.filter(([a, b]) => !md.sel.has(ekey(a, b))) }))
     .filter((x) => x && x.edges.length);
-  md.mod = { type: 'bevel', edges: md.edges, width: md.w, segments: md.n, show: true };
+  md.mod = { type: 'bevel', edges: md.edges, width: md.w, segments: md.n, show: true, miter_inner: md.miter_inner };
   const at = md.index < 0 ? mods.length : Math.min(md.index,mods.length);
   mk.modPreview = { id:md.m.id, mods:md.w > 0 ? [...mods.slice(0,at),md.mod,...mods.slice(at)] : mods, rest:mods };
   mk.dirty.add(md.m.id);
@@ -78,7 +78,7 @@ export function startBevel(onForm = false) {
   const explicit = mk.selMode === 'e' ? selectionFor(m) : null;
   const edgeIds = mk.selMode === 'e' ? explicit?.selected || new Set() : null;
   const sel = selectedEdges(m, mk.selPts, edgeIds);
-  if (m.edit_guard) {
+  if (m.isolation || m.edit_guard) {
     const safe=bevelTargets(m,sel);
     for (const key of sel) if (!safe.has(key)) sel.delete(key);
     if (!sel.size) { maskStatus('Bevel berührt geschützte oder verborgene Geometrie.',true); return; }
@@ -108,6 +108,12 @@ export function bevelMove(ev) {
   const from = md.modifier ? made(md) : md.used;
   md.w = Math.max(0, from + dx * md.perPixel * (ev.shiftKey ? 0.1 : 1));
   apply(md);
+}
+export function setInnerMiter(md, value) {
+  if (md !== mk.modal || !md.modifier) return;
+  md.miter_inner = value;
+  md.limit = null;
+  preview(md);
 }
 export function setBevelWidth(md,mm) {
   md.number = String(mm);
@@ -149,12 +155,12 @@ export function modifierInput(m) {
   const sel = selectedEdges(m, mk.selPts, mk.selMode === 'e' ? explicit?.selected || new Set() : null);
   const all = edgesOf(m);
   const allowed = m.edit_guard ? bevelTargets(m,sel) : new Set(sel);
-  if (m.isolation && sel.size) {
-    // The isolate view deliberately draws just the base cage.
-    return {error:'Vor der Bevel-Vorschau erst alles zeigen.'};
+  for (const key of allowed) {
+    if ((m.isolation && !m.isolation.e.has(key)) || all.get(key)?.length!==2) allowed.delete(key);
   }
+  if (sel.size && ![...sel].some(k=>all.get(k)?.length===2)) return {error:ERR.border};
   if (sel.size && !allowed.size) return {error:'Bevel berührt geschützte oder verborgene Geometrie.'};
-  const error = !sel.size ? ERR.none : ![...allowed].some((k) => all.get(k)?.length === 2) ? ERR.border : null;
+  const error = sel.size ? null : ERR.none;
   return { explicit, sel:allowed, skipped:sel.size-allowed.size, error };
 }
 export function toggleBevelEdge(md,edge) {
@@ -174,6 +180,9 @@ function startModifier(m) {
   if (error) { maskStatus(error, true); return; }
   const index = modOf(m, sel);  // an edge with a bevel already: change that one, with its edges
   const old = index >= 0 ? m.modifiers[index] : null;
+  if (old && m.isolation && old.edges.some(([a,b])=>!m.isolation.e.has(ekey(a,b)))) {
+    maskStatus('Dieser Modifier enthält ausgeblendete Kanten. Erst alles zeigen.',true); return;
+  }
   const keys = new Set([...sel, ...(old ? old.edges.map(([a, b]) => ekey(a, b)) : [])]);
   const edges = [...keys].map((k) => k.split(',').map(Number));
   const c = edges.flat().reduce((a, i) => a.add(m.v[i]), new THREE.Vector3()).multiplyScalar(1 / (2 * edges.length));
@@ -182,7 +191,7 @@ function startModifier(m) {
   adjacent.x += 2 / renderer.domElement.getBoundingClientRect().width;
   const perPixel = adjacent.unproject(camera).distanceTo(c);
   mk.modal = { kind: 'bevel', modifier: true, m, sel: keys, edges, index, explicit, skipped, excluded:new Set(), marks: new Set(mk.selPts),
-    lastX: mk.mouse.clientX, perPixel, number: null, limit: null, n: old ? old.segments : mk.bevelSegs,
+    lastX: mk.mouse.clientX, perPixel, number: null, limit: null, miter_inner: old?.miter_inner ?? 'SHARP', n: old ? old.segments : mk.bevelSegs,
     // a new bevel starts at nothing and grows with the mouse (a start at 15 % of the edges asked for more room
     // than narrow faces have); an existing one keeps its width
     w: old ? old.width : 0 };

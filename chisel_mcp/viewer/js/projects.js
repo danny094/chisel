@@ -20,6 +20,7 @@ export async function loadProjects() {
 }
 
 export function resetView() {
+  hooks.resetRig?.();
   ui.viewing = null;
   ui.analysis = null;
   expanded.clear();
@@ -32,11 +33,11 @@ export function resetView() {
 }
 
 // true when the project is open; in Full Mode the server saves changes first and keeps Full Mode in the other project
-export async function switchProject(name, create) {
+export async function switchProject(name, create, onError = showError) {
   try {
     await api(create ? '/api/projects' : '/api/projects/open', { method: 'POST', body: JSON.stringify({ name }) });
   } catch (err) {
-    showError(err.message);
+    onError(err.message);
     return false;
   }
   await onProjectChanged();
@@ -70,6 +71,7 @@ export async function onProjectChanged(name) {
   mk.history.clear();
   mk.future.clear();
   mk.objUndo.length = 0;
+  if (mk.partRedo) mk.partRedo.length = 0;
   if (ui.mode === 'full') { loadFolders(); loadMasks(); }
   await Promise.all([loadProjects(), refresh()]);
   const now = ui.state?.project || name;

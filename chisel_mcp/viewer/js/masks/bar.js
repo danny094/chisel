@@ -18,7 +18,8 @@ import { planSplit, splitBanks } from './split.js';
 import { edgesOf } from './pick.js';
 import { refreshSelection } from './selview.js';
 import { finishRingCreate, ring } from './rings.js';
-import { mirrorFrame, mirrorPlaneFor, mirrorVisible } from './editmirror.js';
+import { presented } from './mirrorcheck.js';
+import { mirrorFrame, mirrorVisible } from './editmirror.js';
 import { changingGeometry, freeMesh, workspace } from './workmode.js';
 import { editActive, objectMode, preparingMask, updateObjBar, updateObjCard } from './objmode.js';
 import { PALETTE } from '../paint.js';
@@ -46,6 +47,8 @@ function hintSpans(list) {
   });
 }
 function objKeys() {
+  if (mk.nativePart && !mk.objModal) return [['G','verschieben'],['S','skalieren'],['Strg+Z','rückgängig']];
+  if (mk.objModal?.part && mk.objModal.kind==='scale') return [['S','gleichmäßig skalieren'],['Enter','übernehmen'],['Esc','abbrechen']];
   const n = mk.objSel.size;
   if (mk.objModal) return [['Maus', { grab: 'verschieben', rotate: 'drehen', scale: 'skalieren' }[mk.objModal.kind]],
     ['X Y Z', 'Achse sperren'], ['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
@@ -116,6 +119,7 @@ function keysFor(c, visibleActions) {
     const done = [['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen']];
     if (md.kind === 'bevel') return [['Maus', 'weg von der Mitte = breiter'], ['Rad', 'Segmente'], ['1–9  + −', 'Segmente'], ['Klick / Enter', 'übernehmen'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
     if (md.kind === 'inset') return [['Maus', 'links/rechts = Breite'], ['Shift', 'fein'], ['Zahl', 'Breite in mm'], ['I', md.individual ? 'als Region' : 'jede Fläche einzeln'], ...done, ['Mitte', 'Ansicht drehen']];
+    if (md.kind==='bridge') return [['Klick','Rand wählen'],['Mitte','Ansicht drehen'],['Enter','übernehmen'],['Esc','abbrechen']];
     if (md.kind === 'loopcut') return [['Rad', 'Anzahl der Schnitte'], ['1–9  + −', 'Anzahl'], ['Klick / Enter', 'schneiden'], ['Rechtsklick / Esc', 'abbrechen'], ['Mitte', 'Ansicht drehen']];
     if (md.follow && md.kind === 'grab') return [['X Y Z', 'Zugrichtung'], ['F', 'zur exakten Bewegung'], ...done];
     if (md.kind === 'grab' || md.kind === 'extrude') return [...falloff, ['X Y Z', 'Achse sperren'], ...(!md.fromDrag ? [['P', 'In dieser Ebene']] : []), ...(md.kind === 'extrude' && md.reference ? [['R', '90° zur Kante']] : []), ...(canFollow(md) ? [['F', 'Der Oberfläche folgen']] : []), ['Strg', 'Magnet umkehren'], ['B', 'Bezugspunkt wählen'], ...(md.kind === 'grab' ? [['G', 'Kantengleiten']] : []), ...done];
@@ -181,7 +185,7 @@ export function updateMaskBar() {
   $('maskMirror').disabled = !!c?.saving || !!mk.joinPending || (!c && !preview && changingGeometry(mk));
   $('maskMirror').parentElement.title = preview ? 'Spiegelvorschau an '+mirrorFrame(m).axis : 'Spiegeln an X';
   $('editMirrorApply').hidden = !preview || !mirrorVisible(m);
-  $('editMirrorApply').disabled = changingGeometry(mk) || !!mk.presetHidden || (preview && !mirrorPlaneFor(m));
+  $('editMirrorApply').disabled = changingGeometry(mk) || !!mk.presetHidden || (preview && !presented(m));
   $('maskDone').disabled = !!c && (!draftReady(c) || !!c.saving);
   $('maskDone').title = c ? 'Enter' : 'Esc';
   $('maskCancelCreate').hidden = !c;

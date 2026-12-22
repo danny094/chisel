@@ -5,8 +5,8 @@
 Folders become collections under one root collection, masks become mesh objects inside them, so the Outliner
 shows the same tree as the viewer. The project's state.json is the source of truth: every sync makes Blender
 match it (create, update, rename, remove), so it is safe to call after any change and after a version restore.
-Mask objects carry `chisel_mask` and stay out of the viewer's checkpoint model and of agent tools that look at
-"the model".
+Mask objects carry `chisel_mask`. Saved previews include visible ones. Full mode draws live masks
+separately, so its reference export and agent model queries exclude them.
 """
 
 import contextlib
@@ -71,7 +71,10 @@ def _mesh(mask):
         local = [inverse @ Vector(p) for p in local]
     mesh = bpy.data.meshes.new(mask["name"])
     try:
-        mesh.from_pydata(local, [], mask["faces"])
+        from . import wire_edges
+        mesh.from_pydata(local, mask.get("wires", []), mask["faces"])
+        if wire_edges.read(mesh) != mask.get("wires", []):
+            raise ValueError("Loose edges changed during mesh construction.")
         if mesh.validate(clean_customdata=False):
             raise ValueError("Blender würde die Polygontopologie ändern.")
         from .face_groups import write_groups
@@ -86,6 +89,11 @@ def _mesh(mask):
 def sync(project, group_update=None):
     """make Blender's collections and mask objects match the project; returns a short count"""
     folders = {f["id"]: f for f in project.folders()}
+    from .sculpt_catalog import reconnect, remember_bindings
+    reconnect(project,project.state.get('active'))
+    remember_bindings(project)
+    from . import wire_edges
+    wire_edges.observe(project,sync=True)
     masks = {m["id"]: m for m in project.masks()}
     root = _root_collection(create=bool(folders))
     if root is None:
@@ -164,7 +172,18 @@ def sync(project, group_update=None):
             coll.objects.link(obj)
         elif obj.get("chisel_stamp") != stamp:
             old = obj.data
-            obj.data = _mesh(mask)
+            if (mask.get("space") and mask.get("face_groups") is not None and
+                    len(old.vertices)==len(mask["verts"]) and
+                    [list(f.vertices) for f in old.polygons]==mask["faces"] and
+                    wire_edges.read(old)==mask.get("wires",[]) and
+                    "chisel_face_group" in old.attributes and old.users==1 and not old.shape_keys):
+                from .sculpt_handoff import update_positions
+                update_positions(old, mask)
+            else:
+                rebuilt = _mesh(mask)
+                for slot in old.materials:
+                    rebuilt.materials.append(slot)
+                obj.data = rebuilt
             obj["chisel_stamp"] = stamp
             if old.users == 0:
                 bpy.data.meshes.remove(old)
@@ -191,15 +210,23 @@ def sync(project, group_update=None):
             obj.rotation_quaternion = external @ new_q if abs(external.w) < 0.9999999 else new_q
             obj["chisel_rotation"] = list(new_q)
         if obj.name != mask["name"] and not obj.name.startswith(mask["name"] + "."):
+            from .sculpt_strand import _outputs, SOURCE
+            linked = _outputs(obj.name)
             obj.name = mask["name"]
+            for strand in linked:
+                strand[SOURCE] = obj.name
             obj.data.name = mask["name"]
         for other in list(obj.users_collection):
             if other is not coll:
                 other.objects.unlink(obj)
         if obj.name not in coll.objects:
             coll.objects.link(obj)
+        if mask.get("source_signature"):
+            obj["chisel_folder"] = mask["folder"]
+            continue
         mat = _material(mask["color"])
-        if not obj.data.materials or obj.data.materials[0] is not mat:
+        if not obj.data.materials or (obj.data.materials[0] is not mat and len(obj.data.materials)==1
+                                      and obj.data.materials[0] and obj.data.materials[0].name.startswith("Chisel Maske ")):
             obj.data.materials.clear()
             obj.data.materials.append(mat)
         rgb = tuple(int(mask["color"][i:i + 2], 16) / 255 for i in (1, 3, 5))
@@ -483,7 +510,7 @@ def guard(project, tool, args):
 
 @contextlib.contextmanager
 def hidden_masks():
-    """keep mask objects out of an export of the visible model (the viewer draws masks itself)"""
+    """Exclude mask objects from the Full mode reference export."""
     changed = []
     for obj in bpy.context.scene.objects:
         if is_mask(obj) and not obj.hide_get():

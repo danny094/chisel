@@ -6,6 +6,7 @@
 // (pose.js). Esc cancels a thread being drawn. Sculpting waits while the threads mode is on. Editing a thread
 // (choose, G, S, Alt+drag a point, Set Parent) is threadedit.js.
 import * as THREE from 'three';
+import { pointerRay } from '../thread-utils.js';
 import { $, hooks, isTyping } from '../core.js';
 import { camera, controls, renderer, root, toBlender, vp } from '../scene.js';
 import { sm } from './mesh.js';
@@ -17,15 +18,11 @@ import { draw, newId, nodeAt, nodeById, regroup, saveThreads, th, threadsOf } fr
 
 const ray = new THREE.Raycaster();
 const nameOf = (o) => o.userData?.name || o.name;
-function aim(e) {
-  const r = renderer.domElement.getBoundingClientRect();
-  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-  return ray;
-}
+const aim = e => pointerRay(ray, e, renderer.domElement, camera);
 /** the part under the mouse: {part, point} */
 function partAt(e) {
   aim(e);
-  const targets = sm.mesh ? [sm.mesh] : [];
+  const targets = sm.mesh?.visible ? [sm.mesh] : [];
   root?.traverse((o) => { if (o.isMesh && o.visible) targets.push(o); });
   const hit = ray.intersectObjects(targets, false)[0];
   return hit ? { part: hit.object === sm.mesh ? sm.obj : nameOf(hit.object), point: hit.point.clone() } : null;

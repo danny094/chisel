@@ -26,8 +26,10 @@ import { saveMask } from './save.js';
 import { ekey, maskById } from './state.js';
 import { startInfluence, resizeInfluence } from './proportional.js';
 import { AXIS, axisMove, depthAxis, depthMove } from './axis.js';
+import { previewReady as bevelReady, previewError as bevelError, evaluated as bevelResult } from './modview.js';
 import { bevelCancel, bevelConfirm, bevelKey, bevelMove } from './bevelmodal.js';
 import { insetCancel, insetConfirm, insetKey, insetMove } from './insetmodal.js';
+import { aimBridge, applyBridge } from './bridgemodal.js';
 import { loopCancel, loopConfirm, loopKey, loopMove } from './loopcut.js';
 import { pointVis, snapMark } from './snap.js';
 import { extrudeInput, extrudeRegion } from './extruderegion.js';
@@ -223,7 +225,7 @@ export function selectLoop(ed, add) {
 // -------------------------------------------------------------------------------------- modal move and scale
 export function planeHit(ev, c) {  // the mouse ray against the plane through c facing the camera
   rayFrom(ev);
-  const n = camera.getWorldDirection(new THREE.Vector3());
+  const n = camera.userData?.draftNormal || camera.getWorldDirection(new THREE.Vector3());
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
   return raycaster.ray.intersectPlane(plane, new THREE.Vector3()) || c.clone();
 }
@@ -298,12 +300,14 @@ function toSlide(md) {  // G pressed again: each point glides along one of its e
   document.getElementById('transformFeedback').hidden = true;
   md.influence = md.weights = null;
   md.kind = 'slide';
+  md.draftHit=null;
   md.nb = md.idx.map((i) => [...nb[i]].filter((j) => !mk.selPts.has(j)).map((j) => ({ j, p: m.v[j].clone() })));
   updateMaskBar();
 }
 export function modalMove(ev) {
   const md = mk.modal;
   if (!md || md.confirming) return;
+  if (md.kind==='bridge') return aimBridge(md,ev);
   if (md.kind === 'loopcut') { loopMove(ev); return; }
   if (md.kind === 'bevel') { bevelMove(ev); return; }
   if (md.kind === 'inset') { insetMove(ev); return; }
@@ -390,6 +394,7 @@ export function modalMove(ev) {
 }
 export async function confirmModal() {
   const md = mk.modal;
+  if (md?.kind==='bridge') return applyBridge(md);
   if (!md || md.confirming) return;
   if (md.pickingDirection || (translating(md) && md.pickingPlane)) {
     const candidate = md.pickingDirection ? md.directionCandidate : md.planeCandidate;
@@ -414,14 +419,32 @@ export async function confirmModal() {
     maskStatus('Bitte einen gültigen Wert eingeben.',true);
     return;
   }
+  if (md.kind==='bevel' && md.modifier && md.w && (md.m.isolation || md.m.edit_guard)) {
+    if (!bevelReady(md.m)) {
+      maskStatus(bevelError(md.m) || 'Bevel-Vorschau wird berechnet.',true);
+      return;
+    }
+    if (bevelResult(md.m).native.collapsed_faces.length) {
+      maskStatus('Bevel würde Flächen auf null verkleinern. Breite reduzieren.',true);
+      return;
+    }
+  }
   if (md.incomplete || md.invalidField) { maskStatus('Bitte einen gültigen Wert eingeben.',true); return; }
   if ((translating(md) || md.kind === 'scale' || md.kind === 'rotate') && md.blocked) return;
   if (md.kind === 'extrude' && md.idx.every((i,k) => md.m.v[i].distanceToSquared(md.orig[k]) < 1e-18)) {
     maskStatus('Die neue Kante zuerst verschieben oder mit Esc abbrechen.',true);
     return;
   }
+  // Compare the actual result, including guarded and carried points, before
+  // auto-merge, history and saving. A requested delta need not move a vertex.
+  if (md.kind === 'grab' && md.m.space && md.m.grouped &&
+      md.m.v.every((p,i) => p.distanceToSquared(md.before.v[i]) < 1e-18)) {
+    cancelModal();
+    maskStatus('Keine Punkte verschoben.');
+    return;
+  }
   let pairs = [];
-  if (translating(md) && mergeEnabled()) {
+  if (translating(md) && !md.draftHit && mergeEnabled()) {
     md.confirming = true;
     try {
       await mk.saving;
@@ -459,6 +482,7 @@ export function cancelModal() {
   mk.modal = null;
   controls.enabled = true;
   hideOverlays();
+  if (md.kind==='bridge') mk.dirty.add(md.m.id);
   if (md.kind === 'loopcut') loopCancel(md);
   if (md.kind === 'bevel') bevelCancel(md);
   if (md.kind === 'inset') { insetCancel(md); redraw(md.m); updateMaskBar(); maskStatus('Abgebrochen.'); return true; }
@@ -478,6 +502,10 @@ export function modalKey(e) {  // keys while an action runs; true = handled
   const md = mk.modal;
   if (!md) return false;
   if (e.key === 'Escape') { cancelModal(); return true; }
+  if (md.kind==='bridge') {
+    if (e.key==='Enter') applyBridge(md);
+    return true;
+  }
   if (md.confirming) return true;
   if (e.key === 'Enter') { if (translating(md) || md.kind === 'scale' || md.kind === 'rotate') modalMove(mk.mouse); confirmModal(); return true; }
   if ((md.entry && /^[bpfg]$/i.test(e.key)) || (md.xyz && /^[bpfgxyz]$/i.test(e.key))) clearNumber(md);
@@ -702,6 +730,7 @@ function circleCursor(ev) {
 function paintCircle(ev, remove) { selectWhere((x, y) => Math.hypot(x - ev.clientX, y - ev.clientY) <= mk.circleR, remove); }
 export function modalDown(e) {  // left button while an action runs
   const md = mk.modal;
+  if (md.kind==='bridge') return aimBridge(md,e,true);
   if (md.kind === 'box') { md.x0 = e.clientX; md.y0 = e.clientY; md.remove = md.free ? !!e.altKey : e.shiftKey; md.add = !!e.shiftKey; return; }
   if (md.kind === 'circle') { paintCircle(e, e.shiftKey); return; }
   // Re-pick the actual click, even when the last animation frame was a different edge.

@@ -3,7 +3,7 @@
 """Bevel modifiers of a mask, like Blender's Bevel modifier with limit method "Weight".
 
 A mask stores its modifiers as ``modifiers: [{type: "bevel", edges: [[a, b], ...], width: m, segments: n,
-show: bool}]``. The cage itself stays sharp. Only the preview, "Netz erzeugen" and "Anwenden" bevel it, all
+show: bool, miter_inner: "SHARP" (default) or "ARC"}]``. The cage itself stays sharp. Only the preview, "Netz erzeugen" and "Anwenden" bevel it, all
 three with Blender's own ``bmesh.ops.bevel`` on the cage, so they always agree.
 """
 from . import mask_smooth
@@ -22,13 +22,15 @@ def checked_modifiers(value, faces):
     edges = {tuple(sorted((f[k], f[(k + 1) % len(f)]))) for f in faces for k in range(len(f))}
     out = []
     for mod in value:
-        if not isinstance(mod, dict) or mod.get("type") != "bevel" or mod.keys() - {"type", "edges", "width", "segments", "show"}:
-            raise ValueError("modifiers: only {type: 'bevel', edges, width, segments, show}")
+        if not isinstance(mod, dict) or mod.get("type") != "bevel" or mod.keys() - {"type", "edges", "width", "segments", "show", "miter_inner"}:
+            raise ValueError("modifiers: only {type: 'bevel', edges, width, segments, show, miter_inner}")
         width, segments = mod.get("width"), mod.get("segments")
         if not isinstance(width, (int, float)) or not 0 < width <= MAX_WIDTH:
             raise ValueError("modifiers: width in metres, above 0 and at most 0.5")
         if type(segments) is not int or not 1 <= segments <= MAX_SEGMENTS:
             raise ValueError("modifiers: segments 1 to 12")
+        if mod.get("miter_inner", "SHARP") not in ("SHARP", "ARC"):
+            raise ValueError("modifiers: miter_inner must be SHARP or ARC")
         pairs = mod.get("edges")
         if not isinstance(pairs, list) or not pairs:
             raise ValueError("modifiers: every bevel needs edges")
@@ -43,6 +45,8 @@ def checked_modifiers(value, faces):
                 clean.append(list(key))
         out.append({"type": "bevel", "edges": clean, "width": round(float(width), 6), "segments": segments,
                     "show": bool(mod.get("show", True))})
+        if "miter_inner" in mod:  # Leave legacy records intact.
+            out[-1]["miter_inner"] = mod["miter_inner"]
     return out
 
 
@@ -120,9 +124,14 @@ def bevel_cage(mask, only=None, visible=True):
         lines = [(e.verts[0].co.copy(), e.verts[1].co.copy()) for e in geom]
         # Fresh cage faces and preceding bevels need current geometric normals.
         bm.normal_update()
-        res = bmesh.ops.bevel(bm, geom=geom, offset=float(mod["width"]), offset_type="OFFSET",
+        # BMesh defaults to zero spread (coincident Arc rails). Use one offset
+        # in mesh units, not the operator's fixed 0.1 m on small parts.
+        inner = mod.get("miter_inner", "SHARP")
+        width = float(mod["width"])
+        res = bmesh.ops.bevel(bm, geom=geom, offset=width, offset_type="OFFSET",
                               segments=int(mod["segments"]), profile=0.5, affect="EDGES", clamp_overlap=True,
-                              loop_slide=True, miter_outer="SHARP", miter_inner="SHARP", vmesh_method="ADJ")
+                              loop_slide=True, miter_outer="SHARP", miter_inner=inner,
+                              spread=width if inner == "ARC" else 0.0, vmesh_method="ADJ")
         for v in res["verts"]:  # bmesh copies the layers onto new elements: they are new, not the original
             v[ci] = 0
         widths[k] = _made_width(res["verts"], lines, float(mod["width"]))

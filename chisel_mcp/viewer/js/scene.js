@@ -37,15 +37,13 @@ grid.material.transparent = true;
 grid.material.opacity = 0.6;
 scene.add(grid);
 
-export function makeMatcap() {
+export function makeMatcap(stops) {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(95, 85, 10, 128, 128, 140);
-  grad.addColorStop(0, '#f6efe4');
-  grad.addColorStop(0.45, '#c9bba8');
-  grad.addColorStop(0.85, '#5d554c');
-  grad.addColorStop(1, '#2c2824');
+  const colors = stops || [[0, '#f6efe4'], [.45, '#c9bba8'], [.85, '#5d554c'], [1, '#2c2824']];
+  for (const [t, color] of colors) grad.addColorStop(t, color);
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
@@ -109,8 +107,6 @@ export function applyShading() {
 
 export function frame(force = false) {
   if (framedOnce && !force) return;
-  const free = !referenceMesh && mk.list.find(m => m.grouped && m.space);
-  if (!referenceMesh && !free) return;
   // before the first render a skinned mesh's bone matrices are still empty, so its box sits at the origin in
   // the wrong size and the camera would orbit around empty space; pose the bones first, then measure
   const box = new THREE.Box3();
@@ -118,8 +114,21 @@ export function frame(force = false) {
     root.updateMatrixWorld(true);
     root.traverse((o) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); o.computeBoundingSphere(); } });
     box.setFromObject(root);
-  } else box.setFromPoints(free.v);
-  frameBox(box);
+    frameBox(box);
+    return;
+  }
+  if (ui.mode !== 'full') return; // never frame live masks for an empty historical version
+  for (const m of mk.list) {
+    if (!m.grouped || !m.space || !hooks.maskVisible?.(m) || m.id === mk.presetHidden) continue;
+    if (m.isolation) {
+      for (const i of m.isolation.v) box.expandByPoint(m.v[i]);
+    } else {
+      for (const point of m.v) box.expandByPoint(point);
+    }
+  }
+  if (box.isEmpty()) return;
+  fold.anim = null;
+  frameBox(box, camera.position.clone().sub(controls.target).normalize());
 }
 
 // Explicitly frame newly created geometry, even when a larger reference mesh is loaded.
@@ -202,6 +211,7 @@ function detachModel() {
 export function dropModel() {  // invalidate in-flight loads, even if the next project is empty
   loadToken++;
   framedOnce = false;
+  $('versionEmpty').hidden = true;
   detachModel();
 }
 
@@ -216,18 +226,27 @@ export let loadToken = 0;
 export function loadVersion(id) {
   if (!id) return;
   const mine = ++loadToken;
+  const editing = ui.mode === 'full';
+  const params = new URLSearchParams({view: editing ? 'edit' : 'saved'});
+  if (ui.state?.reference_scope) params.set('scope',ui.state.reference_scope);
+  $('versionEmpty').hidden = true;
+  // Don't leave an older snapshot on screen under the next label or live cage.
+  if (!editing || root?.userData.chiselSnapshot) detachModel();
   ui.viewing = id;
   hooks.renderVersions?.();
   hooks.renderInfo?.();
-  loader.load(withToken(`/api/versions/${id}/model.glb`), (gltf) => {
+  loader.load(withToken(`/api/versions/${id}/model.glb?${params}`), (gltf) => {
     const release = ownModelResources(gltf);
     if (mine !== loadToken) { release(); return; }
     detachModel();
     freeModel = release;
     root = gltf.scene;
+    root.userData.chiselStep = id;
+    root.userData.chiselSnapshot = !editing;
     root.traverse(o => { if (o.isMesh) referenceMesh = true; });
     scene.add(root);
     $('empty').hidden = true;
+    $('versionEmpty').hidden = editing || referenceMesh;
     applyShading();
     setupAnimations(gltf);
     frame();

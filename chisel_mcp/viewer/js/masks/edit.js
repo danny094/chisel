@@ -16,10 +16,11 @@ import { drop } from '../references.js';
 import { mk } from '../scene.js';
 
 // ---- edits (all keep the mirror partners in step when "Spiegeln" is on)
-export const snapshot = (m) => ({ edit_guard:structuredClone(m.edit_guard || null), object_rotation:m.object_rotation?.slice() ?? null, object_origin: m.object_origin?.slice() ?? null, mirror: !!m.mirror, form_rules: structuredClone(m.form_rules || null), v: m.v.map((p) => p.clone()), face_groups: groupIds(m), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice(), cutVerts: [...(m.cutVerts || [])],
+export const snapshot = (m) => ({ wires:structuredClone(m.wires || []), edit_guard:structuredClone(m.edit_guard || null), object_rotation:m.object_rotation?.slice() ?? null, object_origin: m.object_origin?.slice() ?? null, mirror: !!m.mirror, form_rules: structuredClone(m.form_rules || null), v: m.v.map((p) => p.clone()), face_groups: groupIds(m), faces: m.faces.map((f) => f.slice()), mir: m.mir.slice(), cutVerts: [...(m.cutVerts || [])],
   rigid: m.rigid ? m.rigid.slice() : null, planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })),
   modifiers: structuredClone(m.modifiers || []), straight: m.straight || null, smooth: structuredClone(m.smooth || null), space: !!m.space });
 export function restore(m, s) {
+  if ('wires' in s) m.wires=structuredClone(s.wires);
   if ('edit_guard' in s) m.edit_guard=structuredClone(s.edit_guard);
   if ('object_rotation' in s) m.object_rotation=s.object_rotation?.slice() ?? null;
   if ('object_origin' in s) m.object_origin=s.object_origin?.slice() ?? null;
@@ -37,7 +38,7 @@ export function restore(m, s) {
 }
 export function pushHistory(m, snap) {
   const h = mk.history.get(m.id) || [];
-  if (m.isolation || m.edit_guard) {
+  if (m.isolation || m.edit_guard || snap.wires?.length) {
     m.checkStep = snap.faces && !snap.groupsOnly && !snap.modifiersOnly ? snap : null;
   }
   h.push(snap);
@@ -146,6 +147,7 @@ function findSplit(m, i, j, unique=false) {
 }
 
 export function planConnect(m, i, j) {
+  if (m.wires?.some(([a,b])=>ekey(a,b)===ekey(i,j))) return null;
   const free=freeMesh(m);
   const plan=findSplit(m,i,j,free);
   if (!plan || !free) return plan;

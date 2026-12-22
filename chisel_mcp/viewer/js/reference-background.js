@@ -5,6 +5,7 @@ import { isOrtho, onAxis } from './viewortho.js';
 import { axes, placement } from './reference-calibration.js';
 
 const directions = Object.entries(axes).map(([key,a]) => [key, toThree(a.normal), toThree(a.right)]);
+const imageBasis = new THREE.Matrix4();
 const direction = new THREE.Vector3(), center = new THREE.Vector3(), up = new THREE.Vector3();
 const loader = new THREE.TextureLoader();
 const pictures = new Map();
@@ -83,15 +84,21 @@ export function stepBackground() {
   if (distance <= 0) return;
   if (!usePicture(pictureUrl(image))) return;
   const depth = camera.far - (camera.far-camera.near)*.001;
-  const scale = depth/distance;
+  const parallel = !!camera.userData?.draftNormal;
+  const scale = parallel ? 1 : depth/distance;
   up.crossVectors(normal,right);
   center.copy(right).multiplyScalar(size.x).addScaledVector(up,size.y);
-  center.addScaledVector(direction,-center.dot(direction));
-  plane.position.copy(camera.position).lerp(center,scale);
-  plane.quaternion.copy(camera.quaternion);
-  up.set(0,1,0).applyQuaternion(camera.quaternion);
-  center.set(1,0,0).applyQuaternion(camera.quaternion);
-  plane.rotateZ(Math.atan2(right.dot(up),right.dot(center)));
+  if (parallel) {
+    plane.position.copy(center).addScaledVector(normal,(distance-depth-center.dot(direction))/normal.dot(direction));
+    plane.quaternion.setFromRotationMatrix(imageBasis.makeBasis(right,up,normal));
+  } else {
+    center.addScaledVector(direction,-center.dot(direction));
+    plane.position.copy(camera.position).lerp(center,scale);
+    plane.quaternion.copy(camera.quaternion);
+    up.set(0,1,0).applyQuaternion(camera.quaternion);
+    center.set(1,0,0).applyQuaternion(camera.quaternion);
+    plane.rotateZ(Math.atan2(right.dot(up),right.dot(center)));
+  }
   plane.scale.set(size.width*scale,size.height*scale,1);
   plane.material.opacity = slot.opacity;
   plane.visible = true;

@@ -11,7 +11,19 @@
 .group-item small {margin-left:auto}
 #groupBody .group-primary {background:var(--edit-accent);color:#17181a}
 #groupScope:not([hidden]) {display:flex;align-items:center;gap:8px;bottom:54px;left:12px;background:var(--edit-panel);border:1px solid var(--edit-line);border-radius:7px;color:var(--edit-accent);padding:5px 8px;z-index:8}
-#editToolList #groupTool:not([hidden]) {width:100%;margin-top:5px}
+#groupMenu {background:var(--edit-control);padding:10px}
+#groupMenu strong {display:block;padding:6px 9px;color:var(--edit-accent);font-size:14px}
+#groupMenu h3 {text-transform:uppercase;font-size:11px;letter-spacing:.04em;color:var(--muted);margin:8px 8px 4px}
+#groupMenu h3:not(:first-of-type) {border-top:1px solid var(--edit-line);padding-top:10px}
+#groupMenu .edit-chip {width:100%;background:transparent;justify-content:flex-start;border-color:transparent;font-size:14px;min-height:34px}
+#groupMenu .edit-chip:is(:hover,:focus-visible):not(:disabled) {color:var(--edit-accent);background:var(--edit-active)}
+#groupMenu small {display:block;color:var(--muted);margin:2px 9px 6px;font-size:12px}
+#groupBody .group-warning {display:grid;gap:6px;background:var(--edit-active);color:var(--edit-accent);padding:10px;border-radius:6px;font-size:13px}
+#groupBody .group-warning small {color:var(--bone)}
+@media(max-width:1150px) {
+  .edit-studio-head .brand b {display:none}
+  .edit-studio-head .edit-chip {padding-inline:6px}
+}
 /* Edit studio shares the clay palette with Sculpt, while keeping its own state and controls. */
 .edit-studio,.object-studio,.sculpt-studio .sculpt-modes {
   --edit-bg:#191a1c;
@@ -104,7 +116,7 @@
 .edit-shelf [data-tool="edit"],.edit-shelf [data-tool="rings"],.edit-shelf [data-tool="knife"],
 .edit-shelf [data-act="inset"],.edit-shelf .msep {display:none}
 .edit-studio .edit-view-buttons {top:12px;right:12px;z-index:8}
-.edit-studio .gizmo,.edit-studio .vp.masking .gizmo {top:52px}
+.edit-studio .gizmo,.edit-studio .vp.masking .gizmo {top:var(--ruler-end,52px)}
 .edit-studio .shading,.edit-studio .vp.masking .shading {top:auto;bottom:69px;right:12px;left:auto}
 /* The hint bar wraps to more lines with long selections; the shading buttons stay above it. */
 .edit-studio .vp.masking .shading {bottom:calc(var(--edit-foot, 53px) + 16px)}
@@ -320,6 +332,10 @@ body[data-mesh-mode="edit"] #editShelf .edit-shelf-grid {grid-template-columns:r
 #editMirrorPanel:not([hidden]) {display:grid;gap:8px;padding:10px;border-bottom:1px solid var(--edit-line)}
 #editMirrorPanel label {display:flex;gap:7px;align-items:center}
 #editMirrorPanel select {min-width:0;flex:1;max-width:178px;margin-left:auto}
+#editMirrorPanel .mirrorSwitches {display:grid;grid-template-columns:1fr 1fr}
+#editMirrorPanel .mirrorSwitches label:has(:disabled) {opacity:.5}
+#editMirrorPanel .mirrorDistance {display:flex;align-items:center;gap:6px;max-width:55%;margin-left:auto}
+#editMergeDistance {min-width:0;width:100%}
 #editMirrorNote {line-height:1.35;color:var(--muted)}
 #editMirrorNote.invalid {color:var(--danger,#e99874)}
 
@@ -337,7 +353,10 @@ body[data-mesh-mode="edit"] #editShelf .edit-shelf-grid {grid-template-columns:r
   border-top:0;border-radius:0 0 10px 10px;padding:8px 12px;font-size:13px;
   box-shadow:0 6px 14px #0004;font-variant-numeric:tabular-nums
 }
-#editQuick[hidden] {display:none}
+#editQuick[hidden], #editQuick button[hidden] {display:none}
+#editQuick .bridge-status {color:var(--edit-accent);max-width:31em;line-height:1.35}
+#editQuick .bridge-status.ready {color:#70e1bb}
+#editQuick .bridge-status.err {color:#ff9580}
 #editQuick kbd {color:var(--edit-accent);border:1px solid var(--edit-active-line);background:var(--edit-active);padding:4px 6px;border-radius:5px}
 #editQuick strong {font-weight:500}
 #editQuick label {display:flex;gap:3px;align-items:center;border:1px solid var(--edit-line);background:var(--edit-panel);padding:0 7px;height:32px;border-radius:6px;color:#b7b6b4}
@@ -355,5 +374,29 @@ body[data-mesh-mode="edit"] #editShelf .edit-shelf-grid {grid-template-columns:r
   #editQuick strong {display:none}
   #editQuick label {padding:0 4px;gap:2px}
   #editQuick input {width:6.8ch}
-  .edit-studio #maskBar .selmode button::after {content:none}
+  .edit-studio #maskBar .selmode button::after,
+  body[data-mesh-mode="edit"] #editFixed #maskSelMode button::after {content:none}
+}
+
+/* Orthographic drafting. The layer never changes the WebGL canvas or captures mesh clicks. */
+#draftLayer {position:absolute;inset:0;pointer-events:none;z-index:3}
+#draftScale {position:absolute;inset:0;pointer-events:none}
+#draftLayer :is(#rulerTop,#rulerLeft,.dragX,.dragZ) {position:absolute;pointer-events:auto;touch-action:none}
+#rulerTop {left:44px;right:0;height:30px;cursor:ns-resize}
+#rulerLeft {left:0;bottom:0;width:44px;cursor:ew-resize}
+#draftLayer .dragX,#draftLayer .dragZ {width:12px;height:12px;cursor:ew-resize}
+#draftLayer .dragZ {cursor:ns-resize}
+#draftSnapMenu {position:absolute;right:12px;top:calc(100% + 4px);width:min(270px,calc(100vw - 24px))}
+#draftSnapMenu label,#draftOptions label {display:flex;align-items:center;gap:8px;min-height:32px;justify-content:space-between;color:var(--bone)}
+#draftSnapMenu :is(select,input),#draftOptions select {margin:0}
+#draftOptions select,#draftSnapMenu select,#gridPitch {color:var(--bone);background:var(--edit-bg);padding:4px 7px;border:1px solid var(--edit-line);border-radius:5px}
+#draftSnapMenu input[type=text] {width:8ch;text-align:right;font-variant-numeric:tabular-nums}
+#draftSnapMenu small,#draftOptions small {display:block;color:var(--muted);line-height:1.4;margin-top:5px}
+#draftSnapMenu .pitch {display:flex;align-items:center;gap:5px}
+#draftOptions {border-block:1px solid var(--edit-line);padding:7px 0;margin:6px 0}
+#draftSnapToggle.active {color:var(--edit-accent);border-color:var(--edit-active-line)}
+body:not([data-mesh-mode="edit"]) :is(#draftSnapToggle,#draftOptions),#draftLayer[hidden],#draftSnapMenu[hidden] {display:none}
+@media(max-width:1040px) {
+  body[data-mesh-mode="edit"] #editQuick {top:52px;left:5px;max-width:calc(100% - 10px)}
+  .edit-fixed {flex-wrap:wrap}
 }

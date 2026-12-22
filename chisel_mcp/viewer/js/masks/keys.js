@@ -7,6 +7,7 @@ import { editableSelection, previewInput } from './modview.js';
 import { AXES, snapView } from '../gizmo.js';
 import { applyShading, frame, mk, root } from '../scene.js';
 import { cancelCreate, finishCreate, maskStatus, selectMask, setSelMode, updateMaskBar } from './bar.js';
+import { mirrorVisible, showMirror } from './editmirror.js';
 import { freeMesh } from './workmode.js';
 import { runBoundary } from './boundarycommand.js';
 import { fillHoleAt } from './fill.js';
@@ -52,11 +53,12 @@ window.addEventListener('keydown', (e) => {
 }, { capture: true });
 
 window.addEventListener('keydown', (e) => {
-  if (mk.objModal || isTyping(e.target)) return;
+  if (mk.rigging || mk.objModal || isTyping(e.target)) return;
   const draftMirror = mk.creating && e.target.id === 'maskMirror';
   if (e.target.closest?.('input') && (e.key === ' ' || (e.key === 'Enter' && !draftMirror))) return;
   if (e.key === 'Enter' && e.target.id === 'maskCancelCreate') return;  // native button activation
   if (e.target.closest?.('.side') && ['Delete', 'Enter', ' ', 'F2', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;  // the layer list has its own keys
+  if (mk.modal?.kind==='bridge' && /^Numpad[245689]$/.test(e.code)) return;  // viewkeys owns orbit, no numeric field
   if (mk.modal?.invalidField && e.key !== 'Escape') { e.preventDefault(); return; }
   if (mk.modal?.kind==='loopcut' && e.code?.startsWith('Numpad') && modalKey(e)) { e.preventDefault(); return; }
   if ((mk.modal?.kind === 'bevel' || mk.modal?.kind === 'inset') && modalKey(e)) { e.preventDefault(); return; }  // digits are the width, not a view
@@ -112,6 +114,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && mk.knife) { e.preventDefault(); finishKnife(); return; }
   if (e.key === 'Escape') {
     if (mk.knife) { mk.knife = null; knifePreview(); updateMaskBar(); maskStatus('Schnitt abgebrochen.'); }
+    else if (mirrorVisible(m)) { showMirror(m,false); mk.dirty.add(m.id); updateMaskBar(); }
     else if (mk.tool !== 'edit' || mk.moveTool) setTool('edit');
     else if (mk.pick != null) { mk.pick = null; mk.dirty.add(mk.sel); updateMaskBar(); }
     else selectMask(null);

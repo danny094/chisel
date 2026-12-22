@@ -4,6 +4,8 @@ import { readGroups, groupIds } from './facegroups.js';
 // Retopo uses mapped hits on the evaluated surface. Free Edit keeps its own cage.
 import { freeMesh } from './workmode.js';
 import { mk } from '../scene.js';
+import { preserveBevel } from './editguard.js';
+import { bevelScope } from './bevelscope.js';
 import { bevelCage } from './modifiers.js';
 import { selectionFor } from './selection.js';
 import { ekey } from './state.js';
@@ -12,7 +14,7 @@ const entries = new WeakMap();
 const modsOf = m => mk.modPreview?.id === m.id ? mk.modPreview.mods : m.modifiers;
 export const previewOn = m => !!m && modsOf(m)?.some(mod => mod.show !== false);
 export const previewInput = m => !freeMesh(m) && previewOn(m);
-const cageKey = m => JSON.stringify([m.v,m.faces,m.grouped ? groupIds(m) : null,m.mir,m.mirror,m.rigid,m.planes,m.form_rules,[...(m.cutVerts || [])]]);
+const cageKey = m => JSON.stringify([m.edit_guard,m.isolation && [...m.isolation.groups],m.v,m.faces,m.grouped ? groupIds(m) : null,m.mir,m.mirror,m.rigid,m.planes,m.form_rules,[...(m.cutVerts || [])]]);
 const signature = (m,mods) => JSON.stringify(mods) + cageKey(m);
 export const previewError = m => entries.get(m)?.error;
 export const evaluated = m => previewOn(m) ? entries.get(m)?.mesh : null;
@@ -43,8 +45,11 @@ async function update(m, mods) {
     fmap.forEach((f,i) => { if (f != null) baseFace.set(f,i); });
     const baseEdges = new Set(m.faces.flatMap(f => f.map((a,k) => ekey(a,f[(k+1)%f.length]))));
     const visibleEdges = new Set(r.faces.flatMap(f => f.map((a,k) => ekey(a,f[(k+1)%f.length]))));
+    const scope=bevelScope(m,r,mods);
+    if (m.isolation && !scope) throw Error('Bevel-Zuordnung unklar. Vorschau verworfen.');
+    if (!preserveBevel(m,r)) throw Error('Geschützte Geometrie betroffen. Aktion abgebrochen.');
     e.cage = cage;
-    e.mesh = {...m,...r,vmap,fmap,native:r,base:m,baseVertex,baseFace,baseEdges,visibleEdges,cutVerts:new Set(r.cut_verts),
+    e.mesh = {...m,...r,vmap,fmap,scope,native:r,base:m,baseVertex,baseFace,baseEdges,visibleEdges,cutVerts:new Set(r.cut_verts),
       planes:[],rigid:null,smooth:null,modifiers:[]};
     readGroups(e.mesh,r.face_groups);
     e.error = null;

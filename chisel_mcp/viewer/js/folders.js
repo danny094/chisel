@@ -9,6 +9,7 @@ import { loadMasks, masksOf } from './masks/state.js';
 import { raycaster, refreshSkinBounds } from './notes.js';
 import { EYE, EYE_OFF, paint } from './paint.js';
 import { camera, controls, fold, fovScale, frame, markerGeo, markerGroup, mk, renderer, root, toBlender, toThree } from './scene.js';
+import { viewportMenu } from './viewport-menu.js';
 import { expanded } from './versions.js';
 
 // ------------------------------------------------- folders & origin (Full Mode)
@@ -55,7 +56,8 @@ export function guides(row, depth) {
 export function renderFolders() {
   const box = $('folders');
   box.replaceChildren();
-  if (!fold.list.length) {
+  hooks.appendSculptParts?.(box);
+  if (!fold.list.length && !box.childElementCount) {
     const p = document.createElement('div');
     p.className = 'lrow lempty';
     p.textContent = 'Noch keine Ordner – Rechtsklick aufs Modell → Origin setzen.';
@@ -284,6 +286,10 @@ export async function deleteFolder(id) {
   if (!f) return;
   const n = descendants(id).length;
   const ids = new Set([id, ...descendants(id).map((d) => d.id)]);
+  if(mk.list.some(m=>m.space&&m.grouped&&ids.has(m.folder))){
+    showError(window.chiselLang==='en'?'Move the mesh objects before removing their folder.':'Netzobjekte zuerst aus dem Ordner verschieben.');
+    return;
+  }
   const nm = mk.list.filter((m) => ids.has(m.folder)).length;
   const parts = [n ? `${n} Unterordner${n > 1 ? 'n' : ''}` : '', nm ? `${nm} Maske${nm > 1 ? 'n' : ''}` : ''].filter(Boolean);
   if (!window.confirm(`Ordner „${f.name}“${parts.length ? ` mit ${parts.join(' und ')}` : ''} löschen?`)) return;
@@ -305,10 +311,21 @@ renderer.domElement.addEventListener('contextmenu', (e) => {
   if (document.body.dataset.meshMode === 'edit') return;
   const d = fold.rightDown;
   if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 5) return;
+  // Preserve the existing modified click / Retopo path. Plain object clicks
+  // go through the same release gate as Edit and Sculpt, even on Firefox.
+  if (objectView() && e.button === 2 && !(e.altKey || e.shiftKey || e.metaKey || e.ctrlKey)) return;
+  openOrigin(e);
+});
+
+const objectView = () => document.body.classList.contains('object-studio') &&
+  ui.mode === 'full' && root && !mk.rigging && !mk.sculpting && !paint.on;
+viewportMenu(() => objectView() && !mk.objModal && !ui.placing && root, closeCtx, openOrigin);
+
+function openOrigin(e) {
   const { rect, hit } = originHit(e);
   fold.point = hit ? toBlender(hit.point) : null;
   showOriginMenu(e, rect, hit);
-});
+}
 
 function originHit(e) {
   const rect = renderer.domElement.getBoundingClientRect();

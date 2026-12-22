@@ -19,6 +19,25 @@
     more.exact[`${de} (${key}): ${tipDe}`] = `${en} (${key}): ${tipEn}`;
   }
   Object.assign(more.exact, {
+    'Rand korrigieren':'Refine edge','Maskenpinsel':'Mask brush', 'Schutz aufmalen · Alt zum Abnehmen':'Paint protection · Alt to remove',
+    'Rahmen':'Box','Kreis':'Circle','Maskenname':'Mask name','Leeren':'Clear',
+    'Entwurf · Nur diese Maske wird gespeichert.':'Draft · Only this mask will be saved.',
+    'Maske bestätigen':'Confirm mask', 'Verwerfen · Esc':'Discard · Esc', 'Aktive Maske':'Active mask',
+    'Vorschau · Netz unverändert': 'Preview · Mesh unchanged', 'Regler ziehen oder Wert eingeben': 'Drag slider or type a value', 'Voxel': 'voxels',
+    'Startdichte': 'Starting density', 'Grob': 'Coarse', 'Mittel': 'Medium', 'Fein': 'Fine',
+    '2.562': '2,562', '10.242': '10,242', '40.962': '40,962', '163.842': '163,842',
+    'Anzeige': 'Display', 'Blob-Farbe': 'Blob color', 'Andere Objekte': 'Other objects',
+    'Sculpt-Deckkraft': 'Sculpt opacity', 'Auf 100 %': 'Reset to 100%',
+    'Nur die aktive Form': 'Active shape only', 'Pinsel pausiert': 'Brushes paused',
+    'unsichtbar · Zum Formen die Sculpt-Deckkraft erhöhen.': 'hidden · Increase sculpt opacity to sculpt.',
+    'Terrakotta': 'Terracotta', 'Rosé': 'Rose', 'Salbei': 'Sage', 'Blau': 'Blue', 'Grau': 'Gray',
+    'Stahl': 'Steel', 'Nur in dieser Ansicht': 'Only in this view', 'Nur für diesen Blob': 'Only for this blob',
+    'Stahl hat eine eigene Farbe. Neutral zeigt wieder die gewählte Farbe.': 'Steel has its own tint. Neutral restores the selected color.',
+    'Weiches Studiolicht': 'Soft studio light', 'Voxel-Vorschau': 'Voxel preview', 'Zellgröße': 'Cell size',
+    'Gröber': 'Coarser', 'Feiner': 'Finer', 'Effektiv': 'Effective', 'Rasterabstand': 'Grid pitch',
+    'Positive Zellgröße eingeben': 'Enter a positive cell size',
+    'Vorschau braucht eine gleichmäßige Skalierung.': 'Preview requires uniform scale.',
+    'Das Gitter zeigt die Zellgröße. Die neuen Kanten können abweichen.': 'Grid shows cell size. Actual edges may differ.',
     "Strang": "Strand",
     "Profil": "Profile",
     "Durchgehend": "Continuous",
@@ -88,6 +107,8 @@
     'Wie fein der Blob ist: mehr Punkte = feinere Details': 'How fine the blob is: more points = finer detail',
     'Grob (10 k)': 'Coarse (10 k)', 'Mittel (41 k)': 'Medium (41 k)', 'Fein (164 k)': 'Fine (164 k)',
     'Neuer Blob': 'New blob', 'Formen wie mit Ton: ein Objekt oder ein neuer Blob': 'Shape like clay: an object or a new blob', 'Eine Kugel aus Ton zum Formen, steht im Ursprung': 'A ball of clay to sculpt, standing at the origin',
+    'Rille': 'Groove', 'Grat': 'Ridge', 'Feste Tiefe': 'Fixed depth',
+    'Bezieht Tiefe und Einzug auf die Ausgangsfläche. Aus- und Einschalten setzt den Bezug neu.': 'Depth and pinch use the original surface. Toggle off and on to set a new reference.',
     'Richtung': 'Direction', 'Aufbauen': 'Build up', 'Abtragen': 'Carve', 'Abtragen (oder Alt halten)': 'Carve (or hold Alt)',
     'Pinselgröße auf dem Bildschirm (Strg+Mausrad, [ und ])': 'Brush size on screen (Ctrl+wheel, [ and ])',
     'Wie stark ein Strich formt': 'How strongly a stroke shapes', 'Größe': 'Size', 'Stärke': 'Strength',
@@ -152,6 +173,33 @@
     [/^Löschen \((\d+) Teile\)$/, 'Delete ($1 parts)'], [/^„(.+)“ löschen$/, 'Delete “$1”'], [/^Gelöscht: (.+)$/, 'Deleted: $1'],
     [/^(.+) löschen\? Über die Versionen lässt es sich zurückholen\.$/, (m, w) => `Delete ${w.replace(/^(\d+) Teile/, '$1 parts')}? The versions can bring it back.`]);
   more.patterns.push([/^(.+) auf dem Modell$/, (m, name) => `${more.exact[name] || name} on the model`]);
+  Object.assign(more.deExact, {
+    'Saved Sculpt masks would be lost. Remove them first or use a separate mesh.':'Gespeicherte Sculpt-Masken würden verloren gehen. Erst entfernen oder ein separates Netz verwenden.',
+    'Mesh identity or topology changed. Saved masks cannot be matched safely.':'Netz oder Topologie geändert. Masken können nicht sicher zugeordnet werden.',
+    'Sculpt masks changed. Reopen Sculpt before continuing.':'Maskenstand geändert. Sculpt erneut öffnen.',
+    'Paint a non-empty mask on the current mesh.':'Zuerst Schutz auf das aktive Netz malen.',
+    'Enter a name (1–48 characters).':'Namen mit 1–48 Zeichen eingeben.',
+    'Cannot read saved Sculpt masks.':'Gespeicherte Sculpt-Masken nicht lesbar.',
+    'That name is already in use.':'Dieser Name ist bereits vergeben.',
+    'Save status uncertain. Check Versions and reopen the project before continuing Sculpt.': 'Speicherstand unklar. Versionen prüfen und das Projekt vor dem Weiterarbeiten neu öffnen.',
+    'This sculpt view is out of date. Check Versions and reopen the mesh before editing.': 'Sculpt-Ansicht veraltet. Versionen prüfen und das Netz neu öffnen.',
+    'No save confirmation. Check Versions before retrying.': 'Keine Speicherbestätigung. Vor dem Wiederholen die Versionen prüfen.',
+    'Blender mask: fully masked points stay protected.': 'Blender-Maske aktiv. Vollständig maskierte Punkte bleiben geschützt.',
+    'Protected Sculpt points changed. Check the masks before saving.':'Geschützte Sculpt-Punkte verändert. Vor dem Speichern die Masken prüfen.',
+    'Merge would discard a Blender mask. Mesh unchanged.':'Zusammenführen würde eine Blender-Maske löschen. Netz unverändert.',
+    'A point is protected by the Blender mask. Reload Sculpt.': 'Die Blender-Maske schützt einen Punkt. Sculpt neu öffnen.',
+    'Invalid Blender sculpt mask. Check the source mesh.': 'Ungültige Blender-Maske. Ausgangsnetz prüfen.',
+    'Invalid Blender sculpt mask values.': 'Ungültige Werte in der Blender-Maske.',
+    'Voxel scale changed. Reload Sculpt before previewing again.': 'Maßstab geändert. Sculpt vor der Vorschau neu laden.',
+    'Invalid Blender mask': 'Ungültige Blender-Maske',
+  });
+  const risks = new Map([
+    ['Blender mask', 'Blender-Maske'], ['vertex weights', 'Punktgewichte'],
+    ['face groups', 'Flächengruppen'], ['mixed shading', 'gemischte Schattierung'],
+  ]);
+  more.dePatterns.push([/^Remesh stopped\. Would discard (.+)\. Mesh unchanged\.$/, (_, items) =>
+    'Neu vernetzen abgebrochen. Folgende Daten gingen verloren: ' +
+    items.split(', ').map(key => risks.get(key) || key.replace(/^attribute /, 'Attribut ')).join(', ') + '. Netz unverändert.']);
   // step labels written by sculpting.py (English in state.json) for the German viewer
   more.dePatterns.push([/^New blob: ([\s\S]+)$/, 'Neuer Blob: $1'], [/^Sculpted by you: ([\s\S]+)$/, 'Von dir geformt: $1'],
     [/^Remeshed by you: (.+) \(([\d,.]+) points\)$/, 'Von dir neu vernetzt: $1 ($2 Punkte)'],

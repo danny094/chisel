@@ -77,7 +77,7 @@ def tools(app, project, summary):
                     "type": "object", "properties": {"op": {"type": "string"}}, "required": ["op"],
                     "additionalProperties": True}},
             }, "required": ["object", "operations"]},
-            lambda a: _ops().mesh_modify(a["object"], a["operations"]), write=True, background=True,
+            lambda a: _ops().mesh_modify(a["object"], a["operations"], project=app.project), write=True, background=True,
             checkpoint_label=lambda a: f"{', '.join(o.get('op', '?') for o in a['operations'])} on {a['object']}",
         ),
         Tool(
@@ -101,7 +101,7 @@ def tools(app, project, summary):
                           "description": "Feature density for noise/crack"},
                 "seed": {"type": "integer", "default": 0},
             }, "required": ["object", "operation"]},
-            lambda a: _ops().sculpt_region(**a), write=True,
+            lambda a: _ops().sculpt_region(**a, project=app.project), write=True,
             checkpoint_label=lambda a: f"Sculpt {a['operation']} on {a['object']}",
         ),
         Tool(

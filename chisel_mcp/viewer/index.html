@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="preset.css">
 <link rel="stylesheet" href="reference-studio.css">
 <link rel="stylesheet" href="object-studio.css">
+<link rel="stylesheet" href="rig.css">
 <link rel="stylesheet" href="start.css">
 <script type="importmap">
 {"imports":{
@@ -37,8 +38,11 @@
           <button type="button" class="scchip" id="scMaskOpen">Schutzmaske</button>
           <hr class="scdiv">
           <div class="scpop-title"><span data-icon="sc_resolution"></span>Remesh</div>
+          <label class="sctoggle" id="scLocalLaunch"><span></span><input type="checkbox"><i class="scswitch" aria-hidden="true"></i></label>
+          <p class="scmuted" id="scFreeScope" hidden></p>
           <label class="scslider" title="Remesh-Auflösung: Voxel entlang der längsten Seite. Höher = mehr Punkte, feinere Details"><span class="scslider-head"><span>Auflösung</span><b class="mono" id="sculptResVal"></b></span><input type="range" id="sculptRes" min="32" max="512" step="16"></label>
           <p class="scmuted">Voxel entlang der längsten Seite</p>
+          <button type="button" id="scVoxelOpen" class="scchip">Voxel-Vorschau</button>
           <label class="sctoggle" title="Die neuen Punkte auf die bisherige Oberfläche ziehen, damit feine Details bleiben"><span>Details projizieren</span><input type="checkbox" id="sculptDetails"><i class="scswitch" aria-hidden="true"></i></label>
           <hr class="scdiv">
           <p class="scmuted">Speichert einen eigenen Blender-Schritt.<br>Der Strich-Undo beginnt danach neu.</p>
@@ -52,6 +56,7 @@
         <button type="button" class="edit-chip" aria-pressed="true">Sculpt</button>
         <button type="button" class="edit-chip" data-sculpt-way="edit">Edit</button>
         <button type="button" class="edit-chip" data-sculpt-way="retopo">Retopo</button>
+      <button type="button" class="edit-chip" data-rig>Rig</button>
       </nav>
       <select class="scmode" id="sculptModeSel" aria-label="Modus (Tab)" title="Modus wechseln (Tab)"><option value="object">Objektmodus</option><option value="edit">Edit</option><option value="retopo">Retopo</option><option value="sculpt">Sculpt</option></select>
     </div>
@@ -66,12 +71,13 @@
       <div class="brand"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 20l6-6M14 4l6 6-8 8-6-6z"/></svg><b>CHISEL</b></div>
       <button type="button" class="edit-chip" id="editNetToggle" aria-expanded="false" aria-controls="editNet">Netz ▾</button>
       <button type="button" class="edit-chip" id="editToolsToggle" aria-expanded="false" aria-controls="editTools">Tools ▾</button>
+      <button type="button" class="edit-chip" id="groupTool" aria-expanded="false" aria-controls="groupMenu" data-noi18n hidden>Gruppen ▾</button>
+      <div id="groupMenu" class="edit-pop edit-tools" role="region" aria-labelledby="groupTool" data-noi18n hidden></div>
       <div id="editTools" class="edit-pop edit-tools" role="region" aria-label="Tools" hidden>
         <div id="editToolList">
           <p id="editToolScope" data-noi18n></p>
           <div id="editActionRow" class="edit-actions" aria-label="Aktionen zur Auswahl" hidden></div>
           <button id="guardEdge" class="edit-chip" type="button" data-noi18n hidden></button>
-          <button id="groupTool" class="edit-chip" type="button" hidden>Flächengruppen …</button>
           <button id="editWheelCustomize" type="button" class="edit-chip">Rad anpassen …</button>
         </div>
         <div id="editStamp" hidden>
@@ -105,11 +111,21 @@
       <button type="button" class="edit-chip" id="editSculpt">Sculpt</button>
       <button type="button" class="edit-chip" id="editHere" aria-pressed="true">Edit</button>
       <button type="button" class="edit-chip" id="editRetopo" aria-pressed="false">Retopo</button>
+      <button type="button" class="edit-chip" data-rig>Rig</button>
     </nav>
     <div class="edit-head-options" id="editHeadOptions"><div class="edit-fixed" id="editFixed">
+      <button type="button" class="edit-chip" id="draftSnapToggle" aria-expanded="false" aria-controls="draftSnapMenu">Snap ▾</button>
       <button type="button" class="edit-chip" id="editInfluence" aria-pressed="false" title="Proportional bearbeiten (O) · G oder S, Radius mit Mausrad oder +/−" hidden>Proportional</button>
     </div></div>
     <button type="button" class="edit-chip edit-primary" id="editStudioDone">Fertig</button>
+    <section id="draftSnapMenu" class="edit-pop" hidden>
+      <h2>Snap-Ziele</h2>
+      <label id="snapMeshTarget">Magnet · G / E</label>
+      <label>Raster<input type="checkbox" id="gridSnap"></label>
+      <label>Rasterschritt<span class="pitch"><input type="text" inputmode="decimal" id="gridPitch" maxlength="16" value="5"><span id="pitchUnit" data-noi18n>mm</span></span></label>
+      <label>Hilfslinien<input type="checkbox" id="rulerSnap"></label>
+      <small>Raster und Hilfslinien wirken bei G in Achsansichten.</small>
+    </section>
     <div id="editNet" class="edit-pop edit-net" role="region" aria-label="Netz" hidden>
       <button type="button" class="edit-chip" id="uvToggle" aria-pressed="false" aria-controls="uvPane" title="Abgewickelte Kontrollgitter anzeigen (U)">UV-Vorschau …</button>
     </div>
@@ -132,6 +148,7 @@
       <button type="button" class="edit-chip" id="objectToSculpt">Sculpt</button>
       <button type="button" class="edit-chip" id="objectToEdit">Edit</button>
       <button type="button" class="edit-chip" id="objectToRetopo">Retopo</button>
+      <button type="button" class="edit-chip" data-rig>Rig</button>
     </nav>
     <div id="objectSelection" class="object-selection" hidden></div>
     <details id="objectWorkStatus" class="object-work-status" hidden><summary class="edit-chip" aria-pressed="true">Du arbeitest ▾</summary></details>
@@ -196,6 +213,12 @@
         </div>
         <section class="overlay edit-pop edit-display" id="editDisplay" aria-label="Anzeige" hidden>
           <h2>Anzeige</h2><p>Nur Ansicht · ändert kein Netz</p><label title="Verdeckte Punkte, Kanten und Flächen auswählen. Für Flächen auf den Mittelpunkt klicken."><input type="checkbox" id="editXray"> X-Ray · Alt+Z</label>
+          <div id="draftOptions">
+            <label>Raster sichtbar<input type="checkbox" id="showGrid"></label>
+            <label>Einheit<select id="rulerUnit" data-noi18n><option>mm</option><option>cm</option><option>m</option></select></label>
+            <label>Lineal &amp; Hilfslinien<input type="checkbox" id="showRulers"></label>
+            <small>In Achsansicht vom Lineal ziehen · Zum Entfernen zurückziehen</small>
+          </div>
           <label id="editMeasures">Maße<select id="measureMode"><option value="off">Aus</option><option value="auto" selected>Bei Bedarf</option><option value="all">Übersicht</option></select></label>
           <label id="editGroupColorsRow" hidden><input type="checkbox" id="editGroupColors" checked> Gruppenfarben</label><button type="button" class="edit-chip" id="editMainVisible" aria-pressed="true">Hauptnetz sichtbar</button>
         </section>
@@ -203,16 +226,18 @@
           <details id="faceGroups" hidden><summary>Flächengruppen</summary><div id="groupBody" data-noi18n></div></details>
         </section>
         <div class="overlay" id="groupScope" data-noi18n hidden></div>
+        <div id="draftLayer" aria-hidden="true" hidden><canvas id="draftScale"></canvas><div id="rulerLeft"></div><div id="rulerTop"></div><div id="rulerHandles"></div></div>
         <div id="measureLayer" aria-hidden="true"></div>
         <div class="overlay" id="measureLast" hidden>
           <button type="button" class="edit-chip" id="measureAdjust" title="F9">Letzte Extrusion anpassen</button>
           <form id="measureForm" hidden>
-            <label>Tiefe <input id="measureValue" type="text" inputmode="decimal" maxlength="12"> mm</label>
+            <label>Tiefe <input id="measureValue" type="text" inputmode="decimal" maxlength="12"> <span id="measureUnit" data-noi18n>mm</span></label>
             <button class="edit-chip edit-primary" type="submit">Übernehmen</button>
             <button class="edit-chip" type="button" id="measureCancel">Abbrechen</button>
           </form>
         </div>
         <div class="overlay edit-radial" id="editRadial" role="group" aria-label="Auswahlaktionen" hidden></div>
+        <div class="overlay empty" id="versionEmpty" role="status" hidden>Diese Version enthält keine sichtbare Netzvorschau.</div>
         <div class="overlay empty" id="empty">Noch keine Version.<br>Sobald der Agent etwas anlegt, erscheint es hier.</div>
         <div class="overlay shading" role="group" aria-label="Darstellung" id="shading">
           <button type="button" data-shade="matcap" aria-pressed="true">MatCap</button>
@@ -334,16 +359,43 @@
           <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><span data-icon="obj_mirror"></span><span class="object-tool-label">Spiegeln</span></button>
         </div>
         <div class="overlay masktools sculpttools" id="sculptTools" role="toolbar" aria-orientation="vertical" aria-label="Pinsel" hidden>
+          <div id="scPinned">
           <div class="scsec">Pinseleinstellungen</div>
           <label class="scslider" title="Pinselgröße auf dem Bildschirm (Strg+Mausrad, [ und ])"><span class="scslider-head"><span>Größe</span><b class="mono" id="sculptRadiusVal"></b></span><input type="range" id="sculptRadius" min="4" max="400" step="1"></label>
-          <label class="scslider" title="Wie stark ein Strich formt"><span class="scslider-head"><span>Stärke</span><b class="mono" id="sculptStrengthVal"></b></span><input type="range" id="sculptStrength" min="1" max="100" step="1"></label>
+          <label class="scslider" title="Wie stark ein Strich formt"><span class="scslider-head"><span id="scWeightName">Stärke</span><b class="mono" id="sculptStrengthVal"></b></span><input type="range" id="sculptStrength" min="1" max="100" step="1"></label>
           <div class="scsec">Richtung</div>
           <div class="scdir" id="sculptDir" role="group" aria-label="Richtung">
             <button type="button" data-dir="add" aria-pressed="true" title="Aufbauen"><span data-icon="sc_add"></span>Aufbauen</button>
             <button type="button" data-dir="sub" aria-pressed="false" title="Abtragen (oder Alt halten)"><span data-icon="sc_sub"></span>Abtragen</button>
           </div>
+          <label class="scmirror" id="creaseLimitRow" hidden title="Bezieht Tiefe und Einzug auf die Ausgangsfläche. Aus- und Einschalten setzt den Bezug neu."><span class="scmirror-name">Feste Tiefe</span><input type="checkbox" id="creaseLimit"><i class="scswitch" aria-hidden="true"></i></label>
           <label class="scmirror" title="Spiegeln an X (Symmetrie, Taste X)"><span data-icon="mirror"></span><span class="scmirror-name">X-Symmetrie</span><kbd>X</kbd><input type="checkbox" id="sculptMirror"><i class="scswitch" aria-hidden="true"></i></label>
+          <button id="scProfile" class="scchip" aria-controls="scDetails" aria-expanded="false" data-noi18n-text></button>
+          </div>
+          <div id="scRoll">
+          <section id="scDetails" class="scProfileBox" hidden></section>
+          <div id="scBrushList">
           <hr class="scdiv">
+          <button class="scchip" type="button" id="scMaskNew">Maskenpinsel</button>
+          <div id="scMaskPanel" hidden>
+            <strong>Maskenpinsel</strong>
+            <small>Schutz aufmalen · Alt zum Abnehmen</small>
+            <div class="scsec">Rand korrigieren</div>
+            <div class="scMaskRow">
+              <button class="scchip" data-correction="brush" data-noi18n-text>Pinsel</button>
+              <button class="scchip" data-correction="box">Rahmen</button>
+              <button class="scchip" data-correction="circle">Kreis</button>
+            </div>
+            <div class="scMaskRow">
+              <button class="scchip" id="scMaskInvert">Umkehren</button>
+              <button class="scchip" id="scMaskClear">Leeren</button>
+            </div>
+            <label for="scMaskName">Maskenname</label>
+            <input type="text" id="scMaskName" maxlength="48" autocomplete="off">
+            <small>Entwurf · Nur diese Maske wird gespeichert.</small>
+            <button class="scchip" id="scMaskSave">Maske bestätigen</button>
+            <button class="scchip" id="scMaskClose">Verwerfen · Esc</button>
+          </div>
           <div class="scsec">Pinsel</div>
           <div class="scgrid" id="sculptBrushes" role="group" aria-label="Pinsel">
             <button type="button" class="scbrush" id="sculptStrand" aria-pressed="false">
@@ -352,7 +404,11 @@
             </button>
           </div>
           <hr class="scdiv">
+          </div></div>
           <div id="strandControls" hidden>
+            <div class="scsec">Strang</div>
+            <b id="strandWho" data-noi18n-text></b>
+            <span id="strandTarget" class="scmuted" data-noi18n-text></span>
             <label class="scslider" id="strandPickRow">
               <span class="scslider-head">Gespeicherte Stränge</span>
               <select id="strandPick"></select>
@@ -402,9 +458,61 @@
         </div>
         <section class="overlay ref-ui" id="refStudio" aria-label="Referenzen" hidden></section>
         <section class="overlay ref-ui" id="refBoard" aria-label="Bilder ausrichten" hidden></section>
+      <dialog id="scRegion" aria-labelledby="scRegionTitle">
+        <div class="scpop-title" id="scRegionTitle"><span data-icon="sc_resolution"></span>Remesh</div>
+        <label class="sctoggle"><span id="scLocalOnly"></span><input type="checkbox" id="scLocal"><i class="scswitch" aria-hidden="true"></i></label>
+        <p id="scTarget" class="scmuted"></p>
+        <hr class="scdiv">
+        <div id="scFine">
+          <label class="scslider"><span class="scslider-head"><span id="scLevel"></span><b id="scValue"></b></span><input type="range" id="scDensity" min="8" max="256" step="4" value="32"></label>
+          <div class="scslider-head scmuted"><span id="scLo"></span><span id="scHi"></span></div>
+          <hr class="scdiv">
+        </div>
+        <b id="scProtected"></b>
+        <div id="scLegend"><p id="scViolet"></p><p id="scStitch"></p></div>
+        <hr class="scdiv">
+        <div id="scResult" role="status"></div>
+        <div class="scpop-foot"><button type="button" class="scbtn" id="scBack"></button><button type="button" class="scbtn scbtn-primary" disabled id="scAccept"></button></div>
+      </dialog>
+      <dialog id="voxelDialog" aria-labelledby="voxelHeading">
+        <div class="scpop-title" id="voxelHeading"><span data-icon="sc_resolution"></span><span>Voxel-Vorschau</span></div>
+        <label class="scslider-head" for="voxelMM"><b>Zellgröße</b><span><input id="voxelMM" type="text" inputmode="decimal" autocomplete="off"> mm</span></label>
+        <div class="scslider"><input id="voxelSlider" aria-label="Auflösung" type="range" min="16" max="512" step="1"></div>
+        <div class="scslider-head scmuted"><span>Gröber</span><span>Feiner</span></div>
+        <p id="voxelEffective" class="mono" role="status"></p>
+        <hr class="scdiv">
+        <p class="scmuted">Das Gitter zeigt die Zellgröße. Die neuen Kanten können abweichen.</p>
+        <div class="scpop-foot"><button type="button" id="voxelCancel" class="scbtn">Abbrechen</button><button type="button" id="voxelApply" class="scbtn scbtn-primary">Neu vernetzen</button></div>
+      </dialog>
         <div class="overlay sctopright" id="sculptTopRight" hidden>
           <button type="button" class="scchip" id="sculptReferences" aria-controls="refStudio" aria-expanded="false">Referenzen ▾</button>
           <button type="button" class="scchip" id="sculptPartsBtn" aria-expanded="false" aria-controls="sculptDrawer" title="Die Teile dieses Schritts: wechseln, markieren, Kugeln, Fäden">Teile <span class="chev" aria-hidden="true">▾</span></button>
+          <button type="button" class="scchip" id="scDisplayBtn" aria-controls="scDisplay" aria-expanded="false">Anzeige</button>
+          <div id="scDisplay" class="scpop" hidden>
+            <strong>Anzeige</strong><hr class="scdiv">
+            <label class="scslider" for="scOpacity">
+              <span class="scslider-head"><b>Sculpt-Deckkraft</b><output id="scOpacityValue" for="scOpacity">100 %</output></span>
+              <input type="range" id="scOpacity" min="0" max="100" step="1" value="100" aria-describedby="scOpacityHint">
+            </label>
+            <div class="scslider-head">
+              <span class="scmuted" id="scOpacityHint">Nur die aktive Form</span>
+              <button type="button" class="scchip" id="scOpacityReset" disabled>Auf 100 %</button>
+            </div>
+            <hr class="scdiv">
+            <div id="scBlobColors">
+              <div class="scslider-head"><b>Blob-Farbe</b><span id="scColorName"></span></div>
+              <div id="scPalette"></div>
+              <p class="scmuted" id="scColorHint"></p>
+              <hr class="scdiv">
+            </div>
+            <b>MatCap</b>
+            <div id="scCaps">
+              <button type="button" class="scchip" data-cap="neutral"><i></i>Neutral</button>
+              <button type="button" class="scchip" data-cap="steel"><i></i>Stahl</button>
+            </div>
+            <p class="scmuted" id="scCapHint"></p>
+            <hr class="scdiv"><b>Andere Objekte</b>
+          </div>
         </div>
         <div class="overlay scdrawer" id="sculptDrawer" role="region" aria-label="Teile" hidden>
           <div class="scdrawer-head">
@@ -417,13 +525,11 @@
           <p class="scphint">Kugel platzieren: auf der Form klicken und ziehen.<br>Strg/⌘ + Klick markiert mehrere Teile.</p>
           <p class="scphint" id="sculptMergeHint"></p>
         </div>
-        <div class="overlay" id="scMaskPanel" hidden>
-          <button type="button" class="scchip" id="scMaskPaint" title="Alt zum Freigeben einzelner Punkte">Maske malen</button>
-          <button type="button" class="scchip" id="scMaskInvert">Umkehren</button>
-          <button type="button" class="scchip" id="scMaskClear">Aufheben</button>
-          <button type="button" class="scchip" id="scMaskVis" data-noi18n></button>
-          <button type="button" class="scchip" id="scMaskClose" aria-label="Schließen">×</button>
-          <small>Nur Pinsel am aktuellen Teil · endet bei Remesh oder Teil- und Moduswechsel</small>
+        <div class="overlay edit-radial" id="scMaskWheel" hidden>
+          <div><strong data-noi18n-text id="scActiveName"></strong><span data-noi18n-text id="scMaskContext">Aktive Maske</span></div>
+          <button class="scchip radial-slot-1"></button><button class="scchip left"></button>
+          <button class="scchip right"></button><button class="scchip radial-slot-4"></button>
+          <label class="sctoggle" hidden><span data-noi18n-text id="scMaskBandLabel">Umgebung zeigen</span><input type="checkbox" id="scMaskBand"><i class="scswitch" aria-hidden="true"></i></label>
         </div>
         <div class="overlay scstart" id="sculptPick" hidden>
           <h3>Noch kein Mesh zum Sculpten</h3>
@@ -432,8 +538,14 @@
             <select id="sculptObj" aria-label="Mesh zum Formen" title="Ein Objekt des Schritts formen"></select>
             <button type="button" class="scbtn" id="sculptStart">Formen</button>
           </div>
+          <fieldset class="sc-density">
+            <legend>Startdichte</legend>
+            <label><input type="radio" name="sculptDetail" value="1"><span>Blockout</span><small>2.562</small></label>
+            <label><input type="radio" name="sculptDetail" value="2"><span>Grob</span><small>10.242</small></label>
+            <label><input type="radio" name="sculptDetail" value="3" checked><span>Mittel</span><small>40.962</small></label>
+            <label><input type="radio" name="sculptDetail" value="4"><span>Fein</span><small>163.842</small></label>
+          </fieldset>
           <div class="scstart-row">
-            <select id="sculptDetail" aria-label="Auflösung des Blobs" title="Wie fein der Blob ist: mehr Punkte = feinere Details"><option value="2">Grob (10 k)</option><option value="3" selected>Mittel (41 k)</option><option value="4">Fein (164 k)</option></select>
             <button type="button" class="scbtn scbtn-primary" id="sculptBlob" title="Eine Kugel aus Ton zum Formen, steht im Ursprung">Neuer Blob</button>
           </div>
         </div>
@@ -674,6 +786,9 @@
             <label><input type="checkbox" id="editMirrorShow">Spiegelvorschau</label>
             <label>Bezug<select id="editMirrorRef"></select></label>
             <label>Lokale Achse<select id="editMirrorAxis"><option>X</option><option>Y</option><option>Z</option></select></label>
+            <div class="mirrorSwitches"><label><input type="checkbox" id="editBisect">Bisect</label>
+              <label><input type="checkbox" id="editFlip" disabled>Flip</label></div>
+            <label><span>Merge-Abstand</span><span class="mirrorDistance"><input type="number" id="editMergeDistance" min="0" max="1000" required step="0.01" value="1.00" aria-label="Merge distance">mm</span></label>
             <small id="editMirrorNote"></small>
             <button type="button" class="btn btn-small" id="editMirrorCommit">Spiegelung anwenden</button>
           </div>
@@ -775,6 +890,8 @@
   </div>
 
   <footer class="scfoot" id="sculptFoot" hidden>
+    <span id="voxelHint"><span>Vorschau · Netz unverändert</span><span>Regler ziehen oder Wert eingeben</span><span><kbd>Esc</kbd> Abbrechen</span></span>
+    <span id="scPaused" role="status" hidden></span>
     <span class="mkeys" id="sculptHint"></span>
     <span class="grow"></span>
     <span class="mstatus" id="sculptStatus" role="status" hidden></span>
@@ -950,6 +1067,15 @@
     <p>Die Auswahl bestimmt die Startansicht. Du kannst später im selben Projekt den Modus wechseln. Bestehende Masken bleiben in Retopo erhalten.</p>
     <button type="button" class="start-btn" id="startNewCancel">Abbrechen</button>
   </div>
+</dialog>
+<dialog class="start-dialog start-confirm" id="scLeave" aria-labelledby="scLeaveTitle">
+  <form method="dialog"><h2 id="scLeaveTitle"></h2>
+    <div class="start-dlgfoot">
+      <button type="submit" class="start-btn" value="cancel" autofocus></button>
+      <button type="submit" class="start-btn" value="discard"></button>
+      <button type="submit" class="start-btn" value="save"></button>
+    </div>
+  </form>
 </dialog>
 <dialog class="start-dialog start-confirm" id="startConfirm" aria-label="Projekt löschen">
   <h2 id="startConfirmTitle"></h2>

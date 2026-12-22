@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 danny and Chisel contributors
-"""A polygon patch and its separate fasteners share one project-file commit."""
+"""An edited polygon part and its new objects share one project-file commit."""
 from copy import copy
 from datetime import datetime
 from math import isfinite
@@ -45,7 +45,7 @@ def _patch_modifiers(target, patch, keep):
 
 def _stage(project, target, request):
     parts = request.get("parts")
-    if not isinstance(parts, list) or not 1 <= len(parts) <= 16:
+    if "group" not in request and (not isinstance(parts, list) or not 1 <= len(parts) <= 16):
         raise ValueError("Expected one to sixteen screws.")
     # update_mask replaces records. Isolate the list and counter while reusing
     # the ordinary mask validators, without intermediate saves or SSE events.
@@ -53,6 +53,9 @@ def _stage(project, target, request):
     draft.state = dict(project.state, masks=list(project.state["masks"]))
     draft.events = EventHub()
     draft._save = lambda: None
+    if "group" in request:
+        from .mask_separate import separate_group
+        return separate_group(draft, target, request)
     patch = _geometry(request.get("patch"))
     if target.get("modifiers"):
         draft._check_net(patch["verts"], patch["faces"], patch["mir"])
@@ -88,14 +91,16 @@ def replace_patch(project, body):
     if not isinstance(body, dict) or not all(isinstance(body.get(k), str) for k in ("target", "revision")):
         raise ValueError("Expected a mask and revision.")
     mid = body["target"]
-    conflict = "Mask or screw changed. Reload before continuing."
+    conflict = "Mask or related part changed. Reload before continuing."
     with project._lock:
         state = project.state
         masks = {m["id"]: m for m in state.get("masks", [])}
         target = masks.get(mid)
         if (not target or _revision(target) != body["revision"] or not target.get("space")
                 or target.get("face_groups") is None or any(target.get(k) for k in
-                    ("mirror", "rigid", "straight", "smooth", "cut_verts"))):
+                    ("mirror", "rigid", "smooth")) or
+                ("group" not in body and "step" not in body and
+                 (target.get("straight") or target.get("cut_verts")))):
             raise ValueError(conflict)
         history = project.__dict__.setdefault("_preset_steps", {})
         undo = False

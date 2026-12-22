@@ -55,11 +55,12 @@ export function renderObjects() {
   $('objCount').textContent = list.length ? String(list.length) : '';
   box.innerHTML = '';
   if (!list.length) {
-    box.innerHTML = '<p class="muted vempty">Keine Objekte in dieser Version.</p>';
+    box.innerHTML = '<p class="muted vempty">Keine Objekte in dieser Vorschau.</p>';
     $('objTip').hidden = true;
     return;
   }
   const del = canDelete();
+  const savedMasks = new Set(ui.state?.versions?.find(v => v.id === ui.viewing)?.preview_masks);
   for (const o of list) {
     const name = nameOf(o);
     const shown = !hidden.has(name);
@@ -87,7 +88,7 @@ export function renderObjects() {
     eye.title = shown ? 'Nur im Viewer ausblenden' : 'Wieder einblenden';
     eye.addEventListener('click', (e) => { e.stopPropagation(); setHidden(name, shown); });
     acts.append(eye);
-    if (del) {
+    if (del && !savedMasks.has(name)) {
       const x = document.createElement('button');
       x.type = 'button';
       x.innerHTML = BIN;

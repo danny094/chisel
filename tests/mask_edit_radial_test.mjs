@@ -34,10 +34,16 @@ canvas.addEventListener('pointerdown',()=>{button=controls.mouseButtons.RIGHT});
 canvas.addEventListener('pointermove',()=>{if(button==='pan') pans++});
 const source=readFileSync('chisel_mcp/viewer/js/masks/editradial.js','utf8')
   .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+const navigation=readFileSync('chisel_mcp/viewer/js/viewport-menu.js','utf8')
+  .replace(/^import .*$/gm,'').replace(/^export /gm,'');
+canvas.hasPointerCapture=()=>false;
+canvas.dispatchEvent=e=>fire(e.type,0,e);
+globals.PointerEvent=class { constructor(type,props){ Object.assign(this,props,{type}) } };
+globals.viewportMenu=runInNewContext(navigation+'\nviewportMenu',{...globals});
 const close=runInNewContext(source+'\ninstallEditRadial',globals)({slots:()=>['split','bevel','extrude','inset','merge','connect'].map(key=>({key,label:key})),enabled:()=>false});
 function fire(type,timeStamp,props={}) {
  let stopped=false,prevented=false;
- const e={target:canvas,button:2,pointerId:1,clientX:80,clientY:70,timeStamp,
+ const e={type,isPrimary:true,pointerType:"mouse",target:canvas,button:2,pointerId:1,clientX:80,clientY:70,timeStamp,
    preventDefault(){prevented=true},stopPropagation(){stopped=true},stopImmediatePropagation(){stopped=true},...props};
  const list=listeners.get(type)||[];
  const path=[window,vp,e.target];
@@ -58,15 +64,15 @@ fire('contextmenu',1110);assert.equal(opened,1);
 fire('click',1120,{target:radial.children[0]});assert.deepEqual(group,[0,2]);
 down();up();assert.equal(opened,1);assert.equal(fire('contextmenu',1102),true);
 fire('keydown',1110,{key:'Escape'});assert.equal(hidden,true);
-down();up(1301);assert.equal(opened,0);assert.equal(fire('contextmenu',1302),true);
+down();assert.equal(opened,0);up(1301);assert.equal(opened,1);assert.equal(fire('contextmenu',1302),true);
 down();assert.equal(button,'pan');fire('pointermove',1020,{clientX:85});fire('pointermove',1040,{clientX:98});
 fire('pointermove',1050);up();assert.equal(pans,3);assert.equal(opened,0);
 assert.equal(controls.mouseButtons.RIGHT,'pan');
 down();up(1090,{clientX:85});assert.equal(opened,0);
-for(const what of ['pointercancel','lostpointercapture','blur','keydown','pause','outside','captured','switch']){
+down();up();assert.equal(hidden,false);hooks.webglPause[0]();assert.equal(hidden,true);
+for(const what of ['pointercancel','lostpointercapture','blur','keydown','outside','captured','switch']){
  down();
- if(what==='pause')hooks.webglPause[0]();
- else if(what==='captured')hit=input;
+ if(what==='captured')hit=input;
  else if(what==='switch')mk.sel='b';
  else if(what!=='outside')fire(what,1030,{key:'Escape'});
  up(1100,what==='outside'?{target:input}:{});mk.sel='a';assert.equal(opened,0,what);

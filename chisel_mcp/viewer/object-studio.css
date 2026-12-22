@@ -46,7 +46,9 @@ body.object-studio:not(.ws-image) .app {height:auto;min-height:100vh;overflow:vi
 .object-selection .mmode,.object-selection .mtip,.object-selection .mdot {display:none}
 .object-selection .mopts,.object-selection .mopt {padding:0;border:0;gap:5px}
 .object-selection .mtitle {font-size:12px}
-.object-selection:has(#objFolder:disabled) {display:none}
+.object-selection:has(#objFolder:disabled):not(:has(.sculpt-part)),
+.object-selection .sculpt-part .mopts {display:none}
+.object-selection .sculpt-part .mtitle {max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .object-selection #objJoin:disabled,.object-shelf [data-obj="dup"]:disabled,.object-shelf [data-obj="mirror"]:disabled {display:none}
 .object-view-buttons {top:12px;right:12px}
 .object-parts,.object-display {right:12px;top:143px;max-height:calc(100% - 154px)}

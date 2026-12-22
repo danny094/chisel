@@ -5,6 +5,37 @@ A release drops the suffix; its section below becomes the GitHub release notes.
 
 ## Unreleased
 
+### 0.44 development through 0.44.0-dev.28
+
+This branch contains development source. The latest published package is [Chisel Core 0.43.0](https://github.com/danny094/chisel/releases/tag/0.43). Back up the project directory before trying the development build.
+
+#### Modeling and navigation
+
+- Switch between Edit and Sculpt on the same compatible Blender mesh. Changing modes preserves the object and its topology. Resolve pending strokes before leaving Sculpt. Edit supports up to 20,000 points and rejects shape keys.
+- Organize, isolate and protect face groups. Separate a group into a new part with a warning about open borders. Preview bevels on the full mesh, including affected neighbors, and choose Sharp or Arc for the inner miter.
+- Preview Bridge between compatible rims. Use F to connect two points or close a valid three-edge boundary. Loose edges survive Edit saves. J still splits a face.
+- Mirror uses Blender's evaluated geometry for preview and Apply. Enable Bisect explicitly to cut the source, use Flip to choose the retained side and set Merge Distance for the seam.
+- Align selections to guides in orthographic views. Ruler units and grid snap steps are independent. Numeric moves respect active constraints. New primitives become the transform target.
+- Copy and paste compatible objects or same-mesh Edit geometry inside a project. Edge-only paste creates independent edges. Right-drag pans the viewport. A stationary right click opens its menu on release.
+
+#### Sculpt and Rig
+
+- Start a blob at Blockout density, adjust its display color, MatCap or opacity, and move or uniformly scale a standalone blob in Object mode. Brushes pause at zero opacity.
+- Brush Details and the radial menu share settings. Draw uses distance-based sampling and a steeper optional falloff. Crease offers Groove, Ridge and optional Fixed Depth for continuing a stroke. Stabilization starts off. Front-facing filtering uses normals and can still affect a hidden, similarly oriented surface.
+- Paint and refine named masks per object. Enabled masks protect together, using the strongest weight at each point, including Blender's native mask. Highlighting, isolation and visual context are independent. The optional context strip cannot receive strokes.
+- Organize parts in folders. Edit saved strands from Parts or start a new strand on a selected mesh or the free work plane. Check the target before merging.
+- Rig Studio builds joint chains with Blender armatures and supports direct rotations and IK targets. Binding preview and local seam correction cover a single mesh and a two-bone hinge chain. GLB export works on a copy to protect source weights.
+
+#### Join, Remesh and saving
+
+- Join combines compatible parts in the active object's space. It keeps separate islands, loose edges and supported group and mask data. Editable attached strands block Join. Use a separate voxel remesh to fuse overlapping closed volumes.
+- Voxel remesh now accepts compatible Edit and joined meshes. Chisel validates reprojected group IDs, materials, shading and island boundaries before saving. Unsafe transfers, vulnerable UVs, loose geometry and loss of small groups can block the operation.
+- With protection enabled, global remeshing operates on free faces while retaining the protected boundary. A local remesh uses a selected hard mask and may require a one-time release. The regional limit is 240,000 triangles. A saved mask with protection off still blocks a destructive whole-mesh voxel rebuild.
+- Applying a regional preview preserves transient vertex and edge selection flags. Stale previews and real data changes still stop Apply. Use Versions to restore a pre-remesh mesh.
+- Version previews include saved polygon geometry. Failed project switches report the reason. Failed Sculpt saves restore the previous state when publication can be ruled out. Reopen the project if the save status is uncertain.
+
+### Earlier fixes since 0.43.0
+
 - Polygon Edit removes internal caps at fully welded extrusion joints. Saving a checkpoint now verifies Blender mesh synchronization and explains failures in the selected language.
 - Bevel checks for collapsed faces at save precision and rounds bore entries with the current mesh normals.
 - Plain hole stamping and single-screw openings preserve editable N-gons on suitable planar surfaces. More complex contours retain their triangulated fill.

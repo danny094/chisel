@@ -53,7 +53,7 @@ const KEYS = {
 
 window.addEventListener('keydown', (e) => {
   const run = KEYS[e.code];
-  if (!run || e.defaultPrevented || mk.modal || mk.objModal || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+  if (!run || e.defaultPrevented || (mk.modal && mk.modal.kind!=='bridge') || mk.objModal || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
   e.preventDefault();
   run();
 });

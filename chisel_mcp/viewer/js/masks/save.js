@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import { guardIntact, guardConflict } from './editguard.js';
+import { matchesBevel } from './bevelscope.js';
 import { hiddenIntact, isolateGroups } from './groupview.js';
 import { groupIds, readGroups } from './facegroups.js';
 import { $, api, hooks, showError } from '../core.js';
@@ -22,6 +23,7 @@ mk.pending = 0;
 const failed = new Map();
 
 export async function awaitMaskSaves(ids = null) {
+  if (mk.starterPending) throw new Error('Laufende Bearbeitung zuerst bestätigen oder abbrechen.');
   let tail;
   do { tail = mk.saving; await tail; } while (tail !== mk.saving);
   for (const [id, failure] of failed) {
@@ -60,7 +62,7 @@ export function prepareMaskSave(m, extra = {}, { topologyOnly = false, draft = f
   reconcileSmooth(m);  // binding "Glatt": the list follows the points, then they lie on the smoothed model
   if (!topologyOnly) settleSmooth(m);
   reconcileMods(m);  // bevel edges follow their points over the renumbering (modifiers.js)
-  const body = JSON.stringify({ ...(m.edit_guard ? {edit_guard:m.edit_guard} : {}), object_origin: m.object_origin, object_rotation:m.object_rotation, verts: m.form_rules || m.preciseFormEdit || m.smooth || m.space || m.cutVerts?.size || m.cut_verts?.length ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, face_groups: groupIds(m), mir: m.mir, mirror: m.mirror, ...rigidBody(m), ...modsBody(m), ...extra });
+  const body = JSON.stringify({ ...(m.edit_guard ? {edit_guard:m.edit_guard} : {}), object_origin: m.object_origin, object_rotation:m.object_rotation, verts: m.form_rules || m.preciseFormEdit || m.smooth || m.space || m.cutVerts?.size || m.cut_verts?.length ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], ...(m.space && m.grouped ? {wires:m.wires||[]} : {}), faces: m.faces, face_groups: groupIds(m), mir: m.mir, mirror: m.mirror, ...rigidBody(m), ...modsBody(m), ...extra });
   trackRules(m,m.form_rules ? snapshot(m) : null);
   return body;
 }
@@ -71,11 +73,50 @@ export function saveGroups(m) {
 }
 
 export function saveMask(m, extra, options) {
+  const prior=m.checkStep;
+  if (prior?.wires?.length) {
+    // Topology tools which rebuild/reindex a cage have no wire correspondence.
+    // Append-only fills and J splits preserve the IDs. Undo restores complete snapshots.
+    const changed=m.faces.length!==prior.faces.length || m.v.length!==prior.v.length ||
+      m.faces.some((f,i)=>f.length!==prior.faces[i].length || f.some((v,k)=>v!==prior.faces[i][k]));
+    const sides=new Set();
+    if (changed) for (const f of m.faces) f.forEach((a,k)=>{
+      const b=f[(k+1)%f.length];
+      sides.add(a<b?a+','+b:b+','+a);
+    });
+    const invalid=m.v.length<prior.v.length || prior.wires.some(([a,b])=>
+      !m.v[a] || !m.v[b] || m.v[a].distanceToSquared(m.v[b])<1e-20 ||
+      (changed && (!m.v[a].equals(prior.v[a]) || !m.v[b].equals(prior.v[b])))) ||
+      m.wires?.some(w=>sides.has(w.join(',')));
+    if (invalid) {
+      const history=mk.history.get(m.id);
+      if (history?.at(-1)===prior) history.pop();
+      restore(m,prior);
+      delete m.checkStep;
+      mk.dirty.add(m.id);
+      maskStatus(window.chiselLang==='en'?'Cannot preserve loose edges.':'Lose Kanten können nicht erhalten werden.',true);
+      return false;
+    }
+  }
+  if ((m.boundSculpt || m.topology_locked || m.sculpt_attributes) && m.boundFaces && m.verts &&
+      (m.v.length!==m.verts.length || JSON.stringify(m.faces)!==m.boundFaces)) {
+    const history=mk.history.get(m.id), last=history?.at(-1);
+    if (last?.faces && !last.groupsOnly && !last.modifiersOnly) {
+      restore(m,last);
+      history.pop();
+      mk.selPts.clear();
+      mk.dirty.add(m.id);
+      delete m.checkStep;
+      maskStatus(window.chiselLang==='en'?'Topology change would lose Sculpt masks or attributes. Use Sculpt Remesh.':
+        'Topologieänderung würde Sculpt-Masken oder Attribute verlieren. Remesh in Sculpt verwenden.',true);
+      return false;
+    }
+  }
   const step=m.checkStep;
   delete m.checkStep;
   const body = prepareMaskSave(m, extra, options);
   if (step && body) {
-    const hidden=m.isolation && !hiddenIntact(m,step);
+    const hidden=m.isolation && !(options?.bevel ? matchesBevel(m,step,options.bevel) : hiddenIntact(m,step));
     if (hidden || (step.edit_guard && (!guardIntact(step,m,options?.vertexMap) || guardConflict(m)))) {
       const history=mk.history.get(m.id);
       if (history?.at(-1)===step) history.pop();
@@ -86,7 +127,11 @@ export function saveMask(m, extra, options) {
       return false;
     }
   }
-  if (m.isolation) isolateGroups(m,m.isolation.groups);
+  if (m.isolation) {
+    const groups=new Set(m.isolation.groups);
+    for (const i of options?.bevel?.result.bevel_faces || []) groups.add(options.bevel.result.face_groups[i]);
+    isolateGroups(m,groups);
+  }
   return body ? queueMask(m,body) : false;
 }
 
@@ -154,6 +199,7 @@ export function undoMask() {
   const m = maskById(mk.sel);
   const h = m && mk.history.get(m.id);
   if (!h || !h.length) { maskStatus('Nichts mehr rückgängig zu machen.'); return; }
+  if (h.at(-1).starter) return hooks.undoStarter(m, h.at(-1).starter);
   const f = mk.future.get(m.id) || [];
   mk.future.set(m.id, f);
   if (h.at(-1).preset) return hooks.restorePreset(m,h,f);
@@ -161,7 +207,9 @@ export function undoMask() {
 }
 function restoreStep(m,step,inverse) {
   delete m.checkStep;
-  if (m.isolation) isolateGroups(m,null);
+  const keep=m.isolation && (step.bevelGroups || step.modifiersOnly);
+  const groups=keep && [...m.isolation.groups];
+  if (m.isolation && !keep) isolateGroups(m,null);
   if (step.groupsOnly) {
     inverse.push({groupsOnly:true, face_groups:groupIds(m), edit_guard:m.edit_guard});
     m.edit_guard=step.edit_guard || null;
@@ -170,12 +218,14 @@ function restoreStep(m,step,inverse) {
     saveGroups(m);
     return;
   }
-  inverse.push({...snapshot(m),modifiersOnly:step.modifiersOnly});
+  inverse.push({...snapshot(m),clipboardSelection:step.clipboardSelection && hooks.clipSelection(m),modifiersOnly:step.modifiersOnly,bevelGroups:step.bevelGroups && groups});
   if (step.modifiersOnly) m.modifiers = structuredClone(step.modifiers);
   else restore(m,step);
+  if (keep && step.bevelGroups) isolateGroups(m,new Set(step.bevelGroups));
   mk.selPts?.clear();
   mk.pick = null;
   mk.dirty.add(m.id);
+  if (step.clipboardSelection) hooks.restoreClipSelection(m,step.clipboardSelection);
   if (step.modifiersOnly) saveModifiers(m); else saveMask(m);
   renderFolders();
 }

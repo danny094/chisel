@@ -16,5 +16,5 @@ export function editTarget(list, activeId, requested) {
 export function changingGeometry(state) {
   const c = state.creating;
   return !!(state.modal || state.objModal || state.drag || state.knife || state.modPreview ||
-    state.joinPending || c?.saving || c?.pts?.length || c?.rings?.length);
+    state.joinPending || state.starterPending || c?.saving || c?.pts?.length || c?.rings?.length);
 }

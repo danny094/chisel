@@ -7,6 +7,7 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
+from .glb_copy import export_glb
 from .base import ToolError, ensure_object_mode, op_ctx, r3, scene, world_bbox
 
 IMPORTERS = {
@@ -56,19 +57,19 @@ def file_import(path, normalize=None):
 
 
 def file_export(project, filename, fmt="glb", objects=None):
-    ensure_object_mode()
     stem = "".join(ch for ch in Path(filename).stem if ch.isalnum() or ch in "-_") or "export"
     fmt = fmt.lower()
     target = project.exports_dir / f"{stem}.{fmt}"
+    if fmt == "glb":
+        export_glb(target, names=objects)
+        return {"path": str(target), "bytes": target.stat().st_size}
+    ensure_object_mode()
     selection = bool(objects)
     if selection:
         for o in scene().objects:
             o.select_set(o.name in objects)
     with op_ctx():
-        if fmt == "glb":
-            bpy.ops.export_scene.gltf(filepath=str(target), export_format="GLB", use_selection=selection,
-                                      export_apply=True)
-        elif fmt == "obj":
+        if fmt == "obj":
             bpy.ops.wm.obj_export(filepath=str(target), export_selected_objects=selection)
         elif fmt == "stl":
             bpy.ops.wm.stl_export(filepath=str(target), export_selected_objects=selection)

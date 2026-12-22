@@ -8,6 +8,7 @@ import { mk, loadVersion, root } from './scene.js';
 import { applyLook } from './look.js';
 
 export function setMode(mode) {
+  const changeSource = (ui.mode === 'full') !== (mode === 'full');
   ui.mode = mode;
   document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
   $('bannerWatch').hidden = mode !== 'watch';
@@ -19,7 +20,8 @@ export function setMode(mode) {
   applyLook();
   for (const fn of hooks.mode || []) fn(mode);
   // Watch follows the agent; Full Mode edits what is in Blender NOW, so both show the current state
-  if ((mode === 'watch' || full) && ui.state?.active && ui.viewing !== ui.state.active) loadVersion(ui.state.active);
+  const target = (mode === 'watch' || full) ? ui.state?.active : ui.viewing;
+  if (target && (changeSource || ui.viewing !== target)) loadVersion(target);
   fullNote();
 }
 

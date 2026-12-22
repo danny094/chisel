@@ -7,6 +7,7 @@ import time
 
 import bpy
 
+from .glb_copy import export_glb, preserve_context
 from .base import ToolError, ensure_object_mode, mesh_objects, op_ctx
 from .inspect import quick_stats
 from .owner import claim_scene, require_scene
@@ -17,6 +18,11 @@ MILESTONE_TOOLS = {None, "build", "asset_generate", "version_checkpoint", "proje
                    "rig_biped", "animate_walk"}
 
 
+def _export_preview(path):
+    export_glb(path, preview=True)
+
+
+@preserve_context()
 def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milestone=None, claim=False):
     """claim=True: the scene in Blender becomes this project's even if it came from elsewhere (a new
     project, or the person chose 'Use this scene'). Otherwise a foreign scene is refused, never saved."""
@@ -30,12 +36,13 @@ def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milest
         saved = bpy.ops.wm.save_as_mainfile(filepath=str(folder / "scene.blend"), copy=True, check_existing=False)
         if "FINISHED" not in saved:
             raise ToolError("Blender did not save the checkpoint")
-    with op_ctx(), mask_objects.hidden_masks():  # the viewer draws the person's masks itself
-        exported = bpy.ops.export_scene.gltf(filepath=str(folder / "model.glb"), export_format="GLB",
-                                  use_selection=False, use_visible=True, export_apply=True, export_yup=True,
-                                  export_animations=True)  # hidden objects (e.g. a bake source) stay out of the viewer
-        if "FINISHED" not in exported:
-            raise ToolError("Blender did not export the checkpoint")
+        # History renders the actual checkpoint. Full mode draws live masks
+        # separately, so its reference surface must never include those cages.
+        masks = [o.name for o in bpy.context.scene.objects if mask_objects.is_mask(o) and o.visible_get()]
+        _export_preview(folder / "model.glb")
+        if masks:
+            with mask_objects.hidden_masks():
+                _export_preview(folder / "edit.glb")
     if thumbnail and mesh_objects():
         try:
             render_views(["three_quarter"], 360, 225, folder / "thumb.png", style="studio")
@@ -51,6 +58,8 @@ def checkpoint(project, label, author="agent", tool=None, thumbnail=True, milest
         "kind": "milestone" if (milestone if milestone is not None
                                 else (author == "user" or tool in MILESTONE_TOOLS)) else "step",
     }
+    if masks:
+        meta["preview_masks"] = masks
     # which objects this step holds and which it added: the viewer puts eye and delete on rows that added some
     names = sorted(o.name for o in mesh_objects())
     if len(names) <= 500:  # a scatter of thousands of stones would bloat state.json: then no list
@@ -86,7 +95,10 @@ def user_delete(project, names):
             raise ToolError(f"No object '{name}' in the scene (it may be gone already, reload the viewer)")
         if mask_objects.is_mask(obj):
             raise ToolError(f"'{name}' is a mask: delete it in Full mode under Layers")
+        from ..sculpt_strand import _outputs
         for o in [obj, *obj.children_recursive]:
+            if o.type=='MESH' and _outputs(o.name):
+                raise ToolError("Resolve attached strands before deleting this object.")
             if o not in doomed:
                 doomed.append(o)
     gone = [o.name for o in doomed]
@@ -110,6 +122,12 @@ def version_restore(project, vid):
     with op_ctx():
         bpy.ops.wm.open_mainfile(filepath=str(working))
     claim_scene(project)
+    from .. import sculpt_masks
+    sculpt_masks.restore_ids(project, vid)
+    from .. import sculpt_handoff
+    from .. import sculpt_lifecycle
+    sculpt_lifecycle.restore(project,vid)
+    sculpt_handoff.restore(project,vid)
     for ref in project.references():  # references added after that version still belong in the scene
         if ref.get("view"):
             try:
@@ -119,6 +137,7 @@ def version_restore(project, vid):
     try:  # folders and masks live in the project, not in a version: put them back as they are now
         from .. import mask_objects
         mask_objects.sync(project)
+        sculpt_masks.restore_ids(project, vid)
     except Exception as error:
         print("Chisel: mask sync after restore failed:", error)
     project.set_active(vid)

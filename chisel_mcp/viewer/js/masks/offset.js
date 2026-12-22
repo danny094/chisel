@@ -23,7 +23,7 @@ export function withPull(material) {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uMaskPull = pullUniform;
     shader.vertexShader = 'uniform float uMaskPull;\n' + shader.vertexShader.replace('#include <project_vertex>',
-      '#include <project_vertex>\n\tmvPosition.xyz *= 1.0 - uMaskPull;\n\tgl_Position = projectionMatrix * mvPosition;');
+      '#include <project_vertex>\n\tif (projectionMatrix[3][3] == 0.0) mvPosition.xyz *= 1.0 - uMaskPull; else mvPosition.z *= 1.0 - uMaskPull;\n\tgl_Position = projectionMatrix * mvPosition;');
   };
   material.customProgramCacheKey = () => 'chisel-mask-pull';
   return material;

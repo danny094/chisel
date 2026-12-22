@@ -14,16 +14,17 @@ import { awaitMaskSaves } from '../masks/save.js';
 import { mk } from '../scene.js';
 import { exitSculpt } from '../sculpt/ui.js';
 import { sc } from '../sculpt/state.js';
+import { clearSwitchError, showSwitchError } from './switcherror.js';
 import { confirmDelete } from './confirm.js';
 import { load, post, st } from './data.js';
 
-async function readyToSwitch() {
+async function readyToSwitch(onError = showError) {
   if (mk.creating || mk.modal || mk.drag || mk.objModal || gl.draft || gl.drag) {
-    showError('Laufende Maskenbearbeitung zuerst bestätigen oder abbrechen.');
+    onError('Laufende Maskenbearbeitung zuerst bestätigen oder abbrechen.');
     return false;
   }
   try { await awaitMaskSaves(); }
-  catch (err) { showError(err.message); return false; }
+  catch (err) { onError(err.message); return false; }
   return !sc.on || exitSculpt();
 }
 
@@ -33,8 +34,9 @@ async function reload() {
 }
 
 export async function openProject(name) {
+  clearSwitchError();
   if (name !== st.data?.current) {
-    if (!(await readyToSwitch()) || !(await switchProject(name, false))) return;
+    if (!(await readyToSwitch(showSwitchError)) || !(await switchProject(name, false, showSwitchError))) return;
   }
   setWorkspace('3d');
   st.close();
@@ -50,7 +52,9 @@ function freeName() {
 
 // way: 'edit', 'retopo', 'sculpt' (sculpt studio with its start card) or 'ai' (the agent works: image and 3D)
 export async function newProject(way) {
-  if (!(await readyToSwitch()) || !(await switchProject(freeName(), true))) return;
+  clearSwitchError();
+  if (!(await readyToSwitch(showSwitchError)) || !(await switchProject(freeName(), true, showSwitchError))) return false;
+  document.getElementById('startNewDialog').close();
   st.close();
   try {
     await switchMode(way === 'ai' ? 'watch' : 'full');

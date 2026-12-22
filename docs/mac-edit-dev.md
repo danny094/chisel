@@ -4,13 +4,13 @@ For the Core overview, start with the [README](../README.md) and [review summary
 
 ## Build and test
 
-For an internal Core ZIP, use Python 3.11+ and Blender's Extension Builder. From the repository root, ensure `dist/` exists. Set `DEV_VERSION` to an unused development version matching the intended source and `BLENDER` to the executable path.
+For an internal Core ZIP, use Python 3.11+ and Blender's Extension Builder. From the repository root, ensure `dist/` exists. Set `DEV_VERSION` to the source manifest version (currently `0.44.0-dev.28`) and `BLENDER` to the executable path.
 
 ```sh
 python3 tools/build_core.py "$DEV_VERSION" --blender "$BLENDER"
 ```
 
-To build the 0.43.0 source locally, run `python3 tools/build_core.py 0.43.0 --stable --blender "$BLENDER"`. The stable version must match the manifest and changelog. Both paths refuse an existing output file.
+To build 0.43.0, use the [0.43 source tree](https://github.com/danny094/chisel/tree/0.43) and run `python3 tools/build_core.py 0.43.0 --stable --blender "$BLENDER"`. The stable version must match the manifest and changelog. Both paths refuse an existing output file.
 
 The recipe stages Core, checks its MCP catalog, calls Blender and compares the archive against the staged files before writing to `dist/`. Do not publish a development archive.
 

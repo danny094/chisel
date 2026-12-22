@@ -171,7 +171,7 @@ class App:
             try:
                 dispatch.call(mask_objects.sync, project, timeout=60)
             except Exception as error:
-                raise ValueError(mask_objects.sync_failure(error)) from error
+                raise ValueError(f"Blender-Synchronisierung fehlgeschlagen. {error}") from error
             try:
                 changed = dispatch.call(scene_fingerprint, timeout=120) != project.saved_fp
             except Exception:
@@ -558,7 +558,11 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/folders":
             return self._send(200, {"folders": self.app.project.folders()})
         if path == "/api/masks":
-            return self._send(200, {"masks": self.app.project.masks()})
+            from . import wire_edges
+            try:
+                return self._send(200, {"masks": dispatch.call(wire_edges.observe, self.app.project, timeout=30)})
+            except Exception as error:
+                return self._error(409, str(error))
         if path == "/api/masks/uv":  # the masks unwrapped by Blender (the viewer's UV view), read only
             from . import mask_uv
             ids = [i for i in (query.get("masks", [""])[0] or "").split(",") if re.fullmatch(r"m\d{4}", i)]
@@ -648,7 +652,13 @@ class Handler(BaseHTTPRequestHandler):
                               headers={"Cache-Control": "private, max-age=300"})
         match = re.fullmatch(r"/api/versions/(v\d{4})/(model\.glb|thumb\.png)", path)
         if match:
-            file = self.app.project.version_file(match.group(1), match.group(2))
+            project = self.app.project
+            if "scope" in query and query["scope"][0] != project.reference_scope:
+                return self._error(409, "Project changed")
+            vid, name = match.groups()
+            if name == "model.glb" and query.get("view") == ["edit"] and (project.version(vid) or {}).get("preview_masks"):
+                name = "edit.glb"
+            file = project.version_file(vid, name)
             if file is None:
                 return self._error(404, "Not found")
             kind = "model/gltf-binary" if file.suffix == ".glb" else "image/png"
@@ -737,6 +747,9 @@ class Handler(BaseHTTPRequestHandler):
             from . import start_routes
             if start_routes.route(self, "POST", path, None, body):
                 return
+        if path == "/api/rig":
+            from . import rig_studio
+            return rig_studio.route(self, body)
         if path.startswith("/api/sculpt/"):  # Sculpt mode: the brushes run in the viewer, Blender gets the result
             from . import sculpt_routes
             if sculpt_routes.route(self, "POST", path, None, body):
@@ -744,6 +757,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/downloads", "/api/downloads/cancel", "/api/setup/open"):
             return self._downloads_post(path, body)
         project = self.app.project
+        if path in ("/api/folders", "/api/masks") and "scope" in body and body["scope"] != project.reference_scope:
+            return self._error(409, "Project changed")
         if path == "/api/references/layout":
             from . import reference_layout
             try:
@@ -804,10 +819,18 @@ class Handler(BaseHTTPRequestHandler):
                                         body.get("faces"), body.get("mir"), body.get("mirror", False),
                                         body.get("rigid"), body.get("planes"), body.get("cut_verts"), body.get("form_rules"),
                                         body.get("modifiers"), body.get("smooth"), body.get("space") is True,
-                                        body.get("face_groups"), body.get("object_origin"), body.get("object_rotation"))
+                                        body.get("face_groups"), body.get("object_origin"), body.get("object_rotation"), body.get("wires"))
             except ValueError as error:
                 return self._error(400, str(error))
             return self._send(201, self._with_sync(mask))
+        if path == "/api/masks/starter/undo":
+            if body.get("project") != project.name:
+                return self._error(409, "Project changed")
+            try:
+                result = project.undo_starter(body.get("folder"), body.get("mask"), body.get("revision"))
+            except ValueError as error:
+                return self._error(409, str(error))
+            return self._send(200, self._with_sync(result))
         if path == "/api/masks/preset":
             from .mask_preset import replace_patch
             try:
@@ -850,6 +873,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, dispatch.call(mask_automerge.plan, project, body, timeout=15))
             except Exception as error:
                 return self._error(409, str(error))
+        if path == "/api/masks/mirror":
+            from . import mask_mirror
+            if not isinstance(body, dict):
+                return self._error(400, "mirror_stale")
+            try:
+                result = dispatch.call(mask_mirror.evaluate, project, body, timeout=30)
+            except ValueError as error:
+                return self._error(400, str(error))
+            return self._send(200, self._with_sync(result) if "accept" in body else result)
         if path == "/api/masks/bevel":  # bevel modifiers by Blender (preview / Anwenden); stores nothing
             from . import mask_bevel
             try:
@@ -998,6 +1030,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, self._with_sync({"deleted": gone})) if gone else self._error(404, "Not found")
         match = re.fullmatch(r"/api/masks/(m\d{4})", path)
         if match:
+            part=self.app.project.mask(match.group(1))
+            if part and part.get('space') and part.get('face_groups') is not None:
+                from .sculpt_lifecycle import delete_edit
+                try:
+                    res=dispatch.call(delete_edit,self.app,self.app.project,match.group(1),timeout=300)
+                    return self._send(200,res)
+                except Exception as error:
+                    return self._error(409,str(error))
             if self.app.project.delete_mask(match.group(1)):
                 return self._send(200, self._with_sync({"deleted": match.group(1)}))
             return self._error(404, "Not found")

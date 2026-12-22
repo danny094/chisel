@@ -7,7 +7,7 @@ from uuid import uuid4
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 from .ops.base import ensure_object_mode
@@ -27,8 +27,8 @@ SOURCE = "chisel_strand_source"
 STRAND_ID = "chisel_strand_id"
 
 
-def surface(name):
-    obj = target(name)  # refuses a strand mesh itself
+def surface(name, project=None, *, verified=None):
+    obj = verified if verified is not None else target(name, project)
     if any(m.show_viewport for m in obj.modifiers):
         raise ValueError("Strang unterstützt auf dem Basisobjekt keine aktiven Ansichts-Modifier.")
     pos, triangles, transform = surface_arrays(obj)
@@ -47,9 +47,27 @@ def meshes():
     return dict(meshes=sorted(o.name for o in bpy.context.scene.objects if o.type == "MESH" and o.get(GRAPH)))
 
 
-def _outputs(name):
+TARGET = 'chisel_strand_target'
+
+def owner(out, original=None):
+    key = out.get(TARGET)
+    if not key:
+        # Legacy records predate stable IDs. A name alone is never a binding.
+        old = bpy.context.scene.objects.get(out.get(SOURCE) or '')
+        if old and old.type == 'MESH' and not old.get(GRAPH):
+            if original and original[0] == old and original[1] == out.get(BINDING):
+                return old
+            if surface_key(*surface_arrays(old)) == out.get(BINDING):
+                return old
+        return None
+    found = [o for o in bpy.context.scene.objects if o.get('chisel_sculpt_uuid') == key]
+    return found[0] if len(found)==1 else None
+
+def _outputs(name, original=None):
     return sorted((o for o in bpy.context.scene.objects
-                   if o.type == "MESH" and o.get(SOURCE) == name and o.get(GRAPH)),
+                   if o.type == "MESH" and o.get(GRAPH) and (
+                       (not name and o.get(PLANE)) or
+                       (name and (base := owner(o, original)) and base.name == name))),
                   key=lambda o: o.name.casefold())
 
 
@@ -84,11 +102,29 @@ def _opened(project, current, out):
     return (graph,True,True) if graph is not None else (json.loads(out[GRAPH]),False,False)
 
 
-def state(project, name, strand=None):
+PLANE = "chisel_free_plane"
+
+
+def work_surface(project, name, strand, size):
+    if name:
+        return surface(name, project)
+    # Camera-independent vertical plane through project zero. No guide mesh in Blender.
+    if strand and strand != "new":
+        size = _select(_outputs(""), strand)[PLANE]
+    scale = float(size)
+    if not 1.e-6 < scale < 1.e6:
+        raise ValueError("Invalid work plane size")
+    r = 4 * scale
+    return (None, f"XZ:{scale.hex()}", scale,
+            np.array([[-r,-r,0],[r,-r,0],[r,r,0],[-r,r,0]]),
+            np.array([[0,1,2],[0,2,3]]))
+
+
+def state(project, name, strand=None, size=None):
     require_scene(project)
-    current = surface(name)
+    current = work_surface(project,name,strand,size)
     obj,key,scale,_,_ = current
-    outputs = _outputs(obj.name)
+    outputs = _outputs(name)
     out = opened = None
     if strand is None:
         # The first strand that still fits; a stale one never blocks starting a new strand.
@@ -103,7 +139,7 @@ def state(project, name, strand=None):
     graph,valid,recovered = opened or (None,True,False)
     return dict(graph=graph,mesh=out.name if out else None,valid=valid,recovered=recovered,
                 stale=strand is None and bool(outputs) and out is None,
-                binding=key,scale=scale,version=project.state.get("active"),
+                binding=key,scale=scale,free=obj is None,uid=obj.session_uid if obj else None,version=project.state.get("active"),
                 strand=_id(out) if out else None,strands=_listing(outputs))
 
 
@@ -296,7 +332,7 @@ def snapshot(obj):
     if not _outputs(obj.name):
         return None
     try:
-        return surface(obj.name)
+        return surface(obj.name, verified=obj)
     except ValueError:
         return None
 
@@ -304,11 +340,11 @@ def snapshot(obj):
 def follow_surface(obj, changes, original=None, *, remesh_from=None, voxel=None):
     """Carry every strand of obj onto its changed surface (sculpt, remesh). A strand that cannot follow stays
     as it was and only gives a warning: it never blocks other tools. original = snapshot() before a brush."""
-    outputs = _outputs(obj.name)
+    outputs = _outputs(obj.name,original)
     if not outputs:
         return None
     try:
-        current = surface(obj.name)
+        current = surface(obj.name, verified=obj)
     except ValueError:
         return FOLLOW_WARNING
     warning = None
@@ -367,11 +403,14 @@ def save(project, body):
     require_scene(project)
     if project.state.get("active") != body.get("version"):
         raise ValueError("Die Szene wurde geändert. Strang neu öffnen.")
-    current = surface(body.get("object"))
+    name = body.get("object")
+    current = work_surface(project,name,body.get("strand"),body.get("scale"))
     obj,key,scale,pos,tris = current
     if "strand" not in body:
         raise ValueError("Wähle einen vorhandenen oder neuen Strang.")
-    outputs = _outputs(obj.name)
+    if obj and body.get('uid',obj.session_uid)!=obj.session_uid:
+        raise ValueError("Target changed. Reopen Strand.")
+    outputs = _outputs(name)
     strand = body["strand"]
     old = None if strand is None else _select(outputs,strand)
     if key != body.get("binding"):
@@ -385,24 +424,42 @@ def save(project, body):
     previous = old.data if old else None
     before = old.get(GRAPH) if old else None
     before_binding = old.get(BINDING) if old else None
-    out = old or bpy.data.objects.new(_new_name(obj.name,outputs),mesh)
+    out = old or bpy.data.objects.new(_new_name(name or "XZ",outputs),mesh)
     if not old:
         bpy.context.scene.collection.objects.link(out)
-        out.matrix_world = obj.matrix_world.copy()
+        out.matrix_world = obj.matrix_world.copy() if obj else Matrix.Rotation(1.5707963267948966,4,"X")
     else:
         out.data = mesh
         for material in previous.materials:
             mesh.materials.append(material)
-    out[SOURCE] = obj.name
+    former = dict((k,out.get(k)) for k in (SOURCE,TARGET))
+    assigned = obj and not obj.get('chisel_sculpt_uuid')
+    if obj:
+        if assigned:
+            obj['chisel_sculpt_uuid'] = uuid4().hex
+        out[TARGET] = obj['chisel_sculpt_uuid']
+    else:
+        out[PLANE] = scale
+    out[SOURCE] = name
     # Existing IDs (including legacy IDs) persist across normal edits and renames after the first write.
     before_id = out.get(STRAND_ID)
     out[STRAND_ID] = _id(out) if old else uuid4().hex
     out[BINDING] = key
     out[GRAPH] = json.dumps(graph, ensure_ascii=False, separators=(",", ":"))
+    from . import sculpt_guard
+    history = sculpt_guard.history(project)
     try:
         meta = checkpoint(project, out.name, author="user", tool="viewer_strand", thumbnail=False)
     except Exception:
+        if sculpt_guard.publication_uncertain(project,history):
+            raise ValueError(sculpt_guard.UNCERTAIN)
+        if assigned:
+            del obj['chisel_sculpt_uuid']
         if old:
+            for k,v in former.items():
+                if v is None:
+                    if k in out: del out[k]
+                else: out[k] = v
             out.data = previous
             out[GRAPH] = before
             if before_id is None:
@@ -419,4 +476,4 @@ def save(project, body):
         raise
     if previous and previous.users == 0:
         bpy.data.meshes.remove(previous)
-    return dict(version=meta["id"],mesh=out.name,strand=_id(out),strands=_listing(_outputs(obj.name)))
+    return dict(version=meta["id"],mesh=out.name,strand=_id(out),strands=_listing(_outputs(name)))

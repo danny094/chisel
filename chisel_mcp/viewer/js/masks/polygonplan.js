@@ -35,7 +35,7 @@ export function polygonPlan(key,m,sel,options) {
   // Both operations append only. A free face tag is not a plane constraint.
   if (border) {
     if (!freeMesh(m) || sel?.mode!=='e' || !sel.selected.size || sel.loose?.size ||
-        pairedBorder(m,sel) || ruledBorder(m,sel)) return null;
+        borderRestriction(m,sel)) return null;
   } else if (key==='dissolve') {
     if (!freeMesh(m) || sel?.mode!=='f' || !sel.selected.size || sel.loose?.size ||
         m.smooth || m.straight || m.rigid?.some(i=>i>=0) || m.form_rules) return null;
@@ -63,13 +63,20 @@ function ruledBorder(m,sel) {
     r.planes.flat().some(i=>m.faces[i].some(v=>verts.has(v)));
 }
 
-export function borderHint(m,sel) {
+export function borderRestriction(m,sel) {
   if (sel?.mode!=='e' || !sel.selected.size) return '';
   if (!m.space || !m.grouped) return 'Freies Polygonnetz erforderlich. Bei Retopo mit F auf den Lochrand zeigen.';
   if (sel.loose?.size) return 'Nur die Kanten des Lochrands wählen.';
   if (pairedBorder(m,sel)) return 'Der Rand hat gespeicherte Spiegelpartner. Einseitiges Füllen ist gesperrt.';
   if (ruledBorder(m,sel))
     return 'Rand durch Bindung, Schnitt oder Formregel geschützt.';
+  return '';
+}
+
+export function borderHint(m,sel) {
+  if (sel?.mode!=='e' || !sel.selected.size) return '';
+  const restricted=borderRestriction(m,sel);
+  if (restricted) return restricted;
   const edges=incidence(m.faces), border=[];
   for (const id of sel.selected) {
     const uses=edges.get(id);

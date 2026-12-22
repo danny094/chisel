@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { aids, unitRatio } from './rulerstate.js';
 // Copyright (C) 2026 danny and Chisel contributors
 // Numeric keystrokes for the current transform. Inset keeps its existing number parser.
 // Free faces need no projection in space. Keep numeric input off for protected
 // points and when a changing proportional radius could reach a plane or chain.
-function scaleAllowed(md) {
-  if (md.kind!=='scale' && md.kind!=='rotate') return false;
+function rulesAllowNumber(md) {
   const {planes,lines}=md.m.form_rules;
+  // Free-face annotations survive ordinary polygon edits. They constrain no points.
+  if (md.kind==='grab') return !planes.length && !lines.length;
+  if (md.kind!=='scale' && md.kind!=='rotate') return false;
   if (!planes.length && !lines.length) return true;
   if (md.influence || !md.idx?.length) return false;
   const moving=new Set(md.idx);
@@ -15,7 +18,7 @@ function scaleAllowed(md) {
 
 export function editableMeasure(md, row=false) {
   const m=md?.m;
-  if (!m?.space || !m.grouped || m.mirror || (m.form_rules && !scaleAllowed(md)) || m.smooth || m.straight ||
+  if (!m?.space || !m.grouped || m.mirror || (m.form_rules && !rulesAllowNumber(md)) || m.smooth || m.straight ||
       m.rigid?.some(i=>i>=0) || md.fromDrag || md.reference || md.follow ||
       md.pickingBase || md.pickingPlane || md.pickingDirection || md.confirming) return false;
   return md.kind==='scale' || md.kind==='rotate' || (md.kind==='grab' && (row || !!md.axis)) ||
@@ -56,7 +59,7 @@ export function enterNumber(md,e,allowed=editableMeasure(md)) {
   const value=Number(text);
   const scale=md.kind==='scale';
   md.incomplete=!Number.isFinite(value) || (scale && value<=0) ||
-    (md.kind==='extrude' && value<.01);
-  md.exact=md.incomplete ? null : md.sign*value/(scale?1:md.kind==='rotate'?180/Math.PI:1000);
+    (md.kind==='extrude' && value<.00001*unitRatio());
+  md.exact=md.incomplete ? null : md.sign*value/(scale?1:md.kind==='rotate'?180/Math.PI:md.part?1000:unitRatio());
   return true;
 }

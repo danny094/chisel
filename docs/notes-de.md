@@ -8,7 +8,7 @@
 
 [English](../README.md) · [Änderungen und Prüfstand](release-review.md) · [Änderungen](../CHANGELOG.md)
 
-> **Versionsstand** – Diese Anleitung beschreibt den **Quellstand Chisel Core 0.43.0**. Das ZIP für 0.43.0 ist noch nicht auf GitHub veröffentlicht. Für die öffentliche [Version 0.42.0](https://github.com/danny094/chisel/releases/tag/0.42.0) gibt es eine [eigene Anleitung](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core enthält keine Einrichtung für Bild- oder 3D-Generatoren.
+> **Entwicklungsstand 0.44.0-dev.28** · Die [Änderungen](../CHANGELOG.md#unreleased) gehören zum Entwicklungszweig. Für die veröffentlichte Version gibt es [Chisel Core 0.43.0](https://github.com/danny094/chisel/releases/tag/0.43) und die [passende Anleitung](https://github.com/danny094/chisel/blob/0.43/docs/notes-de.md). Vor dem Testen eine Kopie des Projektordners anlegen.
 
 ## Vom Start bis zum ersten Würfel
 
@@ -41,10 +41,11 @@ Wir haben die integrierte Bild- und 3D-Generierung vorerst aus Core herausgenomm
 
 - **Objekt** zum Auswählen und Positionieren ganzer Teile.
 - **Edit** für freie Polygonnetze, Extrusion, Ringschnitte und das Isolieren von Flächengruppen.
-- **Sculpt** zum Formen eines geeigneten Netzes oder einer neuen Grundform. Die temporäre Schutzmaske begrenzt Pinselstriche.
+- **Sculpt** zum Formen eines geeigneten Netzes oder einer neuen Grundform. Mehrere benannte Masken können gleichzeitig vor Pinselstrichen schützen.
+- **Rig** zum Aufbauen von Gelenkketten und Testen von Posen.
 - **Retopo** für Quads auf einem Referenznetz. Bestehende Retopo-Masken bleiben an ihre Vorlage gebunden.
 
-Der Moduswechsel wandelt ein Kontrollgitter nicht automatisch in ein Sculpt-Netz um.
+Edit und Sculpt arbeiten bei geeigneten Objekten am selben Netz. Der Moduswechsel erhält die Topologie. Beim Verbinden bleiben die ursprünglichen Flächen erhalten. Ein ausdrücklich gewählter Voxel-Remesh baut die Oberfläche neu auf.
 
 ## In Blender weiterarbeiten
 

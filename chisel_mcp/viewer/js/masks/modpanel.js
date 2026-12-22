@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
+import { innerMiterButton } from './bevelcorner.js';
 import { syncMirror } from './mirrorpanel.js';
 import { changingGeometry, freeMesh } from './workmode.js';
 import { readGroups } from './facegroups.js';
@@ -9,6 +10,7 @@ import { readGroups } from './facegroups.js';
 import { $ } from '../core.js';
 import { mk, toThree } from '../scene.js';
 import { maskStatus, setSelMode, updateMaskBar } from './bar.js';
+import { bevelScope, rowInScope } from './bevelscope.js';
 import { preserveBevel } from './editguard.js';
 import { pushHistory, snapshot } from './edit.js';
 import { bevelCage, trackMods } from './modifiers.js';
@@ -50,7 +52,7 @@ function busy(m) {
   return true;
 }
 function change(m, fn, text) {
-  if (busy(m)) return;
+  if (busy(m)) return false;
   const before = snapshot(m);
   fn(m.modifiers);
   m.modifiers = m.modifiers.filter((x) => x.edges.length);
@@ -64,6 +66,9 @@ async function applyMod(m, i) {
   const mod = m.modifiers[i];
   if (mod.show === false || !previewReady(m)) {
     maskStatus('Zum Anwenden den Bevel einblenden und die Vorschau abwarten.',true); return;
+  }
+  if (m.isolation && !rowInScope(m,mod)) {
+    maskStatus('Dieser Modifier enthält ausgeblendete Kanten. Erst alles zeigen.',true); return;
   }
   const shown = evaluated(m);
   let r;
@@ -97,6 +102,10 @@ async function applyMod(m, i) {
     } catch (err) { maskStatus(err.message,true); return; }
     if (busy(m) || evaluated(m) !== shown || !previewReady(m)) return;
   }
+  const scope=m.isolation && bevelScope(m,r,[mod]);
+  if (m.isolation && (!scope || !scope.strips.length || scope.strips.length!==r.bevel_faces.length)) {
+    maskStatus('Bevel-Zuordnung unklar. Vorschau verworfen.',true); return;
+  }
   if (m.edit_guard) {
     if (!preserveBevel(m,r)) { maskStatus('Geschützte Geometrie betroffen. Aktion abgebrochen.',true); return; }
     m.edit_guard={groups:m.edit_guard.groups,edges:m.edit_guard.edges.map(e=>e.map(i=>r.vmap[i]))};
@@ -110,10 +119,11 @@ async function applyMod(m, i) {
   remapSmooth(m, r.vmap);
   trackMods(m);
   trackRules(m, snapshot(m));
+  if (scope) before.bevelGroups=[...m.isolation.groups];
   pushHistory(m, before);
   clearElements(); mk.selPts.clear();
   mk.dirty.add(m.id);
-  if (!saveMask(m,{}, {topologyOnly:true,vertexMap:r.vmap})) return;
+  if (!saveMask(m,{}, {topologyOnly:true,vertexMap:r.vmap,bevel:scope && {result:r,row:mod}})) return;
   maskStatus(`Bevel angewendet: ${r.bevel_faces.length} neue Flächen im Gitter (frei, sie behalten ihre Rundung).`);
 }
 
@@ -165,7 +175,11 @@ function row(m, mod, i) {
   del.onclick = () => change(m, (ms) => { ms.splice(i, 1); }, 'Bevel entfernt.');
   const mm = document.createElement('span'); mm.className = 'muted'; mm.textContent = 'mm';
   const sg = document.createElement('span'); sg.className = 'muted'; sg.textContent = 'Seg.';
-  el.append(eye, name, width, mm, segs, sg, apply, del);
+  const corner = innerMiterButton(mod.miter_inner, value => {
+    if (m.modifiers[i] !== mod) return false;
+    return change(m, ms => { ms[i].miter_inner = value; });
+  }, 'btn btn-small');
+  el.append(eye, name, width, mm, segs, sg, corner, apply, del);
   return el;
 }
 

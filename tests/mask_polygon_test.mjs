@@ -119,7 +119,10 @@ for (const out of [joined,filled]) {
     assert.equal(a.a,b.b); assert.equal(a.b,b.a);
   }
 }
-assert.equal(plan(gap,'fill',rim.slice(1)),null);
+// F also closes the unambiguous three-edge path using its existing fourth edge.
+const partial = run('fill',gap,rim.slice(1));
+assert.equal(partial.faces.length,16);
+assert.deepEqual(new Set(partial.faces.at(-1)),new Set(filled.faces.at(-1)));
 assert.equal(plan(gap,'fill',['0,1','1,6','5,6','0,5']),null);
 const outer=[...incidence(shape('plane').faces)].filter(([,v])=>v.length===1).map(([k])=>k);
 assert.equal(plan(shape('plane'),'fill',outer),null);
@@ -141,7 +144,7 @@ for (const extra of [{mirror:true},{modifiers:[{type:'bevel',edges:[[0,1]],show:
   assert.deepEqual(result.form_rules,m.form_rules);
   assert.equal(JSON.stringify(m),before);
   assert.ok(plan(m,'bridge',banks));
-  assert.equal(plan(m,'fill',rim.slice(1)),null);
+  assert.ok(plan(m,'fill',rim.slice(1)));
   m.rigid=m.v.map((_,i)=>i===0 ? 0 : -1);
   m.cutVerts=new Set([20]);
   assert.ok(plan(m,'fill',rim));

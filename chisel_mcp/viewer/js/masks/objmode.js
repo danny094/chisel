@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import { $, api, fmtNum, hooks, isTyping, ui } from '../core.js';
+import { clearPart, pickPart, partHistory } from './sculptobject.js';
 import { gl } from '../guides/state.js';
 import { paint } from '../paint.js';
 import { camera, fovScale, maskGroup, mk, renderer, root, vp } from '../scene.js';
@@ -25,11 +26,12 @@ function canChooseMask() {
 export function preparingMask() {
   return ui.mode === 'full' && !!mk.prepareMask && !mk.sel && !mk.creating && !paint.on && !gl.on;
 }
-export function objectMode() { return !mk.sculpting && canChooseMask() && !preparingMask(); }
+export function objectMode() { return !mk.rigging && !mk.sculpting && canChooseMask() && !preparingMask(); }
 export const chosen = () => [...mk.objSel].map(maskById).filter(Boolean);
 
 export function setObjSel(ids, active = ids[ids.length - 1] ?? null) {
   if (preparingMask() && maskById(active)) { selectMask(active); return; }
+  clearPart();
   mk.objSel = new Set(ids);
   mk.active = active != null && mk.objSel.has(active) ? active : null;
   for (const m of mk.list) mk.dirty.add(m.id);
@@ -48,6 +50,10 @@ export function toggleObj(id) {
 }
 
 export function editActive(requested) {
+  if(mk.nativePart && requested!=='retopo'){
+    hooks.editNativePart?.(mk.nativePart.info.object);
+    return;
+  }
   const active = mk.sel ?? mk.active ?? (mk.objSel.size === 1 ? [...mk.objSel][0] : null);
   const {mode,id} = editTarget(mk.list, active, requested);
   if (id != null) {
@@ -123,7 +129,14 @@ window.addEventListener('pointerup', (e) => {  // a click (not a drag: dragging 
   if (!d || !objectMode() || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > 4) return;
   const m = pickMask(e);
   const add = e.shiftKey || e.ctrlKey || e.metaKey;
-  if (!m) { if (!add && mk.objSel.size) setObjSel([]); return; }
+  if (mk.partSaving) return;
+  if (!m) {
+    if (!add) {
+      setObjSel([]);
+      pickPart(e,updateMaskBar);
+    }
+    return;
+  }
   if (add) toggleObj(m.id); else setObjSel([m.id], m.id);
 });
 vp.addEventListener('dblclick', (e) => {  // a double click on a mask edits it straight away
@@ -150,6 +163,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.target.closest?.('.side, #objectParts')) return;  // the layer list has its own keys
   if (e.altKey && e.code === 'KeyA') { e.preventDefault(); setObjSel([]); return; }
+  if (mk.partSaving) return;
+  if (ctrl && (k==='y' || (k==='z' && e.shiftKey)) && mk.partRedo.length) {
+    e.preventDefault(); partHistory(true,updateMaskBar); return;
+  }
   if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); undoObj(); return; }
   if (ctrl && k === 'j') { e.preventDefault(); joinChosen(); return; }
   if (ctrl && k === 'm') { e.preventDefault(); mirrorChosen(); return; }
@@ -157,7 +174,7 @@ window.addEventListener('keydown', (e) => {
   if (ctrl || e.altKey) return;
   if (k === 'a') { e.preventDefault(); setObjSel(mk.list.filter((m) => mk.views.get(m.id)?.visible).map((m) => m.id), mk.active); return; }
   if ((k === 'x' || e.key === 'Delete') && mk.objSel.size && !gl.sel) { e.preventDefault(); deleteMasks(chosen()); return; }
-  if (!mk.objSel.size || gl.sel) return;
+  if ((!mk.objSel.size && !(mk.nativePart && (k==='g' || k==='s'))) || gl.sel) return;
   const act = { g: () => startObjTransform('grab'), r: () => startObjTransform('rotate'), s: () => startObjTransform('scale'), m: openFolderMenu }[k];
   if (act) { e.preventDefault(); act(); }
 });
@@ -167,12 +184,19 @@ export function updateObjBar(on) {
   $('maskObjBar').hidden = !on;
   const preparing = on && preparingMask();
   $('maskObjTools').hidden = !on || preparing;
+  if (!on || preparing) clearPart();
   if (!on) { $('maskFolderMenu').hidden = true; return; }
   const ms = chosen();
   const active = maskById(mk.active) || ms[0];
   $('objBarDot').style.background = active ? active.color : 'transparent';
   $('objBarTitle').textContent = !ms.length ? 'Keine Maske gewählt' : ms.length === 1 ? ms[0].name : `${ms.length} Masken`;
   $('objBarTip').textContent = preparing ? 'Zum Starten im Ordner auf + klicken' : ms.length ? '' : 'Klick auf eine Maske wählt sie';
+  $('maskObjBar').classList.toggle('sculpt-part',!!mk.nativePart);
+  if (mk.nativePart) {
+    $('objBarTitle').textContent = mk.nativePart.info.object;
+    $('objBarDot').style.background = '#ff923f';
+    $('objBarTip').textContent = 'Sculpt';
+  }
   $('objFolder').disabled = !ms.length;
   $('objJoin').disabled = !!mk.joinPending || ms.length < 2;
   $('objJoin').title = active && ms.length > 1 ? `Mit „${active.name}“ verbinden` : 'Mindestens zwei Masken wählen';
@@ -180,12 +204,13 @@ export function updateObjBar(on) {
   document.querySelectorAll('#maskObjTools .mtool').forEach((b) => {
     const o = b.dataset.obj;
     b.setAttribute('aria-pressed', String(run ? o === run : o === (mk.moveTool ? 'grab' : 'select')));
-    b.disabled = o !== 'select' && o !== 'grab' && !ms.length;
+    b.disabled = mk.nativePart ? !['select','grab','scale'].includes(o) : o !== 'select' && o !== 'grab' && !ms.length;
   });
 }
 $('objFolder').addEventListener('click', openFolderMenu);
 $('objJoin').addEventListener('click', joinChosen);
 document.querySelectorAll('#maskObjTools .mtool').forEach((b) => b.addEventListener('click', () => {
+  if (mk.partSaving) return;
   const a = b.dataset.obj;
   if (mk.objModal) {
     if (mk.objModal.fromDrag || a==='dup' || a==='mirror') return;
@@ -197,7 +222,7 @@ document.querySelectorAll('#maskObjTools .mtool').forEach((b) => b.addEventListe
     updateObjBar(true);
     // Offer numeric input immediately with a selection. Keep the Move arrows
     // usable and don't translate the part on the way from the shelf to the row.
-    if (mk.moveTool && mk.objSel.size) {
+    if (mk.moveTool && (mk.objSel.size || mk.nativePart)) {
       startObjTransform('grab');
       if (mk.objModal) mk.objModal.waitGizmo=true;
     }

@@ -12,10 +12,14 @@ export function cageTest(fill) {
   let tree;
   return p => {
     const direction = ray.ray.direction.copy(p).sub(camera.position);
-    const d = direction.length();
+    const normal=camera.userData?.draftNormal;
+    const d = normal ? -direction.dot(normal) : direction.length();
     if (d < camera.near) return false;
     ray.ray.origin.copy(camera.position);
-    direction.normalize();
+    if (normal) {
+      direction.copy(normal).negate();
+      ray.ray.origin.copy(p).addScaledVector(normal,d);
+    } else direction.normalize();
     // The rasterized cage uses Float32 positions. Do not reject a vertex on its own triangle.
     const epsilon = 1e-6 * Math.max(d, Math.abs(p.x), Math.abs(p.y), Math.abs(p.z));
     const far = d - epsilon;

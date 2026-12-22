@@ -4,6 +4,7 @@ import { $, fmtTime, hooks } from './core.js';
 import { reportFrameError, viewportContext } from './framewatch.js';
 import { stepFolderAnim } from './folders.js';
 import { stepSnap, stopSnap, updateGizmo } from './gizmo.js';
+import { stepRulers } from './masks/rulers.js';
 import { stepMeasures } from './masks/measureview.js';
 import { stepMoveGizmo } from './masks/movegizmo.js';
 import { stepMasks } from './masks/snap.js';
@@ -54,11 +55,13 @@ function step(dt) {
   stepMasks();
   stepMoveGizmo();
   controls.update();
+  hooks.drawRig?.();
   followLight();
+  hooks.stepQuick?.();
+  stepRulers();
   stepBackground();
   renderer.render(scene, camera);
   stepMeasures();
-  hooks.stepQuick?.();
   updatePins();
   updateGizmo();
 }

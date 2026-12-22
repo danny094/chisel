@@ -39,6 +39,7 @@ function cycleKey(face) {
 }
 
 export function cleanupMask(m, deleteLoose) {
+  if (m.wires?.length) throw new Error(window.chiselLang==='en'?'Cleanup would risk loose edges.':'Aufräumen könnte lose Kanten entfernen.');
   const first = new Map(), pairs = [];
   m.v.forEach((p,i) => {
     if (m.cutVerts?.has(i)) return;

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {Matrix4,Quaternion} from '../chisel_mcp/viewer/vendor/three/build/three.module.min.js';
 import {axes,placement} from '../chisel_mcp/viewer/js/reference-calibration.js';
 class V {
   constructor(x=0,y=0,z=0){this.set(x,y,z)}
@@ -18,12 +19,12 @@ class V {
 let mode='edit-studio', axis=new V(0,0,1), mesh;
 const requests=[];
 const THREE={
-  Vector3:V, TextureLoader:class { load(url,done) {
+  Matrix4, Vector3:V, TextureLoader:class { load(url,done) {
     const map={url,done,dispose(){this.disposed=true}};
     requests.push(map);
     return map;
   }},
-  Mesh:class {constructor(geometry,material){Object.assign(this,{geometry,material,quaternion:new V(),position:new V(),scale:new V()})} rotateZ(){}},
+  Mesh:class {constructor(geometry,material){Object.assign(this,{geometry,material,quaternion:new Quaternion(),position:new V(),scale:new V()})} rotateZ(){}},
   PlaneGeometry:class {dispose(){}}, MeshBasicMaterial:class {constructor(init){Object.assign(this,init)}dispose(){}},
 };
 const camera={position:new V(0,0,10),quaternion:axis,far:12,near:8};
@@ -44,7 +45,15 @@ const base=mesh.scale.x;
 mode='object-studio';assert.ok(tick());
 camera.position.x=.2;camera.position.z=5;camera.far=7;camera.near=3;
 assert.ok(tick());assert.ok(Math.abs(mesh.scale.x/base-(camera.far-.004)*2/(12-.004))<1e-8);
-mode='edit-studio';camera.quaternion=new V(.002,0,Math.cos(.002));
+mode='edit-studio';camera.userData={draftNormal:axis};
+assert.ok(tick());
+const trueWidth=mesh.scale.x;
+assert.ok(Math.abs(trueWidth-base*10/(12-.004))<1e-8);
+assert.equal(mesh.position.x,0);
+camera.position.x=-.2;camera.position.z=4;
+assert.ok(tick());assert.equal(mesh.scale.x,trueWidth);assert.equal(mesh.position.x,0);
+delete camera.userData.draftNormal;
+camera.quaternion=new V(.002,0,Math.cos(.002));
 assert.ok(tick());
 axis=camera.quaternion=new V(1,0,0);camera.position.set(5,0,0);assert.ok(!tick());
 axis=camera.quaternion=new V(0,0,1);camera.position.set(0,0,5);assert.ok(tick());

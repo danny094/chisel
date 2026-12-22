@@ -21,7 +21,7 @@ def _falloff(d, kind):
 
 
 def sculpt_region(object, operation, center=None, radius=None, vertex_group=None, strength=0.3,
-                  falloff="smooth", symmetric_x=False, iterations=3, offset=None, scale=4.0, seed=0):
+                  falloff="smooth", symmetric_x=False, iterations=3, offset=None, scale=4.0, seed=0, *, project=None):
     ensure_object_mode()
     obj = get_object(object, mesh=True)
     me = obj.data
@@ -60,6 +60,13 @@ def sculpt_region(object, operation, center=None, radius=None, vertex_group=None
             w2[d2 >= r_local] = 0.0
             w = np.maximum(w, w2)
 
+    from ..sculpt_masks import region_protection
+    protection = region_protection(project, obj)
+    if protection is not None:
+        inside = (w > 0).any()
+        w *= 1 - np.clip(protection, 0, 1)
+        if inside and not (w > 0).any():
+            raise ToolError("All points in this region are protected by Sculpt masks.")
     mask = w > 0
     affected = int(mask.sum())
     if affected == 0:

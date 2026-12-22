@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { aids, unitRatio } from './rulerstate.js';
 // Copyright (C) 2026 danny and Chisel contributors
 import { $, hooks } from '../core.js';
 import { camera, mk, vp } from '../scene.js';
@@ -12,7 +13,8 @@ import { editableMeasure } from './measureinput.js';
 
 const mode=$('measureMode'), layer=$('measureLayer'), revision=$('measureLast');
 const field=$('measureValue'), button=$('measureAdjust'), form=$('measureForm');
-const format=n=>Number(n.toFixed(3)).toLocaleString(window.chiselLang==='en'?'en-US':'de-DE',{useGrouping:false,maximumFractionDigits:3});
+const format=n=>Number(n.toFixed(aids.unit==='m'?6:4)).toLocaleString(window.chiselLang==='en'?'en-US':'de-DE',{useGrouping:false,maximumFractionDigits:6});
+let inputRatio=1000;
 let editing=null, previous=null;
 function stop() {
   editing=null;
@@ -25,7 +27,8 @@ function begin() {
   editing=s;
   field.setCustomValidity('');
   button.hidden=true; form.hidden=false;
-  field.value=format(Math.abs(s.distance)*1000);
+  inputRatio=unitRatio(); $('measureUnit').textContent=aids.unit;
+  field.value=format(Math.abs(s.distance)*inputRatio);
   field.focus(); field.select();
 }
 button.addEventListener('click',begin);
@@ -38,7 +41,7 @@ form.addEventListener('submit',e=>{
   e.preventDefault();
   const m=maskById(mk.sel), value=field.value.trim().replace(',','.');
   if (!editing || !/^\d*\.?\d+$/.test(value) ||
-      !reviseDistance(mk,m,editing,Number(value)*Math.sign(editing.distance))) {
+      !reviseDistance(mk,m,editing,Number(value)*1000/inputRatio*Math.sign(editing.distance))) {
     field.setCustomValidity(window.chiselT('Maß ungültig oder Bearbeitung nicht mehr aktuell.'));
     field.reportValidity(); return;
   }
@@ -94,7 +97,7 @@ function draw({a,b,color,text,typing,hint},rect) {
     stroke(x+ox,y+oy,dx,dy,false);
   }
   const extra=text?2.6:1;
-  label(x+dx/2+extra*ox,y+dy/2+extra*oy,text || format(a.distanceTo(b)*1000)+' mm',typing,hint);
+  label(x+dx/2+extra*ox,y+dy/2+extra*oy,text || format(a.distanceTo(b)*unitRatio())+' '+aids.unit,typing,hint);
 }
 
 function active(md) {
@@ -103,8 +106,8 @@ function active(md) {
   const typed=inset?md.number:md.entry;
   if (mode.value==='off' && !typed) return null;
   const rotate=md.kind==='rotate';
-  const value=rotate ? (md.angle||0)*180/Math.PI : inset ? md.t*1000 : scale ? (md.factor??1) : (md.distance??0)*1000;
-  const unit=rotate?'°':scale?' ×':' mm';
+  const value=rotate ? (md.angle||0)*180/Math.PI : inset ? md.t*1000 : scale ? (md.factor??1) : (md.distance??0)*unitRatio();
+  const unit=rotate?'°':scale?' ×':inset?' mm':' '+aids.unit;
   const text=typed ? (md.sign<0?'−':'')+typed.replace('.',window.chiselLang==='en'?'.':',') : format(value);
   const face=md.made?.faces?.[0] ?? md.faces?.[0];
   const hint=typed?'Enter übernehmen · Esc abbrechen':rotate?'Winkel eingeben':scale?'Faktor eingeben':'Zahl tippen für exaktes Maß';
@@ -125,7 +128,7 @@ export function stepMeasures() {
   }
   const md=mk.modal;
   if (md?.blocked || (md && md.m!==m)) { previous=null; layer.replaceChildren(); return; }
-  const signature=[m,mk.views.get(m.id),mode.value,mk.hover?.face,mk.hover?.edge?.a,mk.hover?.edge?.b,
+  const signature=[aids.unit,!!camera.userData?.draftNormal,m,mk.views.get(m.id),mode.value,mk.hover?.face,mk.hover?.edge?.a,mk.hover?.edge?.b,
     mk.history.get(m.id)?.at(-1),m.v, ...camera.matrixWorld.elements,camera.aspect,camera.zoom,vp.clientWidth,vp.clientHeight];
   signature.push(md,md?.xyz,md?.invalidField,md?.distance,md?.measureEnd?.x,md?.measureEnd?.y,md?.measureEnd?.z,md?.axis,
     md?.entry,md?.number,md?.factor,md?.angle,md?.t,md?.sign,md?.pickingPlane,md?.pickingBase,md?.confirming);

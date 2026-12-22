@@ -29,6 +29,7 @@ export function fromServer(m) {
   const out = { ...m, v: m.verts.map(toThree), faces: m.faces.map((f) => f.slice()),
     mir: Array.isArray(m.mir) && m.mir.length === n ? m.mir.slice() : m.verts.map((_, i) => i) };
   readGroups(out,m.face_groups);
+  if (m.topology_locked || m.sculpt_attributes) out.boundFaces=JSON.stringify(m.faces);
   out.preciseFormEdit = Object.hasOwn(m,'form_rules');
   out.cutVerts = new Set(m.cut_verts);
   // rigid points (hard surface, rigid.js): per point the index of its plane or -1; planes in viewer coordinates
@@ -59,7 +60,17 @@ export async function loadMasks() {
   const old = new Map(mk.list.map((m) => [m.id, m]));
   mk.list = list.map((m) => {
     const o = old.get(m.id);
-    if (o && (o.unsavedEdit || mk.modal?.m === o || mk.objModal?.items.some(it => it.m === o))) return o;
+    // Bridge holds only a detached preview. A newer revision supersedes it immediately.
+    if (o && mk.modal?.kind==='bridge' && mk.modal.m===o && (o.changed||o.created)!==(m.changed||m.created)) {
+      mk.modal.stale=true;
+      mk.modal.plan=mk.modal.first=mk.modal.second=mk.modal.hover=null;
+      mk.modal.problem=true;
+      mk.modal.label=window.chiselT('Netz geändert. Überbrücken erneut starten.');
+      mk.modal.hint='Esc';
+      mk.dirty.add(o.id);
+    }
+    if (o && (o.unsavedEdit || (mk.modal?.m === o && !(mk.modal.kind==='bridge' && mk.modal.stale)) || mk.objModal?.items.some(it => it.m === o))) return o;
+    if(o && o.space && o.grouped && (o.changed || o.created)===(m.changed || m.created) && o.name!==m.name) o.name=m.name;
     if (o && ((o.changed || o.created) === (m.changed || m.created) || (o.changed || o.created) > (m.changed || m.created))) return o;
     // A newer server copy can also arrive by event after a lost join response.
     if (o && (mk.joinPending?.has(m.id) || JSON.stringify(o.faces) !== JSON.stringify(m.faces))) {

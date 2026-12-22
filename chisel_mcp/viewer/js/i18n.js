@@ -13,6 +13,11 @@
   document.documentElement.lang = lang;
 
   const EXACT = {
+    'Gleichmäßig um den Objektursprung skalieren. Enter übernimmt, Esc bricht ab.':
+      'Scale uniformly around the object origin. Enter to apply, Esc to cancel.',
+    'Verschieben in mm. X, Y oder Z sperrt eine Achse. Enter übernimmt, Esc bricht ab.':
+      'Move in mm. X, Y or Z locks an axis. Enter to apply, Esc to cancel.',
+    'gleichmäßig skalieren': 'uniform scale',
     'Blender würde die Polygontopologie ändern.': 'Blender would change the polygon topology.',
     'Vier Punkte setzen, dann bestätigen': 'Place four points, then confirm',
     'Zwei Ringe zeichnen, dann bestätigen': 'Draw two rings, then confirm',
@@ -336,6 +341,7 @@
     .replace(/auf Punkt (\d+)$/, 'to point $1')
     .replace('senkrecht', 'upright').replace('waagerecht', 'level').replace('Neigung', 'tilt').replace('Richtung', 'direction') : '');
   const PATTERNS = [
+    [/^Blender-Synchronisierung fehlgeschlagen\. ([\s\S]*)$/, (_, detail) => 'Blender sync failed. ' + tr(detail)],
     [/^Projektstand in Chisel gespeichert\. Blender-Synchronisierung fehlgeschlagen\. ([\s\S]*)$/, (_, detail) =>
       'Project state saved in Chisel. Blender sync failed. ' + tr(detail)],
     [/^Laufwerk ([A-Z]):$/, 'Drive $1:'], [/^Öffne (.+) …$/, 'Opening $1 …'], [/^Ordner nicht lesbar: (.+)$/, 'Folder not readable: $1'],

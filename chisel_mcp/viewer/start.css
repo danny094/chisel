@@ -51,6 +51,9 @@
 .start-main h3{margin:15px 0 10px;font-size:19px;font-weight:600;line-height:23px}
 .start-main > hr{margin-top:43px}
 .start-note{margin:8px 0 28px;font-size:14px;color:#a7a4a0}
+.start-switch-error{margin:0 0 16px;padding:12px 14px;border:1px solid #784f49;border-radius:8px;background:#352523;
+  color:#f4c7bd;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.start-switch-error strong{display:block;margin-bottom:3px}
 .start-empty{margin:0;font-size:14px;color:#8e8f93}
 /* cards 359 px as drawn, a little narrower when a scroll bar takes room, so four still fit at 1920 */
 .start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));justify-items:start;gap:20px}

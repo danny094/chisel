@@ -61,9 +61,12 @@ function unit(name,keys,code=src(name)){
  Object.assign(sys,runInNewContext('(()=>{'+clean+'\nreturn {'+keys+'}})()',sys,{filename:name}));
 }
 function part(name,start,end){const s=src(name);return s.slice(s.indexOf(start),s.indexOf(end,s.indexOf(start)))}
+unit('editmirror','mirrorVisible,showMirror');
 unit('facegroups','readGroups,groupIds,copyGroup,groupFaces');
 unit('workmode','freeMesh,changingGeometry');
 unit('modview','previewInput,previewOn,meshForDraw,previewReady');
+unit('rulermath','numberText,mmPerUnit,draftMove,graduations,coord,pixel');
+unit('rulerstate','aids,unitRatio,projectSnap,draftView');
 unit('measureinput','enterNumber,clearNumber,editableMeasure');
 unit('lastdepth','lastExtrusion,currentExtrusion,reviseDistance');
 unit('extruderegion','extrudeInput,extrudeRegion,withMirror');
@@ -288,14 +291,32 @@ near(mk.modal.angle,Math.PI/120);
 key('Enter',{code:'NumpadEnter',location:3});await mk.saving;
 assert.equal(mk.modal,null);key('z',{ctrlKey:true});await mk.saving;equal(coords(),p);
 console.log('ROTATE OK: pointer, Esc, R X/Y/Z 30, saved selected ring and pivot, undo');
+unit('axis','depthAxis,axisMove');
+unit('planecarry','carriedPoints');
+Object.assign(sys.raycaster.ray,{origin:new V(0,0,2),direction:new V(0,0,-1)});
 ring.form_rules={free:[0],planes:[],lines:[]};
 loop();move(700);key('s');key('2');near(ring.v[8].x,-.4);
 equal(changed(),[8,9,10,11]);key('Escape');equal(coords(),p);
 const md={m:ring,kind:'scale',idx:[8,9,10,11]};
 assert.ok(sys.editableMeasure(md));
-assert.equal(sys.editableMeasure({...md,kind:'grab',axis:'x'}),false);
+const grab={...md,kind:'grab',axis:'x'};
+assert.ok(sys.editableMeasure(grab));
+assert.ok(sys.editableMeasure({...grab,axis:null},true));
+assert.equal(sys.editableMeasure({...grab,axis:null}),false);
+assert.equal(sys.editableMeasure({...md,kind:'extrude',axis:'x'}),false);
+{
+ const count=writes.length,depth=mk.history.get(ring.id)?.length;
+ loop();sys.plane=new V();move(700);key('g');key('x');key('0');key('Enter');await mk.saving;
+ assert.ok(!mk.modal);equal(coords(),p);assert.equal(writes.length,count);
+ assert.equal(mk.history.get(ring.id)?.length,depth);
+ loop();move(700);key('g');key('x');key('-');key('7');
+ equal(changed(),[8,9,10,11]);near(ring.v[8].x,p[8][0]-.007);
+ key('Escape');equal(coords(),p);assert.equal(writes.length,count);
+}
 assert.equal(sys.editableMeasure({...md,m:{...ring,space:false}}),false);
 ring.form_rules={free:[0],planes:[[1]],lines:[[0,4]]};
+assert.equal(sys.editableMeasure(grab),false);
+assert.equal(sys.editableMeasure(grab,true),false);
 assert.ok(sys.editableMeasure(md));
 for (const extra of [{idx:[0,4]},{idx:[1,2]},{influence:{}}])
  assert.equal(sys.editableMeasure({...md,...extra}),false);
@@ -329,9 +350,6 @@ near(ring.v[8].x,-.17);assert.ok(ring.v[4].x>-.2 && ring.v[4].x<-.17);
 equal(coords().slice(20),p.slice(20));key('Escape');equal(coords(),p);
 console.log('TRANSFORM OK: Alt loop, S factor .5, X, G, O, wheel, shrink, island, Esc, save + undo/redo',soft[4],soft[8]);
 const influenceWrites=writes.slice();
-unit('axis','depthAxis,axisMove');
-unit('planecarry','carriedPoints');
-Object.assign(sys.raycaster.ray,{origin:new V(0,0,2),direction:new V(0,0,-1)});
 // Exercise the real key handler, transform, serialization and invalidation.
 mk.proportional=false;
 const board=start([[-.05,-.05,0],[.05,-.05,0],[.05,.05,0],[-.05,.05,0]],[[0,1,2,3]],'f');
@@ -450,6 +468,41 @@ console.log('QUICK XYZ OK: fixed order, signed mm, 89.86 vs 90, scaling, invalid
     if(process.argv.includes('--ring-save')) console.log(JSON.stringify(writes.at(-1)));
   }
   console.log('CUT OK: no stale hover, cancel, Ctrl+R, 12/20/10, groups, 4 edges, G + G G');
+}
+
+// G in a true axis view, using the same selection, key, move, save and history handlers.
+// Blender X/Z/-Y in the viewer. The idle vertex 4 coincides with 0 only after snap.
+{
+ const pts=[[20,12,4],[24,-16,-2],[28,21,-1],[60,-13,-7],[-8,12,4],[-18,14,5],[-15,-2,4]]
+   .map(p=>p.map(t=>t/1000));
+ const model=start(pts,[[0,1,3,2],[4,5,6]],'f');
+ sys.setElements(model,[0],0);
+ Object.assign(sys.aids,{rulers:true,guideSnap:true,gridSnap:true,unit:'cm'});
+ sys.draftView.axes=[{key:'x',scale:5,lines:[12]},{key:'z',scale:-5,lines:[]}];
+ sys.mergeEnabled=()=>true;
+ sys.mergePlan=()=>{throw Error('unexpected weld')};
+ const n=writes.length;
+ function dragToGuide(){
+   sys.plane=new V();move(510);key('g');sys.plane=new V(-.027,.007,.004);move(375);
+   assert.equal(mk.modal.draftHit?.kind,'guide');
+   near(sys.quickTool(mk.modal).fields[0].value(),-2.8);
+   model.v.forEach((p,i)=>{
+     near(p.x,pts[i][0]-(i<4?.028:0));near(p.y,pts[i][1]);near(p.z,pts[i][2]);
+   });
+ }
+ dragToGuide();key('Escape');assert.equal(writes.length,n);
+ model.v.forEach((p,i)=>near(p.x,pts[i][0]));
+ dragToGuide();key('Enter');await mk.saving;
+ const result=writes.at(-1);
+ assert.equal(writes.length,n+1);assert.equal(result.verts.length,7);
+ equal(result.face_groups,[1,2]);equal(result.faces,[[0,1,3,2],[4,5,6]]);
+ equal(result.verts.slice(0,4).map(p=>Math.round(p[0]*1000)),[-8,-4,0,32]);
+ equal(result.verts[0],result.verts[4]);
+ equal(sys.fromServer({...result,space:true}).v,model.v);
+ key('z',{ctrlKey:true});await mk.saving;model.v.forEach((p,i)=>near(p.x,pts[i][0]));
+ key('y',{ctrlKey:true});await mk.saving;equal(writes.at(-1).verts,result.verts);
+ if(process.argv.includes('--ruler'))console.log(JSON.stringify(result));
+ console.log('GUIDE OK: G, bbox, 7 vertices incl. coincidence, groups, cancel, save, undo/redo');
 }
 
 if(process.argv.includes('--json')) console.log(JSON.stringify(influenceWrites));

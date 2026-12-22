@@ -2,7 +2,7 @@
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
 import { assigned, pictureUrl, syncBackground } from './reference-background.js';
-import { $, api, showError, ui } from './core.js';
+import { $, api, isTyping, showError, ui } from './core.js';
 import { camera, controls, scene, toThree } from './scene.js';
 import { refresh } from './state.js';
 import { openRefParts } from './refparts.js';
@@ -117,6 +117,7 @@ drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.ad
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); setPendingRef(e.dataTransfer.files[0]); });
 document.addEventListener('paste', (e) => {
+  if (e.defaultPrevented || isTyping(e.target) || e.target?.isContentEditable) return;
   const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith('image/'));
   if (item) { e.preventDefault(); setPendingRef(item.getAsFile()); $('refComment').focus(); }
 });

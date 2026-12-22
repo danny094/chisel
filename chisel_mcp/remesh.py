@@ -177,14 +177,15 @@ def _third(f, a, b):
     return next(v for v in f.verts if v is not a and v is not b)
 
 
-def _process(sub, wl, L, iterations, smooth, stats):
+def _process(sub, wl, L, iterations, smooth, stats, *, fixed=None):
     """isotropic remeshing of the small region mesh; its open border stays exactly as it is"""
     lo, hi = 0.8 * L, 4.0 / 3.0 * L
-    ref = sub.copy()
-    bvh = BVHTree.FromBMesh(ref)
+    if fixed is None:
+        ref = sub.copy()
+        bvh = BVHTree.FromBMesh(ref)
 
     def inside(v):
-        return not v.is_boundary
+        return not v.is_boundary and (fixed is None or v[wl] > 0)
 
     for _ in range(int(iterations)):
         # 1) split long edges: new point in the middle, connected to the opposite corners (stays manifold)
@@ -193,10 +194,14 @@ def _process(sub, wl, L, iterations, smooth, stats):
             if not e.is_valid or e.calc_length() <= hi or any(len(f.verts) != 3 for f in e.link_faces):
                 continue
             a, b = e.verts
+            if fixed is not None and not fixed.can_split(sub, e):
+                continue
             opp = [_third(f, a, b) for f in e.link_faces]
             w = min(a[wl], b[wl])
             _, nv = bmesh.utils.edge_split(e, a, 0.5)
             nv[wl] = w
+            if fixed is not None:
+                fixed.midpoint(a, b, nv)
             for o in opp:
                 f = next((f for f in nv.link_faces if o in f.verts and len(f.verts) == 4), None)
                 if f is not None:
@@ -220,6 +225,8 @@ def _process(sub, wl, L, iterations, smooth, stats):
                 mid = (a.co + b.co) / 2
                 if any((q.co - mid).length > hi for q in (na | nb) - {a, b}):
                     continue
+                if fixed is not None and not fixed.prepare_collapse(e, mid):
+                    continue
                 done |= na | nb
                 batch.append(e)
             if not batch:
@@ -240,6 +247,8 @@ def _process(sub, wl, L, iterations, smooth, stats):
             c, d = _third(fa, a, b), _third(fb, a, b)
             if c is d or sub.edges.get((c, d)) is not None:
                 continue
+            if fixed is not None and not fixed.can_flip(e, c, d):
+                continue
             tv = lambda v: 4 if v.is_boundary else 6  # noqa: E731
             dev = lambda v, k: abs(len(v.link_edges) + k - tv(v))  # noqa: E731
             if dev(a, -1) + dev(b, -1) + dev(c, 1) + dev(d, 1) >= dev(a, 0) + dev(b, 0) + dev(c, 0) + dev(d, 0):
@@ -249,6 +258,10 @@ def _process(sub, wl, L, iterations, smooth, stats):
             if bmesh.utils.edge_rotate(e, False) is not None:
                 stats["flips"] += 1
         sub.normal_update()
+        # Protected Sculpt works entirely in the local edge graph. A nearest
+        # surface query here could jump to the other side of a thin shell.
+        if fixed is not None:
+            continue
         # 4) tangential relaxation, back onto the original surface; faded by the region weight
         moves = {}
         for v in sub.verts:
@@ -264,6 +277,8 @@ def _process(sub, wl, L, iterations, smooth, stats):
         for v, p in moves.items():
             v.co = p
         sub.normal_update()
+    if fixed is not None:
+        return
     # light smoothing of the shape (Taubin: no shrinking), faded by the region weight
     for _ in range(int(smooth)):
         for lam in (0.5, -0.53):
@@ -357,5 +372,3 @@ def remesh_local(project, object, part=None, center=None, radius=None, vertex_gr
             "tris_before": before["tris"], "tris_after": after["tris"],
             "boundary_edges": after["boundary_edges"], "non_manifold_edges": after["non_manifold_edges"],
             "seconds": round(time.time() - t0, 1)}
-
-

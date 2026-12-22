@@ -102,7 +102,12 @@ export const isMid = (m, i) => m.mir[i] === i && Math.abs(m.v[i].x) < MID_TOL;
 export function rayFrom(e) {
   const rect = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-  raycaster.setFromCamera(ndc, camera);
+  const normal=camera.userData?.draftNormal;
+  if (normal) {
+    raycaster.ray.origin.set(ndc.x,ndc.y,-1).unproject(camera);
+    raycaster.ray.direction.copy(normal).negate();
+    raycaster.camera=camera;
+  } else raycaster.setFromCamera(ndc, camera);
 }
 export function surfaceHit(e) {
   const s = ensureSurface();

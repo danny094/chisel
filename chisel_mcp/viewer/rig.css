@@ -1,0 +1,33 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+body:not(.rig-studio) .rig-ui,.rig-studio :is(#objectShelf,.vp-actions,#maskFoot,#objectSelection,#objectViewButtons,#objectParts,#objectDisplay,.object-work-status,.toolrail,.toolfly),
+.rig-ui[hidden] {display:none!important}
+.rig-studio .topbar .projbar {margin-right:auto}
+.rig-studio .topbar #conn {margin-left:0}
+.rig-layer {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+.rig-ui {font:13px/1.4 system-ui;color:#e9ebee;background:#202226;border:1px solid #3b3e44;border-radius:12px;
+  display:flex;flex-direction:column;gap:10px;padding:14px;box-sizing:border-box}
+.rig-tray {flex:0 0 clamp(198px,18vw,245px);max-height:calc(100vh - 112px);overflow:auto}
+.rig-tray div {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.rig-ui p {margin:0;color:#c6c9cd}
+.rig-ui :is(button,input,select) {color:inherit;background:#2d3035;border:1px solid #464951;border-radius:7px;
+  font:inherit;min-height:32px;min-width:0;padding:4px;box-sizing:border-box}
+.rig-ui button {cursor:pointer}
+.rig-ui button:hover:enabled {border-color:#e8b474}
+.rig-ui button[aria-pressed=true] {color:#ffc382;background:#493428;border-color:#bd773f}
+.rig-ui button:disabled {cursor:default;opacity:.5}
+.rig-ui small {color:#b4bac4;font-size:12px}
+.rig-tools button {font-size:11px;overflow-wrap:anywhere;touch-action:none}
+.rig-tools img {display:block;width:58px;height:52px;margin:auto;pointer-events:none}
+.rig-ui label {display:flex;align-items:center;gap:5px}
+.rig-ui input,.rig-ui select {margin-left:auto;width:82px}
+.rig-ui input {width:74px}
+.rig-props,.rig-note,.rig-menu {position:absolute;z-index:9;box-shadow:0 4px 12px #0004}
+.rig-studio #gizmo {top:8px}
+.rig-menu {-webkit-user-select:none;user-select:none}
+.rig-props {top:120px;right:10px;width:190px;max-height:calc(100% - 174px);overflow:auto}
+.rig-note {bottom:12px;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;padding:8px 14px;pointer-events:none}
+.rig-menu {transform:translate(-50%,-50%);width:180px;height:180px;align-items:center;justify-content:space-between;
+  border-radius:50%;background:#1d2025ed;border:2px solid #e5a263;z-index:12}
+.rig-menu button {padding:5px 10px}
+.rig-menu button:first-child {color:#ffc382}
+@media(max-width:1100px){.object-modes .edit-chip {min-width:0}.rig-props{width:165px;padding:9px}}

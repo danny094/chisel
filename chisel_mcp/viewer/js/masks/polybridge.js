@@ -44,16 +44,42 @@ function append(m,faces) {
   return {remove:new Set(),points:[],faces,groups:faces.map(()=>id)};
 }
 
+// A single connected path, irrespective of the stored orientation of loose edges.
+function fillPath(m,selected,table) {
+  const wires=new Set((m.wires||[]).map(e=>e.join(','))), adj=new Map();
+  for (const id of selected) {
+    if (table.get(id)?.length!==1 && !wires.has(id)) return null;
+    const [a,b]=id.split(',').map(Number);
+    for (const [u,v] of [[a,b],[b,a]]) {
+      if (!adj.has(u)) adj.set(u,[]);
+      if (adj.get(u).push(v)>2) return null;
+    }
+  }
+  const ends=[...adj.keys()].filter(i=>adj.get(i).length===1);
+  if (ends.length && (ends.length!==2 || selected.size!==3)) return null;
+  const path=[ends[0] ?? adj.keys().next().value];
+  while (path.length<adj.size) {
+    const next=adj.get(path.at(-1)).find(i=>!path.includes(i));
+    if (next==null) return null;
+    path.push(next);
+  }
+  if (m.faces.some(f=>f.length===path.length && f.every(v=>adj.has(v)))) return null;
+  return path;
+}
+
 // One explicit planar rim, one n-gon. Require one complete, non-crossing
 // turn around the centre, including rims with subdivided straight sides.
 export function fill(m,selected) {
   if (selected.size<3 || selected.size>64) return null;
-  const border=boundary(m,selected);
-  if (border?.paths.length!==1) return null;
-  const path=border.paths[0];
-  if (path[0]!==path.at(-1)) return null;
-  const f=path.slice(0,-1).reverse(), p=rimPlane(f.map(i=>m.v[i]));
-  if (!p?.fan || !fits(m,border.table,f,p)) return null;
+  const table=incidence(m.faces), f=fillPath(m,selected,table);
+  if (!f) return null;
+  let p=rimPlane(f.map(i=>m.v[i]));
+  if (!p?.fan) return null;
+  if (!fits(m,table,f,p)) {
+    f.reverse();
+    p=rimPlane(f.map(i=>m.v[i]));
+    if (!p?.fan || !fits(m,table,f,p)) return null;
+  }
   const rays=f.map(i=>delta(m.v[i],p.c));
   let turn=0;
   for (const [i,u] of rays.entries()) {

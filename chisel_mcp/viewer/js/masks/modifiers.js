@@ -63,14 +63,20 @@ export function reconcileMods(m) {
   trackMods(m);
 }
 
+// Use identical native parameters for evaluation and persistence.
+const modifierBody = x => ({
+  type: 'bevel', edges: x.edges, width: x.width, segments: x.segments,
+  show: x.show !== false, miter_inner: x.miter_inner
+});
+
 /** the modifiers (and the "Gerade" box, straightpanel.js, and the binding "Glatt", smoothbind.js) as the server stores them */
-export const modsBody = (m) => ({ space: !!m.space, straight: m.straight || null, smooth: m.smooth ? { mm: m.smooth.mm, iter: m.smooth.iter, points: m.smooth.points } : null, modifiers: (m.modifiers || []).map((x) => ({ type: 'bevel', edges: x.edges, width: x.width, segments: x.segments, show: x.show !== false })) });
+export const modsBody = (m) => ({ space: !!m.space, straight: m.straight || null, smooth: m.smooth ? { mm: m.smooth.mm, iter: m.smooth.iter, points: m.smooth.points } : null, modifiers: (m.modifiers || []).map(modifierBody) });
 
 const blender = (p) => [p.x, -p.z, p.y];
 /** Blender bevels the cage: all visible modifiers (only = null) or one of them (Anwenden). Viewer coordinates. */
 export async function bevelCage(m, mods = m.modifiers, only = null) {
   const body = { verts: m.v.map(blender), faces: m.faces, face_groups: groupIds(m), mir: m.mir, mirror: !!m.mirror,
-    modifiers: mods.map((x) => ({ type: 'bevel', edges: x.edges, width: x.width, segments: x.segments, show: x.show !== false })),
+    modifiers: mods.map(modifierBody),
     cut_verts: [...(m.cutVerts || [])], form_rules: m.form_rules || null, only };
   if (m.rigid?.some((r) => r >= 0)) {
     body.rigid = m.rigid.map((r) => (r == null ? -1 : r));

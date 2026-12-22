@@ -6,7 +6,7 @@ import { endpoints, pathsFrom, topology } from './selectpath.js';
 // The selected IDs are authoritative. selPts remains the vertex union for existing edit commands.
 let current = null;
 export const pathGesture = e => (e.ctrlKey || e.metaKey) && !e.altKey;
-const stamp = m => JSON.stringify([m.v.length, m.faces]);
+const stamp = m => JSON.stringify([m.v.length, m.faces, m.wires || []]);
 
 export function clearElements() {
   current = null;

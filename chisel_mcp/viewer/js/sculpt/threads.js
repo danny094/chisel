@@ -4,13 +4,13 @@
 // a point on a part moves with it, a free point is a joint. Each group has its colour, its main thread is thicker,
 // a point's ball grows with its strength. Drawn on top of the model like Blender's bones.
 import * as THREE from 'three';
+import { newId } from '../thread-utils.js';
 import { api } from '../core.js';
 import { camera, renderer, scene, toThree } from '../scene.js';
 
 export const th = { nodes: [], threads: [], main: {}, on: false, rev: 0, sel: null };  // rev: counts edits; sel: chosen thread
 const COLORS = [0xf5b041, 0x4b8bf5, 0x6cc644, 0xe5534b, 0xb37feb, 0x3fc1c9, 0xf06292, 0x9ccc65];
-let seq = 0;
-export const newId = (p) => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
+export { newId };
 
 export const nodeById = (id) => th.nodes.find((n) => n.id === id);
 export const threadsOf = (id) => th.threads.filter((t) => t.a === id || t.b === id);

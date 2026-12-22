@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="58" height="58" viewBox="0 0 58 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Hauptgriff am Becken (Root) &#194;&#183; Doppelkontur">
+<g id="Ankerkugel &#194;&#183; 36 px">
+<rect x="12.6875" y="12.6875" width="32.625" height="32.625" rx="16.3125" fill="url(#paint0_radial_0_35)"/>
+</g>
+<circle id="Innere Kontur" cx="29" cy="29" r="16.7656" stroke-width="2.175" stroke="#FFAD50"/>
+<circle id="&#195;&#132;u&#195;&#159;ere Kontur" cx="29" cy="29" r="22.2031" stroke-width="2.175" stroke="#FFAD50"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_35" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(22.6168 21.6712) scale(23.6413)">
+<stop stop-color="white" stop-opacity="0.85"/>
+<stop offset="0.15" stop-color="#FFAD50" stop-opacity="0.59"/>
+<stop offset="0.57" stop-color="#FFAD50" stop-opacity="0.21"/>
+<stop offset="0.86" stop-color="#FFAD50" stop-opacity="0.37"/>
+<stop offset="1" stop-color="#FFAD50" stop-opacity="0.76"/>
+</radialGradient>
+</defs>
+</svg>

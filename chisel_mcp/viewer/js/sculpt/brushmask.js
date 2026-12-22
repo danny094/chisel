@@ -1,31 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// One byte per vertex, valid only for this loaded sculpt mesh. The display
+// One weight per vertex for this loaded sculpt mesh. The display
 // references the same index and positions. No duplicate surface or pick target.
 import * as THREE from 'three';
 
-export function protection(sm) {
+export function protection(sm, initial = null) {
   if (sm.mask) return sm.mask;
-  const bits = new Uint8Array(sm.count);
+  const bits = initial ?? new Uint8Array(sm.count);
   const attr = new THREE.BufferAttribute(bits,1);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position',sm.mesh.geometry.getAttribute('position'));
   geo.setIndex(sm.mesh.geometry.index);
   geo.setAttribute('protectedPoint',attr);
   const mat = new THREE.ShaderMaterial({
+    uniforms:{surfaceOpacity:{value:1}},
     transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2,
     vertexShader:`attribute float protectedPoint;
       varying float strength;
-      void main(){strength=protectedPoint;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`varying float strength;
+      void main(){
+        strength = protectedPoint;
+        // Use the same projection order as the MatCap and opacity depth pass.
+        #include <begin_vertex>
+        #include <project_vertex>
+      }`,
+    fragmentShader:`uniform float surfaceOpacity; varying float strength;
       void main(){
         if (strength<0.01) discard;
-        gl_FragColor=vec4(0.43,0.15,0.92,strength*0.68);
+        gl_FragColor=vec4(0.43,0.15,0.92,strength*0.68*surfaceOpacity);
         #include <colorspace_fragment>
       }`
   });
   const tint=new THREE.Mesh(geo,mat);
   tint.frustumCulled=false;
   tint.renderOrder=4;
+  tint.onBeforeRender=()=>{ mat.uniforms.surfaceOpacity.value=sm.mesh.material.opacity; };
   tint.raycast=()=>{};
   sm.mesh.add(tint);
   sm.mask={bits,attr,tint};
@@ -48,7 +55,7 @@ export function paintProtection(sm, indices, value) {
 
 export function invertProtection(sm) {
   const {bits,attr}=protection(sm);
-  for (let i=0;i<bits.length;i++) bits[i]^=1;
+  for (let i=0;i<bits.length;i++) bits[i]=1-bits[i];
   attr.clearUpdateRanges?.();
   attr.needsUpdate=true;
 }

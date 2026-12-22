@@ -43,7 +43,7 @@ function part(name, start, end) {
 unit('facegroups','groupId,starterCube,readGroups,copyGroup,groupIds,groupFaces,joinedGroups');
 unit('workmode','changingGeometry,freeMesh');
 unit('triangulate','interiorDiagonal');
-unit('editmirror','mirrorVisible,showMirror,mirroredPatch,mirrorPlaneFor,setMirrorFrame,mirrorFrame');
+unit('editmirror','mirrorVisible,showMirror,mirrorPlaneFor,setMirrorFrame,mirrorFrame');
 unit('state','ekey,fromServer,loadMasks,maskById');
 unit('pick','edgesOf',part('pick','export function edgesOf','function rawEdge'));
 unit('draw','pkey,faceNewell',src('draw').match(/^export const pkey = .*$/m)[0]+'\n'+part('draw','export function faceNewell','// a face as triangles'));
@@ -54,7 +54,7 @@ unit('rigid','planeOf,adoptRigid,rigidEnforce');unit('formrules','rulePosition')
 unit('edit','restore,snapshot,pushHistory,mergeVertex,compact,moveVertex,planConnect,connectPoints,autoPair');
 unit('save','patchMask,saveGroups,saveMask,prepareMaskSave,awaitMaskSaves,undoMask,redoMask,rigidBody');
 unit('extruderegion','extrudeInput,extrudeRegion,withMirror');
-unit('select','mergeSelected,connectInput,connectSelected,selectPoint,selectFace,confirmModal,startExtrudeSel,cancelModal,startScale');
+unit('select','clearSel,mergeSelected,connectInput,connectSelected,selectPoint,selectFace,confirmModal,startExtrudeSel,cancelModal,startScale');
 unit('bar','selectMask',part('bar','export function selectMask','export function startCreate'));
 unit('objxform','joinChosen,undoObj');
 
@@ -353,6 +353,7 @@ console.log('EXTRUDE OK: diagonal refused unchanged, edge 102, disjoint 104, 2x2
 unit('startershapes','starters');
 unit('polygeometry','incidence,validLinks');
 sys.edgeKey=sys.ekey;
+unit('mirrorcheck','describe,checkMirror,presented,invalidate');
 unit('mirrorcommit','applyMirror');
 const listeners={};
 sys.$=id=>({addEventListener:(event,fn)=>{listeners[id]=fn}});
@@ -382,30 +383,50 @@ for(const op of [sys.startExtrudeSel,sys.startScale]){
  equal(sys.snapshot(sys.fromServer(store[0])),saved);
 }
 init([a]);out.length=0;toggle(true);
+// The server now evaluates Mirror. Check that only the displayed result can be accepted.
+const previousApi=sys.api;
+const evaluated={...a,verts:[...a.verts,[-.01,0,0],[-.01,.01,0]],faces:[[0,1,2,3],[3,5,4,0]],
+  mir:[0,1,2,3,4,5],face_groups:[1,1],stamp:'seam-1'};
+sys.api=async(path,options)=>{
+ if(path!=='/api/masks/mirror')return previousApi(path,options);
+ const req=JSON.parse(options.body);
+ if(!req.accept)return json(evaluated);
+ assert.equal(req.accept,evaluated.stamp);
+ assert.equal(req.revision,a.created);
+ out.push({path,req});
+ store=[{...evaluated,changed:'mirror-1'}];
+ return json(store[0]);
+};
+mk.views=new Map();
+const preview=sys.checkMirror(mk.list[0],noop);
+await new Promise(resolve=>setImmediate(resolve));
 await listeners.editMirrorApply();
+assert.equal(out.length,0);
+mk.views.set(a.id,{userData:{mirrorResult:preview.result}});
+await listeners.editMirrorApply();
+sys.api=previousApi;
 equal([store[0].verts.length,store[0].faces.length,out.length],[6,2,1]);
 equal(store[0].face_groups,[1,1]);assert.ok(!store[0].mirror);
 sys.undoMask();await sys.awaitMaskSaves();equal(store[0].faces,a.faces);
 toggle(true);toggle(false);sys.redoMask();await sys.awaitMaskSaves();
 equal(store[0].faces,[[0,1,2,3],[3,5,4,0]]);
 const shifted={...a,object_origin:[.2,0,0],verts:a.verts.map(([x,y,z])=>[x+.2,y,z])};
-const reflected=sys.mirroredPatch(sys.fromServer(shifted));
-equal(reflected.verts.map(p=>Math.round(p[0]*1000)),[200,210,210,200,190,190]);
+assert.equal(sys.mirrorPlaneFor(sys.fromServer(shifted)).d,.2);
 const ground=sys.fromServer({...a,id:'floor',object_origin:[0,0,-.04]});
 const target=sys.fromServer({...a,id:'part',object_origin:[.1,.1,.1]});
 mk.list=[ground,target];
 assert.ok(!sys.setMirrorFrame(target,'part','Z'));
 assert.ok(sys.setMirrorFrame(target,'floor','Z'));
 assert.ok(!sys.setMirrorFrame(ground,'part','Y'));
-equal(sys.mirroredPatch(target).verts.slice(4).map(p=>p[2]),[-.08,-.08,-.08,-.08]);
+assert.equal(sys.mirrorPlaneFor(target).d,-.04);
 const angle=Math.PI/8;
 ground.object_rotation=[Math.cos(angle),Math.sin(angle),0,0];
-const p=sys.mirroredPatch(target).verts[4];
-assert.ok(Math.abs(p[1]-.04)<1e-10 && Math.abs(p[2]+.04)<1e-10);
+const p=sys.mirrorPlaneFor(target);
+assert.ok(Math.abs(p.y-Math.SQRT1_2)<1e-10 && Math.abs(p.d+.04*Math.SQRT1_2)<1e-10);
 target.object_origin=[.2,.1,.1];
-equal(sys.mirroredPatch(target).verts[4],p);
+equal(sys.mirrorPlaneFor(target),p);
 mk.list=[target];assert.equal(sys.mirrorPlaneFor(target),null);
-assert.throws(()=>sys.mirroredPatch(target),/Spiegelbezug/);
+assert.equal(sys.describe(target),null);
 console.log('MIRROR OK: E/S cancel, no queued draft, Apply, Undo and Redo');
 {
 
@@ -592,6 +613,66 @@ console.log('DISSOLVE OK: optional straight rim, manual selection, one step, und
     }
   }
   console.log('EXTRUSION JOIN OK: exact rim, groups, undo/redo, open, miss and same winding');
+}
+// Keep the real modal, selection, topology and save/history paths. Only the
+// screen hit and HTTP store are test doubles in this non-rendered suite.
+{
+ Object.assign(sys,{performance,renderer:{domElement:dom},pickBridgeEdge:e=>e.hit});
+ sys.window.chiselT=s=>s;
+ unit('polybridge','bridge,fill');
+ unit('polygonplan','polygonPlan,polygonResult,borderRestriction,borderHint');
+ unit('polygonedit','commitPolygon');
+ unit('bridgerims','rimFinder,bridgeStamp,bridgePair,manualRims');
+ unit('bridgemodal','startBridge,applyBridge,aimBridge');
+ unit('boundarycommand','runBoundary,boundaryContext');
+ const make=(n,b=n)=>{
+   const vs=[],fs=[],groups=[];
+   for(const [side,k] of [n,b].entries()){
+     const o=vs.length;
+     for(const r of [.04,.08])for(let i=0;i<k;i++){
+       const angle=2*Math.PI*i/k;
+       vs.push([r*Math.cos(angle),.04*side,r*Math.sin(angle)]);
+     }
+     for(let i=0;i<k;i++){
+       const j=(i+1)%k,f=[o+k+i,o+k+j,o+j,o+i];
+       fs.push(side?f.reverse():f);groups.push(side+1);
+     }
+   }
+   init([data('m0001',vs,fs,groups)]);
+   mk.tool='edit';mk.selMode='e';mk.joinPending=null;
+   return mk.list[0];
+ };
+ const click=(a,b)=>sys.aimBridge(mk.modal,{hit:{a,b},target:dom,timeStamp:performance.now()},true);
+ for (const [n,k] of [[8,12],[4,4],[8,8]]) {
+   const m=make(n,k), old=json(store[0]), saves=out.length;
+   sys.setElements(m,['0,1'],'0,1');
+   sys.actions.get('bridge').run();
+   assert.ok(mk.modal);
+   click(0,1);click(1,2);
+   assert.equal(mk.modal.first.size,n);assert.ok(mk.modal.problem);
+   click(2*n,2*n+1);
+   assert.equal(mk.modal.first.size,n);
+   if(n===k)assert.equal(mk.modal.plan.faces.length,n);
+   else assert.ok(mk.modal.problem&&!mk.modal.plan);
+   sys.cancelModal();await sys.awaitMaskSaves();
+   equal([...sys.selectionFor(m).selected],['0,1']);equal(store[0],old);
+   assert.equal(out.length,saves);assert.ok(!mk.history.get(m.id)?.length);
+   if(n!==k)continue;
+   const keys=[0,2*n].flatMap(o=>Array.from({length:n},(_,i)=>sys.edgeKey(o+i,o+(i+1)%n)));
+   sys.setElements(m,keys);sys.actions.get('bridge').run();
+   const planned=json(mk.modal.plan.faces);
+   assert.equal(out.length,saves);
+   const p=m.v[0].x;m.v[0].x+=.001;
+   await sys.confirmModal();assert.ok(mk.modal.stale);assert.equal(out.length,saves);
+   m.v[0].x=p;sys.cancelModal();
+   sys.actions.get('bridge').run();await sys.confirmModal();await sys.awaitMaskSaves();
+   assert.equal(out.length,saves+1);equal(store[0].faces,old.faces.concat(planned));
+   equal(store[0].face_groups.slice(0,2*n),old.face_groups);
+   assert.equal(mk.history.get(m.id).length,1);
+   sys.undoMask();await sys.awaitMaskSaves();equal(store[0].faces,old.faces);
+   sys.redoMask();await sys.awaitMaskSaves();equal(store[0].faces,old.faces.concat(planned));
+ }
+ console.log('BRIDGE MODAL OK: cancel, mismatch, stale preview, manual, one commit, undo/redo');
 }
 evidence.splits=splits;evidence.cleaned=cleanResults;
 console.log('CONNECT OK: Tools, J, valid concave chord, quad, n-gon, guard failures, groups and undo/redo');

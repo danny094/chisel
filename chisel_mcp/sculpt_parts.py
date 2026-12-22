@@ -16,7 +16,7 @@ from mathutils.bvhtree import BVHTree
 from .ops.base import ToolError, ensure_object_mode
 from .ops.versions import checkpoint
 from .sculpt_remesh import estimate_points, rebuild
-from .sculpting import MAX_VERTS, target, write_positions
+from .sculpting import MAX_VERTS, _native_mask, checked_positions, target, write_positions
 
 ICO_EDGE = 1.0515  # edge of an icosahedron / its radius; every subdivision halves it
 
@@ -46,9 +46,11 @@ def ball(project, center, radius, like=None, changed=None):
     if not center or len(center) != 3:
         raise ToolError("center must be [x, y, z]")
     radius = min(max(float(radius), 0.002), 100.0)
-    ref = target(like) if like else None
+    ref = target(like,project) if like else None
+    if ref and changed and ref.get('chisel_mask'):
+        raise ToolError("Save or discard these strokes first.")
     if ref is not None and changed:
-        write_positions(ref, changed)  # what was sculpted on it so far
+        write_positions(ref, checked_positions(project, ref, changed))  # what was sculpted on it so far
     edge = edge_length(ref) if ref is not None else 0.0
     if edge <= 0:
         edge = radius / 20
@@ -67,8 +69,9 @@ def ball(project, center, radius, like=None, changed=None):
         me.materials.append(ref.data.materials[0])
     obj = bpy.data.objects.new("Ball", me)
     obj.location = Vector(center)
-    collection = ref.users_collection[0] if ref is not None and ref.users_collection else bpy.context.scene.collection
+    collection = ref.users_collection[0] if ref and not ref.get("chisel_mask") and ref.users_collection else bpy.context.scene.collection
     collection.objects.link(obj)
+    obj["chisel_sculpt_part"] = True
     meta = checkpoint(project, f"Ball added by you: {obj.name}", author="user", tool="viewer_sculpt")
     return {"object": obj.name, "points": len(me.vertices), "version": meta["id"]}
 
@@ -87,9 +90,19 @@ def merge(project, names, active=None, changed=None):
     if len(names) < 2:
         raise ToolError("Mark at least two parts to merge")
     parts = [target(n) for n in names]
+    from . import sculpt_masks
+    for part in parts:
+        from .sculpt_strand import _outputs
+        if _outputs(part.name):
+            raise ToolError("Resolve attached strands first.")
+        sculpt_masks.guard(project, part)
+        mask = _native_mask(part.data)
+        if mask is not None and mask.any():
+            raise ToolError("Merge would discard a Blender mask. Mesh unchanged.")
     keep = max(parts, key=_area)
     if active and changed:
-        write_positions(target(active), changed)
+        ref = target(active)
+        write_positions(ref, checked_positions(project, ref, changed))
     voxel_world = min(e for e in (edge_length(p) for p in parts) if e > 0)
     voxel = voxel_world / _scale(keep)  # keep's object space
 

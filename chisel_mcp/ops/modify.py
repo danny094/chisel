@@ -130,11 +130,26 @@ def _bmesh_op(obj, op):
     me.update()
 
 
-def mesh_modify(object, operations):
+def mesh_modify(object, operations, *, project=None):
     ensure_object_mode()
     obj = get_object(object, mesh=True)
     if not operations:
         raise ToolError("operations must contain at least one step")
+    # A generic modifier call also bakes the existing stack. Preflight before
+    # even applying scale or running an earlier operation in this request.
+    remesh = any(op.get("op") == "remesh_voxel" or
+                 (op.get("op") == "modifier" and str(op.get("type")).upper() == "REMESH")
+                 for op in operations)
+    if remesh or (any(m.type == 'REMESH' for m in obj.modifiers)
+                  and any(op.get("op") in MODIFIER_OPS for op in operations)):
+        from .. import sculpt_masks, sculpting
+        if project is not None:
+            sculpt_masks.guard(project, obj)
+        elif obj.get(sculpt_masks.KEY):
+            raise ToolError(sculpt_masks.WRONG)
+        mask = sculpting._native_mask(obj.data)
+        if mask is not None and mask.any():
+            raise ToolError("Remesh stopped. Would discard Blender mask. Mesh unchanged.")
     before = {"verts": len(obj.data.vertices), "tris": tri_count(obj.data)}
     done = []
     for op in operations:

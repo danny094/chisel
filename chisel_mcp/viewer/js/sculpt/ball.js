@@ -28,7 +28,7 @@ function aim(e) {
 /** where a press lands: on a part, else on the plane through the view's centre */
 function landing(e) {
   aim(e);
-  const targets = sm.mesh ? [sm.mesh] : [];
+  const targets = sm.mesh?.visible ? [sm.mesh] : [];
   root?.traverse((o) => { if (o.isMesh && o.visible) targets.push(o); });
   const hit = ray.intersectObjects(targets, false)[0];
   if (hit) return { point: hit.point.clone(), distance: hit.distance };
@@ -39,6 +39,12 @@ function landing(e) {
 
 /** the brush ring's size there, in world units (a click without dragging) */
 const ringRadius = (distance) => (sc.radius * 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / (renderer.domElement.clientHeight || 1);
+
+hooks.dismissIdleBall = () => {
+  if (drag) return false;
+  if (sc.ballMode) setBallMode(false);
+  return true;
+};
 
 export function setBallMode(on) {
   if (on && sc.strandMode) return;

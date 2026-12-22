@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { $, api, hooks, isTyping } from '../core.js';
 import { camera, loadVersion, renderer, root, scene, vp } from '../scene.js';
-import { sm } from './mesh.js';
+import { bvh } from '../paint.js';
+import { sm, loadStrandMeshes } from './mesh.js';
 import { sc, sculptStatus } from './state.js';
 import { th } from './threads.js';
 import { addEdge, cubic, fitSpan, straightSpan, project, projectHit, splitEdge, xyz } from './strand-geometry.js';
@@ -63,7 +64,23 @@ const MIN_RADIUS = 0.007, RADIUS_SPAN = 0.143;
 const undo = [], redo = [];
 const copy = (g) => g == null ? null : structuredClone(g);
 const dirty = () => JSON.stringify(graph) !== JSON.stringify(saved);
-const active = () => sc.strandMode && sm.mesh && !pending;
+let plane, grid;
+const support = () => plane || sm.mesh;
+function setPlane(size) {
+  grid?.removeFromParent();
+  for(const obj of [plane,grid]){obj?.geometry.dispose();obj?.material.dispose();}
+  plane=grid=null;
+  if(!size)return;
+  plane=new THREE.Mesh(new THREE.PlaneGeometry(8*size,8*size),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+  plane.geometry.boundsTree=new bvh.MeshBVH(plane.geometry);
+  plane.raycast=bvh.acceleratedRaycast;
+  grid=new THREE.GridHelper(8*size,64,0xe8af71,0x849298);
+  grid.material.transparent=true;
+  grid.material.opacity=.36;
+  grid.rotation.x=Math.PI/2;
+  scene.add(grid);
+}
+const active = () => sc.strandMode && support()?.visible && !pending;
 let projectionWarning = false;
 function message(text, err = false) {
   projectionWarning = false;
@@ -77,7 +94,7 @@ function projectionStatus(valid) {
 }
 
 function screen(local, rect = canvas.getBoundingClientRect()) {
-  const pt = sm.mesh.localToWorld(local.clone()).project(camera);
+  const pt = support().localToWorld(local.clone()).project(camera);
   return new THREE.Vector2(rect.left+(pt.x+1)*rect.width/2, rect.top+(1-pt.y)*rect.height/2);
 }
 
@@ -89,20 +106,20 @@ function aim(e, offset) {
 
 function hit(e, offset) {
   aim(e, offset);
-  return ray.intersectObject(sm.mesh, false)[0];
+  return ray.intersectObject(support(), false)[0];
 }
 
 function localHit(e, g, offset) {
   const h = hit(e, offset);
   if (!h) return null;
-  const p = sm.mesh.worldToLocal(h.point.clone());
-  const q = project(sm.mesh, p, xyz(g.normal), data.scale);
+  const p = support().worldToLocal(h.point.clone());
+  const q = project(support(), p, xyz(g.normal), data.scale);
   return q && q.distanceTo(p) < data.scale*0.001 ? q : null;
 }
 
 function addDrawing(points, mat, line = true) {
   if (!points.length) return;
-  const geom = new THREE.BufferGeometry().setFromPoints(points.map(p=>sm.mesh.localToWorld(p.clone())));
+  const geom = new THREE.BufferGeometry().setFromPoints(points.map(p=>support().localToWorld(p.clone())));
   const o = line ? new THREE.Line(geom, mat) : new THREE.Points(geom, mat);
   o.renderOrder = line ? 51 : 52;
   if (mat === draftLine || mat === mirrorLine) o.computeLineDistances();
@@ -126,9 +143,10 @@ function displayRadius() {
   const ratio = point && data ? THREE.MathUtils.clamp((point[3]/data.scale-MIN_RADIUS)/RADIUS_SPAN,0,1) : 0;
   if (!radiusEdit) radiusInput.value = Math.round(ratio*1000);
   const value = point ? Number(point[3].toPrecision(4)).toLocaleString(document.documentElement.lang,{maximumSignificantDigits:4}) : '—';
-  radiusValue.textContent = value;
+  radiusValue.textContent = point ? (point[3]*support().matrixWorld.getMaxScaleOnAxis()*1000)
+    .toLocaleString(document.documentElement.lang,{maximumFractionDigits:2})+' mm' : value;
   radiusInput.style.setProperty('--strand-progress', `${ratio*100}%`);
-  radiusInput.setAttribute('aria-valuetext', value);
+  radiusInput.setAttribute('aria-valuetext', radiusValue.textContent);
 }
 
 function projectedCurve(edge, normal, steps) {
@@ -142,14 +160,14 @@ function projectedCurve(edge, normal, steps) {
     steps = sampleCount(length,data.scale)-1;
   }
   const prev = curveCache.get(edge);
-  if (prev?.mesh === sm.mesh && prev.key === key && (repeated ? prev.steps===steps : prev.steps>=steps)) return prev.curve;
+  if (prev?.mesh === support() && prev.key === key && (repeated ? prev.steps===steps : prev.steps>=steps)) return prev.curve;
   const curve = Array.from({length:steps+1},(_,k)=>{
-    const hit = projectHit(sm.mesh,cubic(graph,edge,k/steps),normal,data.scale);
+    const hit = projectHit(support(),cubic(graph,edge,k/steps),normal,data.scale);
     if (!hit) return null;
     hit.point.surfaceNormal = hit.face.normal;
     return hit.point;
   });
-  curveCache.set(edge,{mesh:sm.mesh,key,steps,curve});
+  curveCache.set(edge,{mesh:support(),key,steps,curve});
   return curve;
 }
 
@@ -161,7 +179,14 @@ function clearOverlay() {
 
 function render() {
   toggle.setAttribute('aria-pressed', String(!!sc.strandMode));
-  panel.hidden = !sc.strandMode;
+  if(panel.hidden===!!sc.strandMode){
+    panel.hidden=!sc.strandMode;
+    $('sculptTools').classList.toggle('strandEditing',!!sc.strandMode);
+    $('sculptTools').scrollTop=0;
+  }
+  const en=window.chiselLang==='en';
+  $('strandWho').textContent=data?.mesh || (en?'New strand':'Neuer Strang');
+  $('strandTarget').textContent=data?.free?(en?'Free · XZ plane · Y = 0':'Frei · Arbeitsebene XZ · Y = 0'):(en?'Target · ':'Ziel · ')+sm.obj;
   if (listed !== data?.strands) {
     listed = data?.strands;
     picker.replaceChildren(new Option('Neuer Strang','new'),...(listed || []).map(s=>new Option(s.name,s.id)));
@@ -193,8 +218,8 @@ function render() {
   mirrorStatus.textContent = '';
   clearOverlay();
   drawable = []; pickNodes = []; pickHandles = [];
-  if (sc.strandMode && sm.mesh && graph && data?.valid) {
-    sm.mesh.updateMatrixWorld();
+  if (sc.strandMode && support() && graph && data?.valid) {
+    support().updateMatrixWorld();
     const normal = xyz(graph.normal);
     let valid = true;
     const preview = gesture?.type === 'branch' ? gesture.index : branch?.end;
@@ -210,7 +235,7 @@ function render() {
       const lifted = curve.map(p=>p.clone().addScaledVector(normal,data.scale*0.003));
       const highlighted = a === selected || b === selected;
       if (preview === b) {
-        const worldRadius = graph.nodes[b][3]*sm.mesh.matrixWorld.getMaxScaleOnAxis();
+        const worldRadius = graph.nodes[b][3]*support().matrixWorld.getMaxScaleOnAxis();
         draftLine.dashSize = worldRadius*0.5;
         draftLine.gapSize = worldRadius*0.35;
       }
@@ -222,7 +247,7 @@ function render() {
     if (repeated) {
       volume.clear();
       try {
-        shown = valid && repeatedVolume.update(sm.mesh,graph,drawable,data.scale);
+        shown = valid && repeatedVolume.update(support(),graph,drawable,data.scale);
       } catch (error) {
         $('strandRepeatStatus').textContent = error.message;
         valid = false;
@@ -230,7 +255,7 @@ function render() {
       if (!shown) repeatedVolume.clear();
     } else {
       repeatedVolume.clear();
-      shown = volume.update(sm.mesh,graph.edges,graph.nodes,drawable,normal,data.scale,flat);
+      shown = volume.update(support(),graph.edges,graph.nodes,drawable,normal,data.scale,flat);
     }
     if (shown) {
       root?.traverse(o => {
@@ -239,11 +264,11 @@ function render() {
         }
       });
     }
-    let mirror = graph.mirror && reflectedCurves(sm.mesh,graph,drawable,data.scale);
+    let mirror = graph.mirror && reflectedCurves(support(),graph,drawable,data.scale);
     if (repeated) {
       reflectedVolume.clear();
       try {
-        if (mirror && shown) reflectedRepeat.update(sm.mesh,graph,mirror.curves,data.scale,true,drawable);
+        if (mirror && shown) reflectedRepeat.update(support(),graph,mirror.curves,data.scale,true,drawable);
         else mirror = null;
       } catch (error) {
         $('strandRepeatStatus').textContent = error.message;
@@ -252,7 +277,7 @@ function render() {
       if (!mirror) reflectedRepeat.clear();
     } else {
       reflectedRepeat.clear();
-      if (mirror) reflectedVolume.update(sm.mesh,graph.edges,graph.nodes,mirror.curves,mirror.normal,data.scale,flat);
+      if (mirror) reflectedVolume.update(support(),graph.edges,graph.nodes,mirror.curves,mirror.normal,data.scale,flat);
       else reflectedVolume.clear();
     }
     if (mirror) for (const curve of mirror.curves) addDrawing(curve,mirrorLine);
@@ -300,30 +325,34 @@ function history(from,to) {
 }
 
 function end() {
-  generation++; cancel(); sc.strandMode = false; graph = saved = data = null;
+  generation++; cancel(); setPlane(null);sm.freePlane=false;sm.chosenStrand=null; sc.strandMode = false; graph = saved = data = null;
   selected = null; pending = false; undo.length = redo.length = 0;
   render(); sc.onChange?.();
 }
 
-async function enter(strand) {
-  if (!sm.mesh || sc.dirty || sc.busy || th.on || sc.ballMode) {
+async function enter(strand='new',free=!!sm.freePlane) {
+  if (sm.draft || sm.isolation || !support() || sc.dirty || sc.busy || th.on || sc.ballMode) {
     message('Sculpt zuerst bestätigen oder das aktive Werkzeug beenden.', true); return;
   }
-  const ticket = ++generation, mesh = sm.mesh;
+  const ticket = ++generation, mesh = support();
   pending = true;
   render();
   try {
-    const query = new URLSearchParams({object:sm.obj});
+    const query = new URLSearchParams({object:free?'':sm.obj});
+    if(free) query.set('scale',sm.mesh?new THREE.Box3().setFromObject(sm.mesh).getSize(new THREE.Vector3()).length()/2:1);
     if (strand !== undefined) query.set('strand',strand);
     const state = await api('/api/sculpt/strand?'+query);
-    if (ticket !== generation || !sc.on || mesh !== sm.mesh) return;
-    if (state.binding !== sm.strandBinding) {
+    if (ticket !== generation || !sc.on || mesh !== support()) return;
+    if (!free && state.binding !== sm.strandBinding) {
       message('Das Sculpt-Netz ist nicht mehr aktuell. Öffne das Basisobjekt erneut.',true);
       return;
     }
     cancel(); undo.length = redo.length = 0;
+    setPlane(free?state.scale:null);
+    sm.freePlane=free;sm.chosenStrand=state.strand;
     data = state; graph = copy(data.graph); saved = copy(graph); sc.strandMode = true;
-    if (!data.valid) message('Dieser Strang passt nicht mehr auf die Oberfläche. „+ Neuer Strang“ setzt einen neuen.',true);
+    if(free) message(window.chiselLang==='en'?'Free · XZ plane · Y = 0':'Frei · Arbeitsebene XZ · Y = 0');
+    else if (!data.valid) message('Dieser Strang passt nicht mehr auf die Oberfläche. „+ Neuer Strang“ setzt einen neuen.',true);
     else if (data.stale) message('Gespeicherte Stränge passen nicht mehr auf die Oberfläche. Ziehen: neuen Strang setzen.',true);
     else message(data.recovered ? 'Alte Strangbindung als Vorschau. Speichern übernimmt sie.' :
       'Ziehen: Strang setzen. Doppelklick: Ast ansetzen.');
@@ -392,7 +421,7 @@ vp.addEventListener('pointerdown', e => {
     op = {type:'branch', index:branch.end}; before=branch.before;
     branch=null;
   } else if (useHandle) {
-    const handle=pickHandles[h], world=sm.mesh.localToWorld(handle.p.clone());
+    const handle=pickHandles[h], world=support().localToWorld(handle.p.clone());
     const n=camera.getWorldDirection(new THREE.Vector3());
     op={type:'handle', ...handle, offset:pointer.clone().sub(screen(handle.p)),
       plane:new THREE.Plane().setFromNormalAndCoplanarPoint(n,world)};
@@ -400,18 +429,29 @@ vp.addEventListener('pointerdown', e => {
     op={type:'node',index:i,offset:pointer.clone().sub(screen(pickNodes[i])),
       anchor:pickNodes[i].clone(),original:xyz(graph.nodes[i])};
     selected=i;
-  } else if (!graph) {
+  } else {
     const h = hit(e);
+    if(h && !plane && root){
+      const surfaces=[];
+      root.traverseVisible(o=>{if(o.isMesh&&!sm.strands.has(o.userData?.name||o.name))surfaces.push(o);});
+      if(ray.intersectObjects(surfaces,false)[0]?.distance<h.distance-1e-6)return;
+    }
+    if(graph && h) {
+      if(dirty()){message('Strang zuerst speichern oder verwerfen.',true);return;}
+      before = graph = saved = selected = sm.chosenStrand = null;
+      undo.length = redo.length = 0;
+      data = {...data,strand:null,mesh:null,recovered:false};
+    }
     if (!h || !h.face) return;
     graph = {nodes:[],edges:[],normal:h.face.normal.clone().normalize().toArray()};
     const p = localHit(e,graph);
     if (!p) { graph=null; return; }
     graph.nodes.push([...p.toArray(),data.scale*0.065]);
     op={type:'branch', index:addEdge(graph,0,p,data.scale*0.027)};
-  } else return;
+  }
   if (op.type !== 'handle' && straightSpan(graph,data.scale)) {
     const other = xyz(graph.nodes[1-op.index]);
-    const fixed = projectHit(sm.mesh,other,xyz(graph.normal),data.scale);
+    const fixed = projectHit(support(),other,xyz(graph.normal),data.scale);
     if (fixed && fixed.point.distanceTo(other)<data.scale*0.001) op.fixed = fixed;
   }
   gesture={...op,before,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
@@ -423,14 +463,14 @@ function move(e, op) {
   if (op.type === 'handle') {
     aim(e, op.offset);
     const hit = ray.ray.intersectPlane(op.plane,new THREE.Vector3());
-    if (hit) graph.edges[op.i][op.j]=sm.mesh.worldToLocal(hit).toArray();
+    if (hit) graph.edges[op.i][op.j]=support().worldToLocal(hit).toArray();
     return !!hit;
   }
   if (op.fixed) {
     const h = hit(e,op.offset);
     if (!h?.face) return false;
-    const end = sm.mesh.worldToLocal(h.point.clone());
-    const fit = fitSpan(sm.mesh,op.fixed,end,h.face.normal,data.scale);
+    const end = support().worldToLocal(h.point.clone());
+    const fit = fitSpan(support(),op.fixed,end,h.face.normal,data.scale);
     if (!fit) return false;
     graph.normal = fit.normal;
     graph.nodes[op.index] = [...end.toArray(),graph.nodes[op.index][3]];
@@ -496,6 +536,7 @@ vp.addEventListener('pointerup', e => {
   if ((applied || op.moved) && (op.type!=='branch' ||
       xyz(graph.nodes[graph.edges.find(x=>x[1]===op.index)[0]]).distanceTo(xyz(graph.nodes[op.index]))>data.scale*0.012)) {
     remember(op.before); selected=op.index ?? selected;
+    if(op.type==='branch')sc.onChange?.();
   } else graph=op.before;
   render();
 }, true);
@@ -520,8 +561,8 @@ toggle.addEventListener('click', () => {
   else message('Strang zuerst speichern oder verwerfen.',true);
 });
 function mirrorBounds() {
-  if (!sm.mesh.geometry.boundingBox) sm.mesh.geometry.computeBoundingBox();
-  return sm.mesh.geometry.boundingBox;
+  if (!support().geometry.boundingBox) support().geometry.computeBoundingBox();
+  return support().geometry.boundingBox;
 }
 
 function drawMirrorGuide() {
@@ -540,7 +581,7 @@ function pickMirror(e) {
   const h = hit(e);
   const face = h?.face;
   if (!face) return;
-  const position = sm.mesh.geometry.getAttribute('position');
+  const position = support().geometry.getAttribute('position');
   const candidates = [face.a,face.b,face.c].map(id=>new THREE.Vector3().fromBufferAttribute(position,id));
   const index = closest(candidates,e,p=>p,15);
   if (index < 0) {
@@ -642,11 +683,13 @@ $('strandSave').addEventListener('click', async () => {
   pending=true; sc.busy=true; render(); sc.onChange?.();
   try {
     const result=await api('/api/sculpt/strand',{method:'POST',body:JSON.stringify({
-      object:sm.obj,strand:data.strand,graph,binding:data.binding,version:data.version,recover:!!data.recovered,
+      object:data.free?'':sm.obj,scale:data.scale,uid:data.uid,strand:data.strand,graph,binding:data.binding,version:data.version,recover:!!data.recovered,
     })});
     if (ticket!==generation) return;
     data.version=result.version; data.mesh=result.mesh; data.strand=result.strand;
     data.strands=result.strands; data.recovered=false; saved=copy(graph);
+    sm.chosenStrand=result.strand;
+    await loadStrandMeshes();
     loadVersion(result.version);
     message('Strang gespeichert.');
   } catch(e) { if (ticket===generation) message(e.message,true); }
@@ -665,6 +708,7 @@ window.addEventListener('keydown',e=>{
 },true);
 (hooks.webglPause ||= []).push(()=>{ if(sc.strandMode) { cancel(); render(); } });
 (hooks.modelLoaded ||= []).push(()=>{ if(sc.strandMode) render(); });
+hooks.openStrand = enter;
 hooks.leaveStrand = () => {
   if (!sc.strandMode) return true;
   if (pending || dirty()) { message('Strang zuerst speichern oder verwerfen.',true); return false; }

@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { freeMesh } from './workmode.js';
 import { bevelLines } from './bevellines.js';
-import { mirrorVisible, mirrorPlaneFor } from './editmirror.js';
+import { mirrorResult } from './mirrorcheck.js';
+import { renderMirror } from './mirrordraw.js';
 import { cageTest } from './cagevisibility.js';
 import { groupColor } from './facegroups.js';
 import { meshForDraw } from './modview.js';
@@ -211,7 +212,7 @@ function faceCenter(face, triangles, points) {
 
 export function buildMaskView(base) {
   const scope = base.id === mk.sel && base.isolation;
-  const ready = scope || base.groupPreview ? base : meshForDraw(base);
+  const ready = base.groupPreview ? base : meshForDraw(base);
   // Only replace the shaded surface. Control points, wire, visibility tests,
   // hover, face centres and all selection indices stay on the same base mesh.
   const separate = freeMesh(base) && !!mk.sel && ready && ready!==base;
@@ -260,10 +261,13 @@ export function buildMaskView(base) {
       side: polygon && !group.userData.openSheet && !mk.xray ? THREE.FrontSide : THREE.DoubleSide, depthWrite: polygon && !mk.xray, polygonOffset: true, polygonOffsetFactor: polygon ? 1 : -4, polygonOffsetUnits: polygon ? 1 : -600 })));  // wins over skin bumps between samples
     fill.renderOrder = 6;
     group.add(fill);
-    let displayed = skin;
+
     if (separate) {
       const resultTris = [], tones = [];
-      ready.faces.forEach(f => {
+      const local=scope && ready.scope;
+      // Ghost neighbours are render-only. Picking, dots and edges use the scoped base above.
+      ready.faces.forEach((f,i) => {
+        if (local && !local.visible.has(i)) return;
         const tone = new THREE.Color(groupColor(f) || ready.color);
         for (const tri of faceTriangles(ready,f)) { resultTris.push(tri); tones.push(tone); }
       });
@@ -271,32 +275,32 @@ export function buildMaskView(base) {
         ready.v[a].clone().multiplyScalar(x).addScaledVector(ready.v[b],y).addScaledVector(ready.v[c],z),
         showGroups ? tones : null);
       if (result) {
-        displayed=result;
+
         fill.visible=false; // keep it for cageTest; no second layer of faces
         const surface=new THREE.Mesh(result,fill.material.clone());
         surface.renderOrder=fill.renderOrder;
         group.add(surface);
         if (sel) {
-          const wires=bevelLines(ready,mk.xray);
+          if (local?.dim.size) {
+            const triangles=[], hues=[];
+            for (const i of local.dim) {
+              const face=ready.faces[i], tone=new THREE.Color(groupColor(face)||ready.color);
+              for (const tri of faceTriangles(ready,face)) { triangles.push(tri); hues.push(tone); }
+            }
+            const geo=skinGeometry(triangles,1,(a,b,c,x,y,z)=>
+              ready.v[a].clone().multiplyScalar(x).addScaledVector(ready.v[b],y).addScaledVector(ready.v[c],z),
+              showGroups?hues:null);
+            if (geo) {
+              const mat=fill.material.clone();
+              Object.assign(mat,{transparent:true,opacity:mk.xray ? .16 : .4,depthWrite:false,side:THREE.DoubleSide});
+              const ghost=new THREE.Mesh(geo,mat);
+              ghost.name='Bevel neighbours'; ghost.renderOrder=6; group.add(ghost);
+            }
+          }
+          const wires=bevelLines(local ? {...ready,bevel_faces:local.strips} : ready,mk.xray);
           if (wires) group.add(wires);
         }
       }
-    }
-    const plane=sel && mirrorVisible(base) && mirrorPlaneFor(base);
-    if (plane) {
-      const ghost = new THREE.Mesh(displayed.clone(), new THREE.MeshBasicMaterial({
-        color:0x7de3c2, transparent:true, opacity:.34, depthWrite:false, side:THREE.DoubleSide
-      }));
-      const {x,y,z,d}=plane;
-      ghost.matrixAutoUpdate=false;
-      ghost.matrix.set(
-        1-2*x*x,-2*x*y,-2*x*z,2*d*x,
-        -2*x*y,1-2*y*y,-2*y*z,2*d*y,
-        -2*x*z,-2*y*z,1-2*z*z,2*d*z,
-        0,0,0,1);
-      ghost.name='Edit mirror preview';
-      ghost.renderOrder=6;
-      group.add(ghost);
     }
     if (sel) group.userData.cageVisible = cageTest(fill);
   }
@@ -304,6 +308,9 @@ export function buildMaskView(base) {
   const border = [];
   const steps = Math.max(2, N * 2);
   const epoly = new Map();  // what is drawn is what gets picked: the edges as they lie on the form
+  if (!m.isolation) for (const pair of m.wires || []) {
+    if (pair.every(i=>m.v[i])) seen.set(pair.join(','),0);
+  }
   for (const [key, count] of seen) {
     const [ea, eb] = key.split(',').map(Number);
     const out = count === 1 ? border : inner;
@@ -415,6 +422,8 @@ export function buildMaskView(base) {
     }
     if (m === base && !scope) drawChecks(group, m, on);  // hits of the "Prüfen" panel
   }
+  const reflected=sel && mirrorResult(base);
+  if (reflected) renderMirror(group,base,reflected,faceTriangles);
   group.traverse((o) => { o.raycast = () => {}; });
   group.visible = m.id!==mk.presetHidden && maskVisible(m);
   maskGroup.add(group);

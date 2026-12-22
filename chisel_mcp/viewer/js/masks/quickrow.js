@@ -4,6 +4,8 @@ import { $, hooks } from '../core.js';
 import { mk } from '../scene.js';
 import { cancelModal, confirmModal } from './select.js';
 import { cancelObjModal, confirmObjModal, objModalMove } from './objxform.js';
+import { innerMiterButton } from './bevelcorner.js';
+import { setInnerMiter } from './bevelmodal.js';
 import { hasQuickTool, quickTool } from './quicktools.js';
 
 const panel=$('editQuick');
@@ -26,8 +28,8 @@ function button(text,fn) {
   b.onclick=()=>{ if (active && active===current() && !active.confirming) fn(); };
   return b;
 }
-function format(value,integer) {
-  const raw=integer ? String(value) : value.toFixed(2);
+function format(value,integer,unit) {
+  const raw=integer ? String(value) : value.toFixed(unit==='m'?5:unit==='cm'?3:2).replace(/(\.\d\d\d*?)0+$/,'$1');
   return en ? raw : raw.replace('.',',');
 }
 function change(el,field) {
@@ -47,8 +49,13 @@ function mount(md) {
   if (!md) { inputs=tool=accept=toggle=badge=null; return; }
   tool=quickTool(md,md===mk.objModal ? objModalMove : undefined);
   panel.setAttribute('aria-label',tr(tool.name));
-  make('kbd',en?tool.key:tool.key.replace('Ctrl','Strg'));
+  if (tool.key) make('kbd',en?tool.key:tool.key.replace('Ctrl','Strg'));
   badge=make('strong',tr(tool.name));
+  if (md.kind==='bridge') {
+    const label=make('span');
+    label.className='bridge-status';
+    label.setAttribute('role','status');
+  }
   inputs=tool.fields.map(field=>{
     const label=make('label');
     make('span',tr(field.label),label);
@@ -79,6 +86,9 @@ function mount(md) {
     return el;
   });
   toggle=tool.toggle ? button('Region',tool.toggle) : null;
+  if (md.kind==='bevel' && md.modifier) {
+    panel.append(innerMiterButton(md.miter_inner, value => setInnerMiter(md,value), 'edit-chip'));
+  }
   if (md.modifier && md.m.grouped && md.m.space && md.sel.size>1) {
     const skip=button('Kanten ausnehmen',()=>{
       md.excludeMode=!md.excludeMode;
@@ -100,7 +110,7 @@ function sync() {
     if (el.disabled!==fixed) el.disabled=fixed;
     if (document.activeElement!==el && el.getAttribute('aria-invalid')!=='true') {
       const typing=md.kind==='bevel' && !f.integer && md.number!=null && !Number.isFinite(parseFloat(md.number));
-      const value=typing ? md.number : format(f.value(),f.integer);
+      const value=typing ? md.number : format(f.value(),f.integer,f.unit);
       if (el.value!==value) el.value=value;
     }
     el.parentElement.classList.toggle('locked',!!f.axis && md.axis===f.axis);
@@ -113,7 +123,15 @@ function sync() {
   const hint=md.kind==='rotate' && !md.axis && !md.xyz ? tr('Blickachse') : '';
   if (badge.title!==hint) badge.title=hint;
   if (badge.textContent!==name) badge.textContent=name;
-  const invalid=!!(fixed || md.invalidField || md.incomplete || md.blocked ||
+  if (md.kind==='bridge') {
+    const label=panel.querySelector('.bridge-status');
+    const value=md.problem && !md.first && !md.hover ? md.hint : md.label+' · '+md.hint;
+    if (label.textContent!==value) label.textContent=value;
+    label.classList.toggle('err',md.problem);
+    label.classList.toggle('ready',!!md.plan);
+    if (accept.hidden!==!md.plan) accept.hidden=!md.plan;
+  }
+  const invalid=!!((md.kind==='bridge' && !md.plan) || fixed || md.invalidField || md.incomplete || md.blocked ||
     (md.kind==='loopcut' && !md.ring) || (md.kind==='bevel' && (!md.w || (md.number!=null && !Number.isFinite(parseFloat(md.number))))) ||
     (md.kind==='inset' && !md.t) || (md.kind==='extrude' && !md.distance));
   if (accept.disabled!==invalid) accept.disabled=invalid;
@@ -123,7 +141,7 @@ panel.addEventListener('keydown',e=>{
   if (e.isComposing || !active || active!==current()) return;
   const i=inputs.indexOf(e.target);
   if (e.key==='Escape') { e.preventDefault(); cancel(); }
-  else if (i!==-1 && (e.key==='Enter' || e.code==='NumpadEnter')) {
+  else if ((i!==-1 || e.target.matches('.bevel-corner')) && (e.key==='Enter' || e.code==='NumpadEnter')) {
     e.preventDefault();
     if (!accept.disabled) confirm();
   } else if (i!==-1 && e.key==='Tab' && inputs.length===3) {

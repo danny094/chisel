@@ -30,7 +30,7 @@ const cases = [
   ['Schutzmaske','Protective mask'],
   ['Kanten ausnehmen','Exclude edges'],
   ['Schutz aktiv · anzeigen','Mask active · show overlay'],
-  ['Bevel: geschützte oder angrenzende Kanten ausgelassen.','Bevel skipped protected or adjacent edges.'],
+  ['Bevel: geschützte, verborgene oder ungeeignete Kanten ausgelassen.','Bevel skipped protected, hidden or ineligible edges.'],
   ['1 Punkt gewählt', '1 point selected'],
   ['2 Punkte gewählt', '2 points selected'],
   ['Aufräumen fehlgeschlagen: Kante 5 · Fehler $1', 'Clean-up failed: Kante 5 · Fehler $1'],

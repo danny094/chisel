@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 danny and Chisel contributors
 import * as THREE from 'three';
+import { hooks } from '../core.js';
 import { filterDots } from './cagevisibility.js';
 import { previewInput } from './modview.js';
 import { dotMaterial } from './dots.js';
@@ -226,8 +227,10 @@ export function inView(p) {
   const s = mk.surface;
   if (!s) return true;
   const dir = p.clone().sub(camera.position);
-  const dist = dir.length();
-  raycaster.set(camera.position, dir.normalize());
+  const normal=camera.userData?.draftNormal;
+  const dist = normal ? -dir.dot(normal) : dir.length();
+  if (normal) raycaster.set(p.clone().addScaledVector(normal,dist),normal.clone().negate());
+  else raycaster.set(camera.position, dir.normalize());
   raycaster.firstHitOnly = true;
   const h = raycaster.intersectObject(s.mesh, false)[0];
   raycaster.firstHitOnly = false;
@@ -267,10 +270,12 @@ export function pointVis(view) {
 controls.addEventListener('change', () => { mk.visDirty = true; });
 
 export function maskVisible(m) {
+  if (m.id === mk.sculptEditId) return false;
   const f = folderById(m.folder);
   if (mk.isolate && mk.sel && m.id !== mk.sel) return false;  // H: only the mask being edited
   return !mk.off.has(m.id) && !(f && folderOff(f));
 }
+hooks.maskVisible = maskVisible;
 export function applyMaskVisibility() {
   for (const [id, view] of mk.views) { const m = maskById(id); view.visible = !!m && id!==mk.presetHidden && maskVisible(m); }
 }

@@ -1,0 +1,18 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Mehrfachachse &#194;&#183; Mittelpunkt">
+<g id="Ankerkugel &#194;&#183; 30 px">
+<rect x="17" y="17" width="30" height="30" rx="15" fill="url(#paint0_radial_0_167)"/>
+<rect x="17.75" y="17.75" width="28.5" height="28.5" rx="14.25" stroke="#69D7C7" stroke-opacity="0.92" stroke-width="1.5"/>
+</g>
+<circle id="Mittelpunkt" cx="32" cy="32" r="4" fill="#F4F7FA" stroke-width="1.7" stroke="#14181C"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_167" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(26.1304 25.2609) scale(21.7391)">
+<stop stop-color="white" stop-opacity="0.85"/>
+<stop offset="0.15" stop-color="#69D7C7" stop-opacity="0.59"/>
+<stop offset="0.57" stop-color="#69D7C7" stop-opacity="0.21"/>
+<stop offset="0.86" stop-color="#69D7C7" stop-opacity="0.37"/>
+<stop offset="1" stop-color="#69D7C7" stop-opacity="0.76"/>
+</radialGradient>
+</defs>
+</svg>

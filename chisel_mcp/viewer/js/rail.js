@@ -68,6 +68,7 @@ export async function chooseWay(id) {
     if (sm.mesh) setThreads(!th.on);
     return update();
   }
+  if (sc.on && id==='edit') { await hooks.leaveForEdit?.(); return update(); }
   if (!(await leaveSculpt())) return update();
   if (id === 'guides') { setGuideTool(!gl.on); return update(); }
   if (gl.on) setGuideTool(false);
@@ -75,6 +76,8 @@ export async function chooseWay(id) {
   updateMaskBar();
   update();
 }
+
+hooks.chooseWay = chooseWay;
 
 function current() {
   if (sc.on) return th.on ? 'threads' : 'sculpt';

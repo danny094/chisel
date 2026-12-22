@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { projectSnap, aids } from './rulerstate.js';
+import { numberText } from './rulermath.js';
 // Copyright (C) 2026 danny and Chisel contributors
 import { mk } from '../scene.js';
 import { followSurface } from './surfacefollow.js';
@@ -136,6 +138,7 @@ function partnerAt(md,j,q,target,project) {
 
 export function moveTransform(md,ev,mouseDelta) {
   init(md);
+  md.draftHit=null;
   reset(md); // all rules see the same unmodified cage
   const axis = AXIS[md.axis];
   const enabled = !md.xyz && md.exact == null && !md.follow && (magnet() !== !!ev.ctrlKey);
@@ -155,8 +158,9 @@ export function moveTransform(md,ev,mouseDelta) {
     transformPreview(md.base || md.c,md.base || md.c,null,null,candidate.direction,!!candidate.error,md.reference,hit);
     return;
   }
+  const drafting=projectSnap(md,mouseDelta);
   const atPlaneStart = md.reference && ev.clientX === md.planeX && ev.clientY === md.planeY;
-  const target = (md.pickingBase || (enabled && !atPlaneStart)) ? pickTarget(md,ev,kind(),md.pickingBase) : null;
+  const target = drafting?.kind==='guide' ? null : (md.pickingBase || (enabled && !atPlaneStart)) ? pickTarget(md,ev,kind(),md.pickingBase) : null;
   const source = (!md.follow && md.base) || (target ? md.orig.reduce((best,p) =>
     p.distanceToSquared(target.p) < best.distanceToSquared(target.p) ? p : best) : md.c);
   if (md.pickingBase) {
@@ -170,6 +174,8 @@ export function moveTransform(md,ev,mouseDelta) {
   if (direction && !target) d = d.clone().projectOnVector(direction);
   if (md.exact != null && (direction || axis)) d=(direction || axis).clone().multiplyScalar(md.exact);
   if (md.xyz) d = displacement(md.xyz);
+  const snap=!target && drafting;
+  if (snap) d=displacement(['x','y','z'].map(key=>snap.values[key]??0));
   let conflict = '';
   if (md.follow) {
     const hit = axis ? followSurface(mk.surface,md.orig[0],d) : {error:'Zugrichtung X/Y/Z wählen'};
@@ -177,7 +183,7 @@ export function moveTransform(md,ev,mouseDelta) {
     else d = hit.point.clone().sub(md.orig[0]);
   } else if (md.reference) {
     if (!direction) d = inPlane(d,md.reference.normal,target?.edge);
-  } else if (!axis && !target) {
+  } else if (!axis && !target && !snap) {
     // Keep freehand motion on the bound surface. The closest driver supplies one
     // translation for the entire selection. Incompatible bindings veto the move.
     const p = md.orig[0];
@@ -223,7 +229,10 @@ export function moveTransform(md,ev,mouseDelta) {
     try { checkShape(md.m,md.m.form_rules,md.m.v.map((p,i) => positions.get(i) || p)); }
     catch (err) { conflict = err.message; }
   }
+  if (snap && !conflict && md.idx.some((i,k)=>positions.get(i).distanceTo(md.orig[k].clone().add(d))>1e-9))
+    conflict='Formregel';
   const blocked = Boolean(conflict);
+  if (!blocked && snap) md.draftHit=snap;
   if (!blocked) for (const [i,p] of positions) md.m.v[i].copy(p);
   md.blocked = blocked;
   const baseName = md.base ? 'Eigener Bezug' : 'Closest';
@@ -249,6 +258,12 @@ export function moveTransform(md,ev,mouseDelta) {
       'Magnet pausiert',conflict && 'Bewegung gesperrt · '+conflict].filter(Boolean).join(' · ');
   } else status().textContent = blocked ? `Bewegung gesperrt · ${conflict}` :
     [enabled ? 'Magnet an' : 'Magnet aus',baseName,md.reference && 'In dieser Ebene',md.perpendicular && '90° zur Kante',md.axis?.toUpperCase(),depth,missText].filter(Boolean).join(' · ');
+  if (md.draftHit) {
+    const en=window.chiselLang==='en';
+    const to=snap.kind==='guide'?snap.key.toUpperCase()+' '+numberText(snap.mm,aids.unit,en)+' '+aids.unit:
+      (en?'Grid':'Raster');
+    status().textContent=(en?'Centre snapped · ':'Mitte eingerastet · ')+to;
+  }
   transformPreview(source,end,target?.p,md.axis,direction || axis,blocked,direction && md.reference,md.perpendicular);
 }
 

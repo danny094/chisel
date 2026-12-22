@@ -18,7 +18,7 @@ export function guarded(m, guard=m.edit_guard) {
 
 export function bevelTargets(m, keys) {
   const points=guarded(m).points;
-  return new Set([...keys].filter(k=>!k.split(',').some(v=>points.has(Number(v)))));
+  return new Set([...keys].filter(k=>(!m.isolation || m.isolation.e.has(k)) && !k.split(',').some(v=>points.has(Number(v)))));
 }
 
 export function guardConflict(m, guard=m.edit_guard) {

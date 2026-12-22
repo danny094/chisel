@@ -168,6 +168,10 @@ class Project:
                 "next_ref": 1, "active": None}
 
     def _save(self):
+        # An ambiguous publication can leave the in-memory index behind disk.
+        # Do not replace the on-disk version list from that stale instance.
+        if getattr(self, "_sculpt_uncertain", False):
+            raise RuntimeError("Save status uncertain. Check Versions and reopen the project before continuing Sculpt.")
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.state, indent=2, ensure_ascii=False), encoding="utf-8")
         for attempt in range(20):  # Windows refuses the swap while another program (indexer, virus scan,
@@ -222,7 +226,7 @@ class Project:
             return [dict(v) for v in self.state["versions"]]
 
     def version_file(self, vid, name):
-        if not VERSION_ID.match(vid or "") or name not in ("model.glb", "thumb.png", "scene.blend"):
+        if not VERSION_ID.match(vid or "") or name not in ("model.glb", "edit.glb", "thumb.png", "scene.blend"):
             return None
         path = self.versions_dir / vid / name
         return path if path.is_file() else None
@@ -332,6 +336,9 @@ class Project:
                 cur = todo.pop()
                 gone.add(cur)
                 todo += [f["id"] for f in folders if f["parent"] == cur and f["id"] not in gone]
+            if any(m.get('space') and m.get('face_groups') is not None and m['folder'] in gone
+                   for m in self.masks()):
+                raise ValueError("Move the mesh objects before removing their folder.")
             self.state["folders"] = [f for f in folders if f["id"] not in gone]
             self.state["masks"] = [m for m in self.state.setdefault("masks", []) if m["folder"] not in gone]
             self._save()
@@ -415,7 +422,7 @@ class Project:
             raise ValueError("cut_verts: expected valid vertex indices")
         return sorted(set(indices))
 
-    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False, rigid=None, planes=None, cut_verts=None, form_rules=None, modifiers=None, smooth=None, space=False, face_groups=None, object_origin=None, object_rotation=None):
+    def add_mask(self, folder, name, color, verts, faces, mir=None, mirror=False, rigid=None, planes=None, cut_verts=None, form_rules=None, modifiers=None, smooth=None, space=False, face_groups=None, object_origin=None, object_rotation=None, wires=None):
         verts, faces, mir = self._check_net(verts, faces, mir)
         from .face_groups import checked_groups
         groups = checked_groups(face_groups, faces)
@@ -430,6 +437,11 @@ class Project:
         rigid, planes = self._check_rigid(rigid, planes, len(verts))
         cut_verts = self._cut_vertices(cut_verts, len(verts))
         rules = checked_rules(form_rules, faces)
+        if wires:
+            from .wire_edges import checked
+            if not space or groups is None:
+                raise ValueError("Loose edges require a free mesh.")
+            wires = checked(wires, verts, faces)
         if not faces:
             raise ValueError("Eine neue Maske braucht mindestens ein Viereck.")
         with self._lock:
@@ -440,6 +452,8 @@ class Project:
             self.state["next_mask"] += 1
             mask = {"id": mid, "folder": folder, "name": name, "color": _color(color), "mirror": bool(mirror),
                     "verts": verts, "faces": faces, "mir": mir, "created": time.strftime("%Y-%m-%dT%H:%M:%S")}
+            if wires:
+                mask["wires"] = wires
             if pivot is not None:
                 mask["object_origin"] = pivot
                 if rotation:
@@ -476,6 +490,10 @@ class Project:
                         {m["id"]: m.get("changed", m.get("created")) for m in masks
                          if m["id"] in join_revisions} != join_revisions):
                     raise ValueError("The masks have changed. Reload before joining.")
+            if (set(join_revisions or [mid]).intersection(getattr(self, "_strand_targets", ())) and
+                    (join_revisions or changes.get("wires",mask.get("wires",[]))!=mask.get("wires",[]) or any(k in changes and changes[k]!=mask.get(k)
+                                           for k in ("verts","faces","object_origin","object_rotation","modifiers")))):
+                raise ValueError("Resolve attached strands before changing this Edit mesh.")
             # Applying an external plane must still refer to the part shown
             # in preview. Check it under the same lock as the target revision.
             if "mirror_reference" in changes:
@@ -565,6 +583,30 @@ class Project:
                     new["edit_guard"] = guard
                 else:
                     new.pop("edit_guard", None)
+            if join_revisions and any(r.get("wires") and r["id"] in join_revisions for r in self.state["masks"]):
+                raise ValueError("Cannot join meshes with loose edges.")
+            if mask.get("wires") or "wires" in changes:
+                from .wire_edges import checked
+                if not mask.get("space") or new.get("face_groups") is None:
+                    raise ValueError("Loose edges require a free mesh.")
+                if mask.get("wires") and "wires" not in changes and ("verts" in changes or "faces" in changes):
+                    raise ValueError("Missing loose edges. Reload before editing.")
+                new["wires"] = checked(changes.get("wires",mask.get("wires")),new["verts"],new["faces"])
+            if mask.get("space") and (join_revisions or new.get("wires",[])!=mask.get("wires",[]) or new["faces"] != mask["faces"] or len(new["verts"])!=len(mask["verts"])):
+                # This code can run on the HTTP thread. Never read bpy here.
+                file = self.root / "sculpt_masks.json"
+                if file.exists():
+                    parts = json.loads(file.read_text(encoding="utf8"))["parts"].values()
+                    if any(p.get("editId") in (join_revisions or {mid}) and p["masks"] for p in parts):
+                        raise ValueError("Topology locked by saved Sculpt masks. Use Sculpt Remesh or remove the masks first.")
+                if mask.get("sculpt_attributes") or mid in getattr(self, "_attribute_meshes",set()):
+                    raise ValueError("Cannot preserve Blender attributes across this Edit topology change.")
+            if mask.get("sculpt_stamps") or mask.get("sculpt_precision"):
+                new["sculpt_precision"] = True
+                new.pop("sculpt_stamps",None)
+                new.pop("sculpt_parent",None)
+                if "verts" in changes and len(new["verts"])==len(mask["verts"]):
+                    new["verts"] = [[float(c) for c in v] for v in changes["verts"]]
             # One atomic state-file replacement for the updated target and any joined sources.
             new["changed"] = datetime.now().isoformat(timespec="microseconds")
             masks = self.state["masks"]
@@ -613,6 +655,33 @@ class Project:
             del self._join_undo[mid, revision]
         self.events.publish("masks", {"id": mid})
         return {"masks": restored}
+
+    def undo_starter(self, fid, mid=None, revision=None):
+        """Discard one starter, or clean up its empty folder after failed creation."""
+        with self._lock:
+            folders, masks = self.state["folders"], self.state["masks"]
+            folder = next((f for f in folders if f["id"] == fid and f["parent"] is None), None)
+            if not folder:
+                raise ValueError("The folder no longer exists.")
+            if mid is not None:
+                mask = next((m for m in masks if m["id"] == mid and m["folder"] == fid), None)
+                if not mask or revision != (mask.get("changed") or mask["created"]):
+                    raise ValueError("Mask revision changed. Reload the masks before saving.")
+            empty = not any(m["folder"] == fid and m["id"] != mid for m in masks)
+            remove_folder = empty and not any(f["parent"] == fid for f in folders)
+            if mid is not None or remove_folder:
+                self.state["masks"] = [m for m in masks if m["id"] != mid]
+                self.state["folders"] = [f for f in folders if not (remove_folder and f["id"] == fid)]
+                try:
+                    self._save()
+                except OSError:
+                    self.state["masks"], self.state["folders"] = masks, folders
+                    raise
+        if mid is not None:
+            self.events.publish("masks", {"deleted": mid})
+        if remove_folder:
+            self.events.publish("folders", {"deleted": [fid]})
+        return {"mask_removed": mid, "folder_removed": remove_folder}
 
     def delete_mask(self, mid):
         with self._lock:

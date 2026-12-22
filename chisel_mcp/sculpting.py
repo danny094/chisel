@@ -11,6 +11,7 @@ import bmesh
 import bpy
 import numpy as np
 
+from . import sculpt_guard
 from .ops.base import ToolError, ensure_object_mode
 from .ops.versions import checkpoint
 
@@ -24,7 +25,7 @@ def _b64(array):
     return base64.b64encode(np.ascontiguousarray(array).tobytes()).decode("ascii")
 
 
-def target(name):
+def target(name, project=None):
     from . import mask_objects
     obj = bpy.data.objects.get(str(name or ""))
     if obj is None or obj.type != "MESH":
@@ -33,16 +34,54 @@ def target(name):
         source = obj.get("chisel_strand_source") or "its base object"
         raise ToolError(f"'{obj.name}' is a strand: it follows '{source}' and is not sculpted itself")
     if mask_objects.is_mask(obj):
-        raise ToolError(f"'{obj.name}' is a mask: masks are edited in Edit Mode, not sculpted")
+        from . import sculpt_handoff
+        if project is None:
+            raise ToolError("This operation is unavailable on a shared Edit mesh.")
+        sculpt_handoff.validate(project,obj)
     if obj.data.shape_keys:
         raise ToolError(f"'{obj.name}' has shape keys; sculpting would only move the basis. Apply them in Blender first")
     return obj
 
 
-def mesh(name):
+def _native_mask(me):
+    """Read only. Preserve all Blender values, including fractional weights."""
+    layer = me.attributes.get(".sculpt_mask")
+    if layer is None:
+        return None
+    if layer.domain != "POINT" or layer.data_type != "FLOAT":
+        raise ToolError("Invalid Blender sculpt mask. Check the source mesh.")
+    values = np.empty(len(me.vertices), np.float32)
+    layer.data.foreach_get("value", values)
+    if not np.isfinite(values).all():
+        raise ToolError("Invalid Blender sculpt mask values.")
+    return values
+
+
+def _display_key(project, obj):
+    """Browser-local display preference, scoped to this project's part and branch of creation."""
+    if not project:
+        return None
+    versions = {v["id"]: v for v in project.versions()}
+    step_id = project.state.get("active")
+    birth = None
+    while step_id in versions:
+        step = versions.pop(step_id)
+        if obj.name in step.get("added", ()):
+            birth = step
+            break
+        step_id = step.get("parent")
+    if not obj.get("chisel_sculpt_part") and not (
+            birth and birth.get("tool") == "viewer_sculpt"
+            and birth.get("label") == f"New blob: {obj.name}"):
+        return None
+    origin = birth["id"] if birth else ""
+    return hashlib.sha256(f"{project.root}\0{origin}\0{obj.name}".encode()).hexdigest()
+
+
+def mesh(name, project=None):
     """The mesh to sculpt: positions (float32, object space), triangles (uint32 vertex indices), world matrix."""
     ensure_object_mode()
-    obj = target(name)
+    obj = target(name, project)
     me = obj.data
     n = len(me.vertices)
     if not n:
@@ -58,7 +97,17 @@ def mesh(name):
         warnings.append("Modifiers stay on top of the sculpt: " + ", ".join(mods))
     if obj.find_armature():
         warnings.append("Rigged: you sculpt the rest pose")
-    return {"object": obj.name, "count": n, "triangles": len(tris) // 3, "verts": _b64(co), "tris": _b64(tris),
+    mask = _native_mask(me)
+    protected = weights = None
+    if mask is not None and mask.any():
+        # Keep the binary lock field for older viewers. Only fractional masks need floats.
+        protected = _b64((mask >= 1.0).astype(np.uint8))
+        if ((mask > 0) & (mask < 1)).any():
+            weights = _b64(mask)
+        warnings.append("Blender mask: fully masked points stay protected.")
+    revision = sculpt_guard.revision(project, obj, co, tris) if project else None
+    from . import sculpt_masks
+    return {"editId":obj.get("chisel_mask"), "editStamp":obj.get("chisel_stamp"), "savedMasks": sculpt_masks.describe(project, obj) if project else None, "displayKey": _display_key(project, obj), "revision": revision, "nativeLocks": protected, "nativeMask": weights, "object": obj.name, "count": n, "triangles": len(tris) // 3, "verts": _b64(co), "tris": _b64(tris),
             "matrix": matrix, "warnings": warnings, "strandBinding": surface_key(co,tris,transform)}
 
 
@@ -85,7 +134,7 @@ def surface_key(co,tris,transform):
     return digest.hexdigest()
 
 
-def write_positions(obj, changed):
+def checked_positions(project, obj, changed):
     """The points the viewer moved into the mesh, after checking they still fit.
     changed = {"count": points of the mesh the viewer sculpts, "idx": base64 uint32 point numbers,
     "co": base64 float32 object-space positions of those points}. Only moved points travel, so a save stays small
@@ -106,32 +155,57 @@ def write_positions(obj, changed):
         raise ToolError("Bad positions: point numbers and positions do not match; nothing was saved")
     if not np.isfinite(co).all():
         raise ToolError("The positions contain invalid numbers; nothing was saved")
+    mask = _native_mask(me)
+    if mask is not None and (mask[idx] >= 1.0).any():
+        raise ToolError("A point is protected by the Blender mask. Reload Sculpt.")
+    from . import sculpt_masks
+    coords = co.reshape(-1, 3)
+    sculpt_masks.check_delta(project, obj, changed, idx, coords)
+    return idx, coords
+
+
+def write_positions(obj, positions):
+    idx, coords = positions
     if not idx.size:
         return
-    all_co = np.empty(n * 3, np.float32)
+    me = obj.data
+    all_co = np.empty(len(me.vertices) * 3, np.float32)
     me.vertices.foreach_get("co", all_co)
-    all_co.reshape(-1, 3)[idx] = co.reshape(-1, 3)
+    all_co.reshape(-1, 3)[idx] = coords
     me.vertices.foreach_set("co", all_co)
     me.update()
 
 
 def apply(project, name, changed):
-    """Write the sculpted positions back and save one step by the person."""
+    """Rollback point edits and derived strands together on pre-publication failure."""
     ensure_object_mode()
-    obj = target(name)
-    from . import sculpt_strand
+    if getattr(project, "_sculpt_uncertain", False):
+        raise ToolError(sculpt_guard.UNCERTAIN)
+    obj = target(name, project)
+    from . import sculpt_strand, sculpt_handoff
+    delta = checked_positions(project, obj, changed)
     before = sculpt_strand.snapshot(obj)
-    write_positions(obj, changed)
+    if before is None:
+        positions = np.empty(len(obj.data.vertices) * 3, np.float32)
+        obj.data.vertices.foreach_get("co", positions)
+    else:
+        positions = before[3].ravel()
     changes = []
+    previous = None
     try:
+        write_positions(obj, delta)
         warning = sculpt_strand.follow_surface(obj, changes, before)
-        meta = checkpoint(project, f"Sculpted by you: {obj.name}"[:120], author="user", tool="viewer_sculpt")
-    except Exception:
+        previous = sculpt_guard.history(project)
+        meta = sculpt_handoff.publish(project, obj, checkpoint, f"Sculpted by you: {obj.name}"[:120])
+    except Exception as exc:
+        if sculpt_guard.publication_uncertain(project, previous):
+            for change in changes:
+                sculpt_strand.finish_follow(change)
+            raise ToolError(sculpt_guard.UNCERTAIN) from exc
+        obj.data.vertices.foreach_set("co", positions)
+        obj.data.update()
         for change in reversed(changes):
             sculpt_strand.finish_follow(change, rollback=True)
-        if before:
-            obj.data.vertices.foreach_set("co", before[3].ravel())
-            obj.data.update()
         raise
     for change in changes:
         sculpt_strand.finish_follow(change)
@@ -170,5 +244,6 @@ def blob(project, detail=3, radius=0.5):
     obj = bpy.data.objects.new("Blob", me)
     obj.location = (_free_x(radius), 0.0, radius)
     bpy.context.scene.collection.objects.link(obj)
+    obj["chisel_sculpt_part"] = True
     meta = checkpoint(project, f"New blob: {obj.name}", author="user", tool="viewer_sculpt")
     return {"object": obj.name, "points": len(me.vertices), "version": meta["id"]}

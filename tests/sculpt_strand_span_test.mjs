@@ -63,7 +63,7 @@ function init(n, zoom=1, stored=null, shape='flat', curvature=shape==='arch' ? .
   let samples=0, rays=0, posts=0, disposed=0, request;
   const list = new Map(stored ? [['id-A',structuredClone(stored)]] : []);
   const strands = () => [...list.keys()].map(id=>({id,name:id==='id-A'?'Strang 1':'Strang 2'}));
-  const mesh={matrixWorld:{getMaxScaleOnAxis:()=>1},updateMatrixWorld(){},localToWorld:x=>x,worldToLocal:x=>x,geometry:{boundingBox:{min:new V(-1,0,-1),max:new V(1,0,1)},boundsTree:{
+  const mesh={visible:true,matrixWorld:{getMaxScaleOnAxis:()=>1},updateMatrixWorld(){},localToWorld:x=>x,worldToLocal:x=>x,geometry:{boundingBox:{min:new V(-1,0,-1),max:new V(1,0,1)},boundsTree:{
     raycast(ray){samples++;return casts(ray)}
   }}};
   const canvas=new Target(); canvas.getBoundingClientRect=()=>({left:0,top:0,width:200,height:200});
@@ -77,6 +77,7 @@ function init(n, zoom=1, stored=null, shape='flat', curvature=shape==='arch' ? .
   class Raycaster {
     setFromCamera(v,c){this.point=new V(v.x/c.zoom,v.y/c.zoom,0);
       this.ray={intersectPlane:(p)=>new V(this.point.x,this.point.y,p.origin.z)};}
+    intersectObjects(){return []} // No other visible mesh in this fixture.
     intersectObject(){rays++;
       if(Math.abs(this.point.x)>size||Math.abs(this.point.y)>size*.35)return [];
       const p=new V(this.point.x,this.point.y,lift(this.point.x));return [{point:p,face:{normal:surfaceNormal(p)}}];}
@@ -94,7 +95,7 @@ function init(n, zoom=1, stored=null, shape='flat', curvature=shape==='arch' ? .
   }}
   const baseObject={name:'Neutral Sphere',visible:true};
   const priorObject={name:'Strand',visible:true};
-  const world={traverse(fn){fn(baseObject);fn(priorObject);}};
+  const world={traverseVisible(fn){this.traverse(fn)},traverse(fn){fn(baseObject);fn(priorObject);}};
   class Group {children=[];matrix={copy(){}};add(x){this.children.push(x)} remove(x){this.children=this.children.filter(y=>y!==x)}}
   const mat=class{constructor(opts){Object.assign(this,opts)}};
   const draw=class{constructor(geometry,mat){this.geometry=geometry;this.material=mat}computeLineDistances() {}};
@@ -103,7 +104,7 @@ function init(n, zoom=1, stored=null, shape='flat', curvature=shape==='arch' ? .
     MathUtils:{lerp:(a,b,t)=>a+(b-a)*t,clamp:(x,a,b)=>Math.max(a,Math.min(b,x))}};
   const sc={on:true}, hooks={};
   const v=vm.createContext({THREE,$,sc,hooks,camera,vp,window,renderer:{domElement:canvas},root:world,scene:new Group(),
-    structuredClone,sm:{mesh,obj:'Neutral Sphere',strandBinding:'fixture'},th:{}, sculptStatus(text,error){sc.notice={text,error}},loadVersion(){},isTyping:()=>false,
+    structuredClone,loadStrandMeshes:async()=>{},sm:{mesh,strands:new Set(),obj:'Neutral Sphere',strandBinding:'fixture'},th:{}, sculptStatus(text,error){sc.notice={text,error}},loadVersion(){},isTyping:()=>false,
     URLSearchParams, Option:class { constructor(label,value){this.label=label;this.value=value;} },
     api:async (url,options)=>{
       if(options){
@@ -176,7 +177,7 @@ for(const shape of ['arch','flat','ball'])for (const size of [1,100])for (const 
  await t.$('strandSave').send('click');assert.equal(t.posts(),1);
  const g=t.lastRequest().graph;
  assert.deepEqual(g,long);
- const u=init(N,1/size,g,shape);await u.$('sculptStrand').send('click');
+ const u=init(N,1/size,g,shape);await u.hooks.openStrand('id-A');
  check(u);assert.deepEqual(structuredClone(u.state().graph),long);
  if(shape==='arch'){
    out.push({size,profile,short,long});
@@ -215,7 +216,7 @@ await fold.$('sculptStrand').send('click');
 await fold.fire('pointerdown',20,100);await fold.fire('pointerup',180,100);
 assert.equal(fold.state().graph,null);assert.equal(fold.posts(),0);
 const multi=init(N,1,out[0].fork,'arch');
-await multi.$('sculptStrand').send('click');
+await multi.hooks.openStrand('id-A');
 await multi.fire('pointerdown',100,68);await multi.fire('pointermove',112,74);multi.flush();await multi.fire('pointerup',112,74);
 assert.deepEqual(structuredClone(multi.state().graph.edges.slice(0,2)),out[0].fork.edges.slice(0,2));
 assert.ok(Math.abs(multi.state().graph.nodes[3][0]-.12)<1e-5);
@@ -224,7 +225,7 @@ const many=init(N,1,{normal:[0,0,1],profile:'stitch',repeat:{size:.5,spacing:1},
  nodes:[[-.9,-.2,0,.008],[.9,-.2,0,.008],[.9,.2,0,.008],[-.9,.2,0,.008]],
  edges:[[0,1,[-.3,-.2,0],[.3,-.2,0]],[1,2,[.9,-.1,0],[.9,.1,0]],[2,3,[.3,.2,0],[-.3,.2,0]]]
 });
-await many.$('sculptStrand').send('click');
+await many.hooks.openStrand('id-A');
 assert.match(many.$('strandRepeatStatus').textContent,/Zu viele/);
 assert.equal(many.$('strandSave').disabled,true);
 console.log('STRAND OK: endpoint, controls, branch, undo, save/reopen stub, fold and repeat limit');

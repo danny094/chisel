@@ -42,9 +42,11 @@ function restore() {
 const drawer = $('editParts'), net = $('editNet'), display = $('editDisplay');
 const tools = $('editTools'), toggle = $('editToolsToggle');
 const shapeToggle = $('editShapeToggle'), shapes = $('editShapes');
-const menus = new Map([[shapeToggle,shapes], [toggle,tools], [$('editNetToggle'),net], [$('editDisplayToggle'),display], [$('editPartsToggle'),drawer]]);
+const groupMenu=$('groupMenu'), groupToggle=$('groupTool');
+const menus = new Map([[$("draftSnapToggle"),$("draftSnapMenu")],[groupToggle,groupMenu],[shapeToggle,shapes], [toggle,tools], [$('editNetToggle'),net], [$('editDisplayToggle'),display], [$('editPartsToggle'),drawer]]);
 function opened(pane) {
   menu.resetPanel();
+  if (pane === groupMenu) groupMenu.style.left=Math.max(8,Math.min(groupToggle.offsetLeft,window.innerWidth-344))+'px';
   if (pane === tools) {
     updateMaskBar(); // Recheck the current evaluated cage after a delayed modifier response.
     tools.style.left = Math.max(8, Math.min(toggle.offsetLeft, window.innerWidth - 344)) + 'px';
@@ -62,7 +64,7 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.defaultPrevented || !active || mk.modal || mk.drag) return;
-  if (!armingOrigin && display.hidden && net.hidden && tools.hidden && shapes.hidden) return;
+  if (!armingOrigin && display.hidden && net.hidden && tools.hidden && groupMenu.hidden && shapes.hidden && $('draftSnapMenu').hidden) return;
   armOrigin(false);
   opened(null);
   e.preventDefault();
@@ -86,7 +88,7 @@ function install() {
   dock($('maskSelMode'), fixed);
   dock(magnet.closest('label'), fixed);
   dock($('transformTarget'), fixed);
-  fixed.append($('editInfluence'));
+  fixed.append($('draftSnapToggle'),$('editInfluence'));
   dock($('maskTools'), $('editMore'));
   dock($('layersCard'), drawer);
   dock($('maskProps'), drawer);
@@ -239,6 +241,7 @@ function update(m, draft, preparing) {
   const free = mode === 'edit';
   if (document.body.dataset.meshMode !== mode) {
     document.body.dataset.meshMode = mode;
+    dock($('transformTarget'),free?$('snapMeshTarget'):fixed);
     dock($('transformFeedback'),free ? vp : $('maskOpts').querySelector('[data-opts="edit"]'));
     opened(null);
     armOrigin(false);
@@ -302,6 +305,9 @@ function update(m, draft, preparing) {
   const {visible, selection, hint} = editContext(m, !toggle.disabled && mk.tool === 'edit');
   menu.render(visible, selection, hint);
   renderGroups(m,!toggle.disabled && mk.tool === 'edit' && !mk.modPreview);
+  groupToggle.hidden=!free;
+  if (!m) groupToggle.disabled=true;
+  if ((!free || groupToggle.disabled) && !groupMenu.hidden) opened(null);
   for (const [id,kind] of [['editGrab','grab'],['editExtrude','extrude'],['editLoop','loopcut']]) {
     const b = $(id);
     b.hidden = !free;

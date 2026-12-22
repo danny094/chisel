@@ -21,10 +21,14 @@ def _path(project):
     return project.root / FILE
 
 
-def load(project):
+def load(project, *, strict=False):
     try:
         data = json.loads(_path(project).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return dict(EMPTY)
     except (OSError, ValueError):
+        if strict:
+            raise
         return dict(EMPTY)
     return {k: data.get(k, EMPTY[k]) for k in EMPTY}
 

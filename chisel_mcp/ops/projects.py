@@ -53,6 +53,8 @@ def open_project_scene(project):
     with op_ctx():
         bpy.ops.wm.open_mainfile(filepath=str(working))
     claim_scene(project)
+    from .. import sculpt_masks
+    sculpt_masks.restore_ids(project, project.state.get("active"))
     for ref in project.references():
         if ref.get("view"):
             try:
@@ -62,6 +64,7 @@ def open_project_scene(project):
     try:  # the person's folders and masks live in the project; the scene file can be older
         from .. import mask_objects
         mask_objects.sync(project)
+        sculpt_masks.restore_ids(project, project.state.get("active"))
     except Exception as error:
         print("Chisel: mask sync after opening failed:", error)
     return str(source)

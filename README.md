@@ -1,6 +1,6 @@
 # Chisel
 
-![Source: Chisel Core 0.43.0](https://img.shields.io/badge/source-Core%200.43.0-555) ![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-e87d0d) ![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-3a7) ![MCP optional](https://img.shields.io/badge/MCP-optional-4a7fb5)
+![Source: Chisel Core 0.44.0-dev.28](https://img.shields.io/badge/source-Core%200.44.0--dev.28-555) ![Blender 4.2+](https://img.shields.io/badge/Blender-4.2%2B-e87d0d) ![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-3a7) ![MCP optional](https://img.shields.io/badge/MCP-optional-4a7fb5)
 
 **Model by hand in a browser workspace connected to Blender.** Start with a cube, shape a mesh with brushes, or lay out quads on a scan. Blender holds the scene and saves project versions as `.blend` files. You can use these workflows without an AI agent.
 
@@ -10,7 +10,7 @@
 
 [Deutsch](docs/notes-de.md) · [Changes and verification](docs/release-review.md) · [Changelog](CHANGELOG.md)
 
-> **Which version do I have?** This guide covers the **Chisel Core 0.43.0 source**. The 0.43.0 ZIP is not yet published on GitHub. The [public 0.42.0 release](https://github.com/danny094/chisel/releases/tag/0.42.0) has a different interface and [its own instructions](https://github.com/danny094/chisel/blob/0.42.0/README.md). Core has no built-in image or 3D generator setup.
+> **Development source 0.44.0-dev.28** · See the [unreleased changes](CHANGELOG.md#unreleased). For the published version, use [Chisel Core 0.43.0](https://github.com/danny094/chisel/releases/tag/0.43) and its [matching instructions](https://github.com/danny094/chisel/blob/0.43/README.md). Back up the project folder before testing.
 
 ## Make your first mesh
 
@@ -45,10 +45,11 @@ We’ve temporarily removed built-in image and 3D generation from Core. We plan 
 | --- | --- |
 | **Object** | Select and position whole parts. |
 | **Edit** | Model a free polygon mesh. Extrude faces, cut loops and isolate face groups. |
-| **Sculpt** | Start with a compatible mesh or a new form. Paint a temporary mask to protect areas from brush strokes. |
+| **Sculpt** | Start with a compatible mesh or a new form. Save named masks and protect several areas at once. |
+| **Rig** | Build joint chains and test poses. |
 | **Retopo** | Open a reference mesh, then place and edit surface-bound quads. Existing retopology masks stay attached to their reference. |
 
-These are views of a project. Switching modes does not automatically convert a cage into a sculpt mesh.
+Edit and Sculpt can use the same compatible mesh. Switching between them keeps the topology intact. Join keeps the original faces. An explicit voxel remesh rebuilds the surface.
 
 ## How it fits together
 

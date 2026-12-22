@@ -37,6 +37,50 @@ export function inlineRename(nameEl, current, max, save, cancel = renderFolders)
   input.addEventListener('blur', () => finish(true));
 }
 
+// Keep commands on their own row, including when another mesh is active.
+// The native popover closes on an outside click, Escape or a tree refresh.
+window.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  const menu=document.querySelector('.partCommands:popover-open');
+  if(!menu)return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  menu.hidePopover();
+  menu.previousElementSibling.focus({preventScroll:true});
+},true);
+
+export function partMenu(row, label, commands) {
+  const more=document.createElement('button'), menu=document.createElement('div');
+  more.type='button';
+  more.className='mini partMore';
+  more.textContent='⋯';
+  more.setAttribute('aria-label',(window.chiselLang==='en'?'Menu for ':'Menü für ')+label);
+  more.setAttribute('aria-haspopup','menu');
+  menu.className='scmenu partCommands';
+  menu.popover='auto';
+  menu.setAttribute('role','menu');
+  menu.setAttribute('aria-label',label);
+  for(const [title,run] of commands){
+    const b=document.createElement('button');
+    b.type='button';
+    b.textContent=title;
+    b.setAttribute('role','menuitem');
+    b.onclick=e=>{e.stopPropagation();menu.hidePopover();run();};
+    menu.append(b);
+  }
+  menu.onkeydown=e=>{if(e.key!=='Tab')e.stopPropagation();};
+  more.onclick=e=>{
+    e.stopPropagation();
+    if(menu.matches(':popover-open')){menu.hidePopover();return;}
+    menu.showPopover();
+    const r=more.getBoundingClientRect();
+    menu.style.left=Math.max(4,r.right-menu.offsetWidth)+'px';
+    menu.style.top=Math.min(r.bottom+4,innerHeight-menu.offsetHeight-4)+'px';
+    menu.firstChild.focus({preventScroll:true});
+  };
+  row.append(more,menu);
+}
+
 export function maskRow(m, depth) {
   const row = document.createElement('div');
   row.dataset.mask = m.id;
@@ -96,7 +140,15 @@ export function maskRow(m, depth) {
   del.textContent = '×';
   del.setAttribute('aria-label', `Maske „${m.name}“ löschen`);
   del.addEventListener('click', (e) => { e.stopPropagation(); deleteMask(m); });
-  row.append(pad, sw, name, count, ren, del);
+  row.append(pad, sw, name, count);
+  if (m.space && m.grouped && document.body.dataset.meshMode!=='retopo') {
+    const en=window.chiselLang==='en';
+    partMenu(row,m.name,[
+      ['Edit',()=>selectMask(m.id)],
+      [en?'Rename …':'Umbenennen …',rename],
+      [en?'Delete …':'Löschen …',()=>deleteMask(m)]
+    ]);
+  } else row.append(ren,del);
   row.addEventListener('click', (e) => {  // Object Mode: choose; while editing, a click edits that mask instead
     if (e.detail >= 2) {  // a double click on the name renames (its own handler), elsewhere on the row it edits
       if (!e.target.closest?.('.name, .rename') && mk.sel !== m.id) selectMask(m.id);

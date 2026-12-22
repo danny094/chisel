@@ -6,8 +6,9 @@
 // As in Blender, separate masks are separate objects: moving one does not drag a neighbour along, a shared seam
 // opens (keep it by moving its points in Edit Mode).
 import * as THREE from 'three';
+import { commitPart, partHistory, previewPart } from './sculptobject.js';
 import { copyGroup, groupIds, joinedGroups, readGroups } from './facegroups.js';
-import { $, api, showError } from '../core.js';
+import { $, api, hooks, showError } from '../core.js';
 import { partPivot, objectCenter } from './objectpivot.js';
 import { fold, mk, camera, controls, toBlender, vp } from '../scene.js';
 import { folderById, renderFolders } from '../folders.js';
@@ -31,7 +32,7 @@ mk.objUndo = [];
 const chosenMasks = () => [...mk.objSel].map(maskById).filter(Boolean);
 const NAME = { grab: 'Verschieben', rotate: 'Drehen', scale: 'Skalieren' };
 
-function remember(step) { mk.objUndo.push(step); if (mk.objUndo.length > 50) mk.objUndo.shift(); }
+export function remember(step) { if (mk.partRedo) mk.partRedo.length=0; mk.objUndo.push(step); if (mk.objUndo.length > 50) mk.objUndo.shift(); }
 function planeHit(ev, c) {
   rayFrom(ev);
   const n = camera.getWorldDirection(new THREE.Vector3());
@@ -53,23 +54,26 @@ function lay(m, pts) {
 // ---------------------------------------------------------------------------------------- G / R / S
 export function startObjTransform(kind, axis = null, fromDrag = false) {  // the last two: a gizmo arrow / ring drag
   if (mk.objModal || mk.joinPending) return;
-  const ms = chosenMasks();
-  if (!ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
+  const ms = chosenMasks(), part = !ms.length && mk.nativePart;
+  if (mk.partSaving || (part && (!part.node.visible || kind==='rotate'))) return;
+  if (!part && !ms.length) { maskStatus('Erst eine Maske anklicken.', true); return; }
   if (ms.some(m => !m.space) && !ensureSurface()) return;
-  const c = objectCenter(ms);
+  const c = part ? part.node.position.clone() : objectCenter(ms);
   const [cx, cy] = screenOf(c);
   const ev = mk.mouse;
-  mk.objModal = { kind, axis, fromDrag, c, cx, cy, viewAxis:camera.getWorldDirection(new THREE.Vector3()), start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
+  mk.objModal = { kind, part, baseScale:part ? part.node.scale.clone() : null, axis, fromDrag, c, cx, cy, viewAxis:camera.getWorldDirection(new THREE.Vector3()), start: planeHit(ev, c), m0: { clientX: ev.clientX, clientY: ev.clientY },
     a0: Math.atan2(ev.clientY - cy, ev.clientX - cx), d0: Math.max(Math.hypot(ev.clientX - cx, ev.clientY - cy), 12),
     items: ms.map((m) => ({ m, before: snapshot(m), pivot: partPivot(m), orig: m.v.map((p) => p.clone()), planes: (m.planes || []).map((q) => ({ o: q.o.clone(), n: q.n.clone() })) })) };
   controls.enabled = false;
   vp.classList.add('obj-modal');
-  maskStatus(`${NAME[kind]}: Maus bewegen, X / Y / Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab.`);
+  if (part && kind==='scale') maskStatus('Gleichmäßig um den Objektursprung skalieren. Enter übernimmt, Esc bricht ab.');
+  else if (part) maskStatus('Verschieben in mm. X, Y oder Z sperrt eine Achse. Enter übernimmt, Esc bricht ab.');
+  else maskStatus(`${NAME[kind]}: Maus bewegen, X / Y / Z sperrt eine Achse, Klick oder Enter übernimmt, Esc bricht ab.`);
   updateMaskBar();
 }
 export function objModalMove(ev) {
   const md = mk.objModal;
-  if (!md || md.incomplete) return;
+  if (!md || md.incomplete || mk.partSaving) return;
   md.waitGizmo=false;
   const axis=AXIS[md.axis];
   let f, rotation;
@@ -99,6 +103,12 @@ export function objModalMove(ev) {
       return r.add(md.c);
     };
   }
+  if (md.part) {
+    const scale = md.kind==='scale' ? md.xyz?.[0] ?? md.factor : 1;
+    md.blocked = !(scale > 0 && Number.isFinite(scale));
+    if (!md.blocked) previewPart(md,scale,md.displacement);
+    return;
+  }
   for (const it of md.items) {
     if (it.planes.length) it.m.planes = it.planes.map((q) => movePlane(q, f));  // rigid faces move as they are
     if (it.pivot) {
@@ -119,8 +129,14 @@ export function objModalMove(ev) {
 function endModal() { mk.objModal = null; controls.enabled = true; vp.classList.remove('obj-modal'); }
 export function confirmObjModal() {
   const md = mk.objModal;
-  if (!md || md.incomplete || md.invalidField) return;
+  if (!md || md.incomplete || md.invalidField || md.blocked || mk.partSaving) return;
   if (md.waitGizmo) { cancelObjModal(); return; }
+  if (md.part) {
+    md.confirming=true;
+    return commitPart(md,remember,() => {
+      if (mk.objModal===md) { endModal(); maskStatus(''); updateMaskBar(); }
+    });
+  }
   endModal();
   for (const it of md.items) saveMask(it.m);
   remember({ kind: 'net', items: md.items.map((it) => [it.m.id, it.before]) });
@@ -129,7 +145,8 @@ export function confirmObjModal() {
 }
 export function cancelObjModal() {
   const md = mk.objModal;
-  if (!md) return false;
+  if (!md || mk.partSaving) return false;
+  if (md.part) previewPart(md);
   endModal();
   for (const it of md.items) { restore(it.m, it.before); mk.dirty.add(it.m.id); }
   maskStatus('Abgebrochen.');
@@ -138,8 +155,9 @@ export function cancelObjModal() {
 }
 export function objModalKey(e) {  // true = handled
   const md = mk.objModal;
-  if (!md) return false;
+  if (!md || mk.partSaving) return false;
   const k = e.key.toLowerCase();
+  if (md.part && (k==='r' || (md.kind==='scale' && ['x','y','z'].includes(k)))) return true;
   if (e.key === 'Escape') cancelObjModal();
   else if (md.fromDrag || md.invalidField) return true;
   else if (e.key === 'Enter' || e.code==='NumpadEnter') confirmObjModal();
@@ -151,6 +169,7 @@ export function objModalKey(e) {  // true = handled
     objModalMove(mk.mouse);
   }
   else if ((k === 'g' || k === 'r' || k === 's') && !e.ctrlKey && !e.altKey) {  // switch the action, as in Blender
+    if (md.part) previewPart(md);
     const items = md.items;
     for (const it of items) restore(it.m, it.before);
     endModal();
@@ -193,7 +212,7 @@ export function mirrorChosen() {
 // ------------------------------------------------------------------------------------------ duplicate
 async function createLike(m, extra = {}) {
   const body = { object_origin:m.object_origin, object_rotation:m.object_rotation, folder: m.folder, name: suggestCopyName(m), color: m.color, mirror: m.mirror,
-    verts: m.form_rules || m.space || m.smooth || m.cutVerts?.size ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, face_groups: groupIds(m), space:m.space, mir: m.mir, ...rigidBody(m), ...modsBody(m), ...extra };  // a copy keeps its rigid faces and bevels
+    verts: m.form_rules || m.space || m.smooth || m.cutVerts?.size ? m.v.map(p => [p.x, -p.z, p.y]) : m.v.map(toBlender), cut_verts: [...(m.cutVerts || [])], faces: m.faces, wires:m.wires, face_groups: groupIds(m), space:m.space, mir: m.mir, ...rigidBody(m), ...modsBody(m), ...extra };  // a copy keeps its rigid faces and bevels
   const res = await api('/api/masks', { method: 'POST', body: JSON.stringify(body) });
   const had = maskById(res.id);  // a reload while the request ran may have brought it in already: one object only
   const out = had ? Object.assign(had, fromServer(res)) : fromServer(res);
@@ -389,6 +408,9 @@ $('maskFolderMenu').addEventListener('keydown', (e) => {
 // ------------------------------------------------------------------------------------- Ctrl+Z here
 export async function undoObj() {
   if (mk.joinPending) return;
+  if (mk.partSaving) return;
+  if (mk.objUndo.at(-1)?.kind==='part') return partHistory(false,updateMaskBar);
+  if (mk.objUndo.at(-1)?.kind==='clipboard') return hooks.undoPaste(mk.objUndo.at(-1));
   const step = mk.objUndo.pop();
   if (!step) { maskStatus('Nichts mehr rückgängig zu machen.'); return; }
   try {

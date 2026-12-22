@@ -8,6 +8,7 @@ import { load, st } from './data.js';
 import { renderFolder } from './folderview.js';
 import { renderOverview } from './overview.js';
 import { closeMenu, menuOpen } from './popmenu.js';
+import { clearSwitchError, restoreSwitchError } from './switcherror.js';
 import './openmenu.js';
 import './newproject.js';
 
@@ -22,6 +23,7 @@ function render() {
   }
   main.replaceChildren();
   if (st.folder) renderFolder(main); else renderOverview(main);
+  restoreSwitchError();
   main.scrollTop = 0;
 }
 
@@ -34,6 +36,7 @@ export async function showStart() {
 }
 
 function close() {
+  clearSwitchError();
   closeMenu();
   screen.hidden = true;
   document.body.classList.remove('start-on');
