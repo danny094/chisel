@@ -10,6 +10,7 @@ import bpy
 
 from . import sculpt_guard as guard, sculpt_masks as masks, sculpt_region_mesh as region
 from . import sculpting, sculpt_strand
+from .groom import native as hair, rebind
 from .ops.base import ToolError
 from .ops.owner import require_scene
 from .ops.versions import checkpoint
@@ -34,7 +35,7 @@ def _source(project, body):
     scope = region.scope(body, part)
     stamp = (obj.name, revision, resolution, guard.history(project),
              tuple(tuple(r) for r in obj.matrix_world), obj.get(masks.KEY),
-             obj.data.get(masks.DATA), region.fingerprint(obj.data), scope,
+             obj.data.get(masks.DATA), region.fingerprint(obj.data), scope, rebind.signature(obj),
              hashlib.sha256(json.dumps(store, sort_keys=True).encode()).digest())
     return obj, store, part, stamp
 
@@ -54,6 +55,10 @@ def prepare(app, project, body):
     previous = getattr(project, "_sculpt_preview", None)
     if previous:
         cancel(project, previous.ticket)
+    bound=hair.find(obj)
+    if bound and body.get("changed"):
+        raise ToolError("Groom: Zuerst Striche abschließen / Finish strokes first")
+    previous_part=masks._part(masks._read(project),obj) if bound else None
     me = obj.data.copy()
     bm = None
     try:
@@ -81,7 +86,10 @@ def prepare(app, project, body):
         if origins is not None:
             from . import sculpt_handoff
             payload["editMap"] = sculpt_handoff.correspondence(obj.data,me,origins)
-        project._sculpt_preview = SimpleNamespace(ticket=ticket, bm=bm, stamp=stamp,
+        groom = rebind.prepare(obj,previous_part,me,part) if bound else None
+        if groom:
+            payload["groom"] = len(groom["tufts"])
+        project._sculpt_preview = SimpleNamespace(ticket=ticket, bm=bm, stamp=stamp, groom=groom,
                                                    digest=digest, part=part, selection=selection)
         bm = None
         return payload
@@ -100,12 +108,13 @@ def _replace(path, raw):
         tmp.unlink(missing_ok=True)
 
 
-def _publish(project, obj, work, store, part, updated, *, voxel=False):
+def _publish(project, obj, work, store, part, updated, *, voxel=False, groom=None):
     base = obj.data
     old_name = base.name
     before = len(base.vertices)
     path = project.root / masks.FILE
     backup = None
+    swap = None
     previous = guard.history(project)
     try:
         if part and part["masks"]:
@@ -119,6 +128,9 @@ def _publish(project, obj, work, store, part, updated, *, voxel=False):
             raw = path.read_bytes()
             _replace(path, json.dumps(store, separators=(",", ":")).encode())
             backup = raw
+        if groom:
+            from .groom.roots import Skin
+            swap=hair.Swap(obj,groom,Skin(work,updated))
         obj.data = work
         base.name = "Chisel remesh backup"
         work.name = old_name
@@ -133,6 +145,7 @@ def _publish(project, obj, work, store, part, updated, *, voxel=False):
     except Exception as exc:
         if guard.publication_uncertain(project, previous):
             raise ToolError(guard.UNCERTAIN) from exc
+        if swap: swap.rollback()
         obj.data = base
         work.name = "Chisel rejected preview"
         base.name = old_name
@@ -143,6 +156,7 @@ def _publish(project, obj, work, store, part, updated, *, voxel=False):
                 project._sculpt_uncertain = True
                 raise ToolError(guard.UNCERTAIN) from failure
         raise
+    if swap: swap.finish()
     if not base.users:
         bpy.data.meshes.remove(base)
     return dict(version=meta["id"], object=obj.name, before=before, points=len(work.vertices))
@@ -170,7 +184,7 @@ def commit(project, name, body):
                 attr.data.foreach_set("value", values)
         if region.fingerprint(work) != cache.digest:
             raise ToolError(region.DATA)
-        return _publish(project, obj, work, store, part, cache.part)
+        return _publish(project, obj, work, store, part, cache.part, groom=cache.groom)
     finally:
         cancel(project, cache.ticket)
         if work is not None and not work.users:

@@ -105,6 +105,7 @@ export function renderMaskTree(list,rows) {
           if (confirm(label('Nur diese Maske löschen?','Delete only this mask?'))) changeMask('delete',{id:m.id});
         },label('Maske löschen','Delete mask')));
         box.append(r);
+        hooks.groomRows?.(box,m);
       }
       if (obj===sm.obj) box.append(button(label('+ Maske hinzufügen','+ Add mask'),()=>beginMask()));
       append(box);

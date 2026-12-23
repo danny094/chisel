@@ -19,7 +19,10 @@ def route(handler, method, path, query=None, body=None):
                              expected, operation, *args, timeout=timeout)
 
     try:
-        if method == "POST" and path == "/api/sculpt/join":
+        if method == "POST" and path == "/api/sculpt/groom":
+            from .groom.session import command
+            result = dispatch.call(command, handler.app, project, body, timeout=90)
+        elif method == "POST" and path == "/api/sculpt/join":
             from . import sculpt_join
             result = dispatch.call(sculpt_join.command, handler.app, project, body, timeout=300)
         elif method == "POST" and path == "/api/sculpt/clipboard":

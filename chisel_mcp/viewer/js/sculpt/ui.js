@@ -3,6 +3,7 @@
 // ---- Sculpt mode: the third entry of the mode menu in Full Mode (Object / Edit / Sculpt). Laid out as the V4 studio
 // (studio.js): head bar, brush panel on the left (settings + brush tiles), parts drawer, status bar; the start
 // card picks an object of the step or a new blob. "Fertig" writes the points back to Blender as one step.
+import './groom/main.js';
 import { $, api, hooks, isTyping, showError, ui } from '../core.js';
 import { icon } from '../icons.js';
 import { frame, loadVersion, mk } from '../scene.js';
@@ -127,6 +128,7 @@ function render() {
   $('sculptHint').replaceChildren(...(started ? [['LMT', 'Modellieren'], ['Shift', 'Glätten'], ['Alt', 'Richtung umkehren']] : [])
     .map(([k, t]) => { const s = document.createElement('span'); const kb = document.createElement('kbd'); kb.textContent = k; s.append(kb, t); return s; }));
   maskControls();
+  hooks.groomRender?.();
 }
 sc.onChange = render;
 

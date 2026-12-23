@@ -17,6 +17,12 @@ def scene_fingerprint():
         h.update(np.array([*o.location, *o.rotation_euler, *o.rotation_quaternion, *o.scale], np.float32).tobytes())  # before the depsgraph
         h.update("|".join(f"{m.name}:{m.type}:{m.show_viewport}" for m in o.modifiers).encode())
         h.update("|".join(s.material.name if s.material else "" for s in o.material_slots).encode())
+        if o.type == 'CURVES' and 'chisel_groom_v1' in o:
+            from ..groom.native import stamp
+            try:
+                h.update(stamp(o).encode())
+            except Exception:
+                h.update(b"invalid groom")
         if o.type == "MESH":
             me = o.data
             co = np.empty(len(me.vertices) * 3, np.float32)

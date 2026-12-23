@@ -101,6 +101,7 @@ function reset() {
   clearTimeout(timer);
   refresh++;
   clear();
+  hooks.groomSeam?.(null);
   cancel(pending?.ticket);
   pending = null;
   apply.disabled = true;
@@ -115,6 +116,13 @@ function close() {
 }
 function failed(message) {
   $('scLegend').hidden = true;
+  const tuft=message.match(/Groom .*Tuft (\d+):/);
+  if(tuft){
+    hooks.groomSeam?.(Number(tuft[1]));
+    set('scProtected','Haarbindung unklar','Ambiguous hair binding');
+    $('scResult').textContent=message;
+    return;
+  }
   const full = message.includes('No free faces');
   const seam = message.includes('Cannot join');
   const limited = message.includes('too large') || message.includes('No safe change');
@@ -163,12 +171,15 @@ function queue(delay) {
       pending = {...body,ticket:data.ticket};
       source.remap = data.editMap && remapSelection(data.editMap);
       show(data);
+      if(data.groom)hooks.groomSeam?.(0);
+      const groom=data.groom ? ' · Groom ✓ '+data.groom+' / '+data.groom : '';
       $('scLegend').hidden = false;
       $('scStitch').hidden = !data.seam;
       if (local.checked) {
         set('scProtected','Gestrichelt · Fester Anschlussrand','Dashed · Fixed boundary');
         $('scResult').textContent = source.scope.releaseOnce ?
           source.row.name+text(' einmalig freigegeben',' released once') : source.row.name;
+        $('scResult').textContent+=groom;
         noteSelection();
         apply.disabled = false;
         return;
@@ -181,6 +192,7 @@ function queue(delay) {
       $('scResult').textContent = text('Nur freie Flächen neu vernetzen','Remesh free faces only')+
         ' · '+ (data.faces-data.fixed)+' / '+data.faces;
       noteSelection();
+      $('scResult').textContent+=groom;
       apply.disabled = false;
     } catch (error) {
       if (id===refresh) { reset(); failed(error.message); }

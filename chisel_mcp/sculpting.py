@@ -107,7 +107,8 @@ def mesh(name, project=None):
         warnings.append("Blender mask: fully masked points stay protected.")
     revision = sculpt_guard.revision(project, obj, co, tris) if project else None
     from . import sculpt_masks
-    return {"editId":obj.get("chisel_mask"), "editStamp":obj.get("chisel_stamp"), "savedMasks": sculpt_masks.describe(project, obj) if project else None, "displayKey": _display_key(project, obj), "revision": revision, "nativeLocks": protected, "nativeMask": weights, "object": obj.name, "count": n, "triangles": len(tris) // 3, "verts": _b64(co), "tris": _b64(tris),
+    from .groom.native import find
+    return {"groomBlocked":any(m.show_render or m.show_viewport for m in obj.modifiers),"groom":find(obj) is not None,"editId":obj.get("chisel_mask"), "editStamp":obj.get("chisel_stamp"), "savedMasks": sculpt_masks.describe(project, obj) if project else None, "displayKey": _display_key(project, obj), "revision": revision, "nativeLocks": protected, "nativeMask": weights, "object": obj.name, "count": n, "triangles": len(tris) // 3, "verts": _b64(co), "tris": _b64(tris),
             "matrix": matrix, "warnings": warnings, "strandBinding": surface_key(co,tris,transform)}
 
 
@@ -183,6 +184,9 @@ def apply(project, name, changed):
         raise ToolError(sculpt_guard.UNCERTAIN)
     obj = target(name, project)
     from . import sculpt_strand, sculpt_handoff
+    from .groom.native import find
+    if find(obj):
+        raise ToolError("Groom: Hautänderung braucht Neubindung / Skin edit needs root rebind")
     delta = checked_positions(project, obj, changed)
     before = sculpt_strand.snapshot(obj)
     if before is None:

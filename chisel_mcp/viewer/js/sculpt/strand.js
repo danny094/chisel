@@ -7,6 +7,7 @@ import { sm, loadStrandMeshes } from './mesh.js';
 import { sc, sculptStatus } from './state.js';
 import { th } from './threads.js';
 import { addEdge, cubic, fitSpan, straightSpan, project, projectHit, splitEdge, xyz } from './strand-geometry.js';
+import { createCurvePicking } from './curve-picking.js';
 import { StrandVolume } from './strand-volume.js';
 import { framePlane, reflectedCurves } from './strand-features.js';
 import { RepeatVolume, isRepeated, sampleCount } from './strand-repetition.js';
@@ -66,6 +67,7 @@ const copy = (g) => g == null ? null : structuredClone(g);
 const dirty = () => JSON.stringify(graph) !== JSON.stringify(saved);
 let plane, grid;
 const support = () => plane || sm.mesh;
+const { screen, aim, hit, closest, pickSegment } = createCurvePicking({ canvas, camera, ray, support });
 function setPlane(size) {
   grid?.removeFromParent();
   for(const obj of [plane,grid]){obj?.geometry.dispose();obj?.material.dispose();}
@@ -91,22 +93,6 @@ function projectionStatus(valid) {
     message('Strang verlässt die eindeutige Oberfläche.',true);
     projectionWarning = true;
   } else if (valid && projectionWarning) message('');
-}
-
-function screen(local, rect = canvas.getBoundingClientRect()) {
-  const pt = support().localToWorld(local.clone()).project(camera);
-  return new THREE.Vector2(rect.left+(pt.x+1)*rect.width/2, rect.top+(1-pt.y)*rect.height/2);
-}
-
-function aim(e, offset) {
-  const r = canvas.getBoundingClientRect();
-  const x = e.clientX - (offset?.x ?? 0), y = e.clientY - (offset?.y ?? 0);
-  ray.setFromCamera(new THREE.Vector2((x-r.left)*2/r.width-1, 1-(y-r.top)*2/r.height), camera);
-}
-
-function hit(e, offset) {
-  aim(e, offset);
-  return ray.intersectObject(support(), false)[0];
 }
 
 function localHit(e, g, offset) {
@@ -376,32 +362,6 @@ function cancel() {
   if (id != null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
 }
 
-function closest(items, e, position, radius=11) {
-  const p = new THREE.Vector2(e.clientX,e.clientY);
-  let index = -1;
-  const rect = canvas.getBoundingClientRect();
-  items.forEach((item,i) => {
-    const distance = screen(position(item),rect).distanceTo(p);
-    if (distance < radius) { index = i; radius = distance; }
-  });
-  return index;
-}
-
-function pickSegment(e) {
-  const p = new THREE.Vector2(e.clientX,e.clientY);
-  let best = 13, result = null;
-  const rect = canvas.getBoundingClientRect();
-  drawable.forEach((curve,index) => {
-    for (let k=1;k<curve.length;k++) {
-      const a=screen(curve[k-1],rect), delta=screen(curve[k],rect).sub(a);
-      const t=THREE.MathUtils.clamp(p.clone().sub(a).dot(delta)/Math.max(1e-10,delta.lengthSq()),0,1);
-      const d=p.distanceTo(a.addScaledVector(delta,t)), u=(k-1+t)/(curve.length-1);
-      if (d<best && u>0.045 && u<0.955) { best=d; result={index,u}; }
-    }
-  });
-  return result;
-}
-
 function consume(e) { e.preventDefault(); e.stopImmediatePropagation(); }
 
 vp.addEventListener('pointerdown', e => {
@@ -545,7 +505,7 @@ for (const name of ['pointercancel','lostpointercapture']) {
 }
 vp.addEventListener('dblclick', e => {
   if (!active() || !graph || !data.valid || branch || mirrorPick || graph.nodes.length>11 || e.target!==canvas) return;
-  const match=pickSegment(e);
+  const match=pickSegment(e,drawable);
   if (!match) return;
   consume(e);
   const before=copy(graph), j=splitEdge(graph,match.index,match.u);

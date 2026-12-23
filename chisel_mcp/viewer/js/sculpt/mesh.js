@@ -3,7 +3,7 @@
 // ---- the mesh being sculpted: Blender's own points and triangles (GET /api/sculpt/mesh), shown in place of the
 // object from the step's model.glb (that one splits points at UV seams, so it cannot be written back).
 import * as THREE from 'three';
-import { api, ui } from '../core.js';
+import { api, ui, hooks } from '../core.js';
 import { clearFade } from './opacity.js';
 import { loadLook } from './appearance.js';
 import { binding } from './handoff.js';
@@ -125,6 +125,9 @@ export async function loadMesh(name, borrowed=null) {
   binding(data);
   installMasks(sm,data.savedMasks);
   hideOriginal(data.object);
+  sm.groomBlocked=data.groomBlocked;
+  sm.hasGroom=data.groom;
+  hooks.groomLoad?.(data.groom);
   return data;
 }
 
@@ -233,6 +236,7 @@ export function refresh(mode = 'full', drawNodes = null) {
 }
 
 export function unload() {
+  hooks.groomClear?.();
   binding(null);
   sm.draft?.restoreButtons();
   sm.isolation?.restore();

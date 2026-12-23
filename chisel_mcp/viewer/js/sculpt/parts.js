@@ -1,3 +1,4 @@
+import { createPartRow, createMenuButton } from './parts-row.js';
 import { joinObjects } from './object-join.js';
 import { th } from './threads.js';
 import { loadMasks } from '../masks/state.js';
@@ -48,39 +49,10 @@ export function renderParts() {
   const names = sculptable();
   for (const n of [...sc.marked]) if (!names.includes(n)) sc.marked.delete(n);
   // a row: dot, name, "Aktiv" on the part being sculpted, "···" for its menu (delete; merge when several are marked)
-  renderMaskTree(list,names.map((n) => {
-    const row = document.createElement('div');
-    row.className = 'scpart';
-    row.setAttribute('role', 'button');
-    row.tabIndex = 0;
-    row.dataset.part = n;
-    row.setAttribute('aria-selected', String(sc.marked.has(n)));
-    row.classList.toggle('active', n === sm.obj && !sm.freePlane && !sm.chosenStrand);
-    row.title = n === sm.obj ? 'Wird gerade geformt' : 'Klick: dieses Teil formen · Strg+Klick: markieren';
-    const dot = document.createElement('span');
-    dot.className = 'scpdot';
-    const name = document.createElement('span');
-    name.className = 'scpname';
-    name.textContent = n;
-    name.dataset.noi18nText = '';
-    row.append(dot, name);
-    if (n === sm.obj && !sm.freePlane) {
-      const act = document.createElement('span');
-      act.className = 'scpactive';
-      act.textContent = sc.strandMode?tr('Ziel','Target'):'Aktiv';
-      row.append(act);
-    }
-    {
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'scpmore';
-      more.textContent = '···';
-      more.setAttribute('aria-label', `Menü für ${n}`);
-      more.addEventListener('click', (e) => { e.stopPropagation(); openRowMenu(more, n); });
-      row.append(more);
-    }
-    return row;
-  }));
+  renderMaskTree(list,names.map(n => createPartRow(n, {
+    marked: sc.marked, activeObject: sm.obj, freePlane: sm.freePlane,
+    chosenStrand: sm.chosenStrand, strandMode: sc.strandMode, tr, openRowMenu
+  })));
   $('sculptMergeHint').textContent = sc.marked.size >= 2 ? `${sc.marked.size} markiert · Rechtsklick oder ···: zusammenführen`
     : sc.marked.size ? '1 markiert · Strg+Klick auf ein weiteres Teil' : '';
   const hint=$('sculptMergeHint');
@@ -246,15 +218,7 @@ vp.addEventListener('pointerdown', (e) => {
 }, true);
 
 // ---- right click (without dragging the view): the parts menu
-function menuButton({ label, title, disabled, run }) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.textContent = label;
-  b.title = title || '';
-  b.disabled = !!disabled;
-  b.addEventListener('click', () => { menu.hidden = true; run(); });
-  return b;
-}
+function menuButton(options) { return createMenuButton(menu, options); }
 function openMenu(e, part = null) {
   const r = vp.getBoundingClientRect();
   const n = part&&!sc.marked.has(part)?0:sc.marked.size;

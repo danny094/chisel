@@ -83,6 +83,9 @@ def open_edit(project, mid, expected, revision=None):
             if sculpt_guard.revision(project,obj,*sculpting.mesh_surface_arrays(obj.data)) != revision:
                 raise ToolError(sculpt_guard.STALE)
             part = sculpt_masks._part(sculpt_masks._read(project),obj)
+            from .groom.native import find
+            if find(obj):
+                raise ToolError("Groom: Haarbindung zuerst lösen / Attached hair prevents Edit")
             return {"id":mid, "bound":sensitive(obj.data) or bool(part and part["masks"])}
         return sculpting.mesh(obj.name, project)
 

@@ -227,6 +227,11 @@ def _edit(part, body, obj, folders):
         return
     masks = part["masks"]
     row = next((m for m in masks if m["id"] == mid), None)
+    if op in ("save","delete") and mid:
+        from .groom.native import load
+        _, groom=load(obj)
+        if any(t["mask"]==mid for t in groom["tufts"]):
+            raise ToolError("Maske bindet Haare / Mask anchors groom")
     if op == "save":
         name = _name(body)
         if any(m is not row and m["name"].casefold() == name.casefold() for m in masks):

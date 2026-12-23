@@ -359,6 +359,7 @@
           <button type="button" class="mtool" data-obj="mirror" aria-pressed="false" title="An X spiegeln (Strg+M)" aria-label="Spiegeln"><span data-icon="obj_mirror"></span><span class="object-tool-label">Spiegeln</span></button>
         </div>
         <div class="overlay masktools sculpttools" id="sculptTools" role="toolbar" aria-orientation="vertical" aria-label="Pinsel" hidden>
+          <div id="groomPanel" hidden></div>
           <div id="scPinned">
           <div class="scsec">Pinseleinstellungen</div>
           <label class="scslider" title="Pinselgröße auf dem Bildschirm (Strg+Mausrad, [ und ])"><span class="scslider-head"><span>Größe</span><b class="mono" id="sculptRadiusVal"></b></span><input type="range" id="sculptRadius" min="4" max="400" step="1"></label>
@@ -398,6 +399,9 @@
           </div>
           <div class="scsec">Pinsel</div>
           <div class="scgrid" id="sculptBrushes" role="group" aria-label="Pinsel">
+            <button type="button" class="scbrush" id="groomTool" title="Groom">
+              <img src="img/sculpt/sc_strand.svg" alt="" width="32" height="32"><span class="scname">Groom</span>
+            </button>
             <button type="button" class="scbrush" id="sculptStrand" aria-pressed="false">
               <img src="img/sculpt/sc_strand.svg" alt="" width="32" height="32">
               <span class="scname">Strang</span>

@@ -3,7 +3,7 @@
 // references the same index and positions. No duplicate surface or pick target.
 import * as THREE from 'three';
 
-export function protection(sm, initial = null) {
+export function protection(sm, initial = null, target = false) {
   if (sm.mask) return sm.mask;
   const bits = initial ?? new Uint8Array(sm.count);
   const attr = new THREE.BufferAttribute(bits,1);
@@ -25,7 +25,7 @@ export function protection(sm, initial = null) {
     fragmentShader:`uniform float surfaceOpacity; varying float strength;
       void main(){
         if (strength<0.01) discard;
-        gl_FragColor=vec4(0.43,0.15,0.92,strength*0.68*surfaceOpacity);
+        gl_FragColor=vec4(${target?'0.04,0.64,0.56,strength*0.36':'0.43,0.15,0.92,strength*0.68'}*surfaceOpacity);
         #include <colorspace_fragment>
       }`
   });

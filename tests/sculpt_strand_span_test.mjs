@@ -123,11 +123,13 @@ function init(n, zoom=1, stored=null, shape='flat', curvature=shape==='arch' ? .
     requestAnimationFrame(fn){frameFns.set(++tick,fn);return tick;},cancelAnimationFrame(key){frameFns.delete(key);}
   });
   const geo=source(n,'strand-geometry.js').replace(/^import.*$/gm,'').replace(/export /g,'');
-  const js=source(n,'strand.js').replace(/^import.*$/gm,'');
+  const strandSource=source(n,'strand.js');
+  const picking=strandSource.includes('./curve-picking.js') ? source(n,'curve-picking.js').replace(/^import.*$/gm,'').replace(/export /g,'')+'\n' : '';
+  const js=strandSource.replace(/^import.*$/gm,'');
   const volumeJS=source(n,'strand-volume.js').replace(/^import.*$/gm,'').replace(/export /g,'');
   const features=source(n,'strand-features.js').replace(/^import.*$/gm,'').replace(/export /g,'');
   const rep=source(n,'strand-repetition.js').replace(/^import.*$/gm,'').replace(/export /g,'').replace(/^const presets = await.*$/m,'const presets='+source(n,'strand-presets.json'));
-  vm.runInContext('const {RepeatVolume,isRepeated,sampleCount}=(()=>{'+rep+';return {RepeatVolume,isRepeated,sampleCount}})();'+'\n'+geo+'\n'+features+'\n'+volumeJS+'\n'+js,v,{filename:'packaged-strand.js'});
+  vm.runInContext('const {RepeatVolume,isRepeated,sampleCount}=(()=>{'+rep+';return {RepeatVolume,isRepeated,sampleCount}})();'+'\n'+geo+'\n'+features+'\n'+volumeJS+'\n'+picking+js,v,{filename:'packaged-strand.js'});
   const state=()=>vm.runInContext('({graph,gesture,branch,selected,undo:undo.length,redo:redo.length,...(typeof radiusEdit==="undefined"?{}:{radiusEdit})})',v);
   const fire=(e,x,y)=>vp.send(e,{target:canvas,clientX:x,clientY:y});
   const flush=()=>{for(const [key,fn] of frameFns){frameFns.delete(key);fn();}};

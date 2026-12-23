@@ -106,6 +106,11 @@ vp.addEventListener('pointerdown', (e) => {
   if (!sc.on || e.button !== 0 || e.target !== renderer.domElement || sc.busy) return;
   if (sc.ballMode || th.on || sc.strandMode || e.ctrlKey || e.metaKey) return;  // ball.js / threadtool.js / parts.js
   if (stroke) return;
+  if (sm.hasGroom && !sm.paintMask && !sm.draft) {
+    e.preventDefault();e.stopImmediatePropagation();
+    sculptStatus(window.chiselLang==='en'?'Skin bound to hair. Use the remesh preview to rebind.':'Haut mit Haarbindung. Neubindung über die Remesh-Vorschau.',true);
+    return;
+  }
   if (sm.look?.opacity === 0) {
     if (e.pointerType !== 'touch') { e.preventDefault(); e.stopImmediatePropagation(); }
     return;
@@ -270,7 +275,7 @@ function guided(e) {
 }
 let lastMove = null;
 vp.addEventListener('pointermove', (e) => {
-  if (!sc.on || !sm.mesh || sc.strandMode) { hide3d(); return; }
+  if (!sc.on || !sm.mesh || sc.strandMode || sc.busy) { hide3d(); return; }
   if (stroke && stroke.pointer !== e.pointerId) return;
   if (stroke?.fixed && sm.fixed !== stroke.fixed.base) { hooks.cancelFixedStroke(); return; }
   e=guided(e);

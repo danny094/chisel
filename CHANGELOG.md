@@ -5,9 +5,16 @@ A release drops the suffix; its section below becomes the GitHub release notes.
 
 ## Unreleased
 
-### 0.44 development through 0.44.0-dev.28
+### 0.44 development through 0.44.0-dev.29
 
 This branch contains development source. The latest published package is [Chisel Core 0.43.0](https://github.com/danny094/chisel/releases/tag/0.43). Back up the project directory before trying the development build.
+
+#### Groom and Sculpt tools in dev.29
+
+- Plant seeded hair tufts on a saved Sculpt mask. Adjust brush size and density separately, shape a guide, influence nearby guides with falloff, or comb individual fibers across tufts. Preview changes and use Undo or Redo before applying.
+- Apply saves native Blender Hair Curves with a Geometry Nodes evaluator. Regional remeshing checks root attachments and stops if a root cannot be safely rebound to its mask.
+- Groom requires a compatible, unscaled base mesh without active modifiers. Attached hair blocks switching the skin to Edit. The preview supports up to 64 tufts and 10,000 fibers. Hair-to-hair collision and GLB hair export are outside this build.
+- The Sculpt tools share curve picking and Parts row controls. Strand surface checks now live in a separate module.
 
 #### Modeling and navigation
 
